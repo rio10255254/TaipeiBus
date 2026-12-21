@@ -52,6 +52,13 @@ final class TransitExperienceUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(compare.isHittable, "A meaningful alternative is visible without paging or opening a list")
         XCTAssertGreaterThanOrEqual(compare.frame.height, 44)
         XCTAssertTrue(button("journey-go-" + original).isHittable)
+        // However long its chain of rides, the route's own page is tall enough for its first line, the duration.
+        let pages = app.descendants(matching: .any).matching(identifier: "journey-preview-pages").firstMatch
+        let duration = app.staticTexts.matching(NSPredicate(format: "identifier == %@", "journey-preview-duration-" + original)).firstMatch
+        if pages.exists, duration.exists {
+            XCTAssertGreaterThanOrEqual(duration.frame.minY, pages.frame.minY - 1, "The trip's duration must not be cut off at the top of its card")
+            XCTAssertLessThanOrEqual(duration.frame.maxY, pages.frame.maxY + 1)
+        }
         capture("experience-\(english ? "en" : "zh")-comparison")
         tapSettled(compare)
         waitFor("Tapping an alternative only previews that exact trip") {

@@ -1116,6 +1116,11 @@ private struct JourneyChainLayout: Layout {
     }
 }
 
+private struct JourneySummaryHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 private struct JourneyRouteChain: View {
     let option: JourneyOption
     var body: some View {
@@ -1169,6 +1174,9 @@ struct JourneyOptionsView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var previewHeight: CGFloat = 146
+    /// The tallest featured route's summary at the pages' width: a chain of rides that wraps onto a second
+    /// line makes a summary taller than `previewHeight`, and a page that is too short cut off its first line.
+    @State private var summaryHeight: CGFloat = 0
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     let collapse: () -> Void
@@ -1265,9 +1273,21 @@ struct JourneyOptionsView: View {
                 .clipped().contentShape(Rectangle())
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : .smooth(duration: 0.25), value: planner.selectedID)
                 .accessibilityIdentifier("journey-preview-pages")
+                .background(alignment: .topLeading) {
+                    // Every featured summary laid out at the pages' width but not shown, to find the tallest.
+                    ZStack(alignment: .topLeading) {
+                        ForEach(planner.featuredOptions) { option in summary(option, at: date, compact: true).fixedSize(horizontal: false, vertical: true) }
+                    }
+                    .background(GeometryReader { proxy in Color.clear.preference(key: JourneySummaryHeightKey.self, value: proxy.size.height) })
+                    .hidden().accessibilityHidden(true).allowsHitTesting(false)
+                }
                 if let option = planner.selected ?? planner.featuredOptions.first { compactActions(option).zIndex(1) }
                 }
-                .frame(height: previewHeight * CGFloat(max(1, live.appearance.textScale)) + (live.language == .english ? 22 : 0))
+                .frame(height: max(previewHeight * CGFloat(max(1, live.appearance.textScale)) + (live.language == .english ? 22 : 0), ceil(summaryHeight)))
+                .onPreferenceChange(JourneySummaryHeightKey.self) { height in
+                    // A few points either way is a live time ticking; only a new line changes the panel.
+                    if abs(height - summaryHeight) > 4 { summaryHeight = height }
+                }
                 .padding(14)
                 .background(Color(uiColor: .tertiarySystemFill), in: live.shape(.panel))
                 .padding(.horizontal, 1)
@@ -1366,7 +1386,7 @@ struct JourneyOptionsView: View {
     }
     private func compactSummary(_ option: JourneyOption, at date: Date) -> some View {
         Button { planner.select(option); collapse() } label: {
-                summary(option, at: date, compact: true).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+                summary(option, at: date, compact: true).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).contentShape(Rectangle())
             }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
                 .accessibilityIdentifier("journey-option-" + option.id)
     }
