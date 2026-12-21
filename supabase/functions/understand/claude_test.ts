@@ -67,7 +67,7 @@ Deno.test('fails over at once when Claude errors, without retrying', async () =>
     async (received) => {
       const { answer, failure } = await askClaude('test-key', chat);
       assertEquals(answer, null);
-      assertEquals(failure, '529 InternalServerError overloaded_error: busy');
+      assertEquals(failure, '529 overloaded_error: busy');
       assertEquals(received.length, 1);
     });
 });
