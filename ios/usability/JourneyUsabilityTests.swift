@@ -295,7 +295,10 @@ final class MapAndSearchUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "route-result-", "南京")).firstMatch.waitForExistence(timeout: 10))
         capture("route-text-search")
         button("路線專用鍵盤").tap()
-        XCTAssertTrue(button("route-key-3").isHittable)
+        // The system keyboard slides away before the route keypad settles in its place.
+        let key = button("route-key-3")
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: key)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
     }
 }
 
