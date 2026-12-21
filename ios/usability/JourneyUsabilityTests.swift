@@ -8,9 +8,9 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
               let value = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return [:] }
         return value
     }
-    func waitCamera(_ description: String, _ condition: @escaping ([String: Any]) -> Bool) {
+    func waitCamera(_ description: String, timeout: TimeInterval = 20, _ condition: @escaping ([String: Any]) -> Bool) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition(self.camera()) }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 20), .completed, description + ": " + String(describing: camera()))
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed, description + ": " + String(describing: camera()))
     }
     func ready() {
         XCTAssertTrue(app.buttons["journey-board"].waitForExistence(timeout:100))
@@ -50,7 +50,9 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         waitCamera("Metro train geometry is rendered") { ($0["trainModels"] as? Int ?? 0) >= 1 }
         let follow = app.buttons["metro-track-arrival-QA-TRAIN-01"]
         XCTAssertTrue(follow.waitForExistence(timeout:10)); follow.tap()
-        waitCamera("Following the train reaches street scale") { ($0["zoom"] as? Double ?? 0) > 16 && ($0["pitch"] as? Double ?? 0) > 45 }
+        // The simulator draws the 3D chase without a GPU; each accessibility read of the state can take
+        // many seconds while it does, so the flight to street scale gets a longer window here.
+        waitCamera("Following the train reaches street scale", timeout: 60) { ($0["zoom"] as? Double ?? 0) > 16 && ($0["pitch"] as? Double ?? 0) > 45 }
         capture("metro-07-train-closeup")
         XCTAssertGreaterThanOrEqual(camera()["trainModels"] as? Int ?? 0,1)
         let beforeZoom = camera()["zoom"] as? Double ?? 0
