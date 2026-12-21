@@ -1119,13 +1119,10 @@ private struct JourneyChainLayout: Layout {
     }
 }
 
-private struct JourneySummaryHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
 private struct JourneyRouteChain: View {
     let option: JourneyOption
+    /// Walks and rides as symbols only, for a carousel page with room for one line.
+    var condensed = false
     var body: some View {
         JourneyChainLayout {
             ForEach(option.walks.indices, id: \.self) { index in
@@ -1166,7 +1163,7 @@ private struct JourneyRouteChain: View {
     private func time(_ seconds: Double, symbol: String) -> some View {
         HStack(spacing: 1) {
             Image(systemName: symbol)
-            Text("\(max(1, Int(ceil(seconds / 60))))")
+            if !condensed { Text("\(max(1, Int(ceil(seconds / 60))))") }
         }.liveFont(.subheadline, weight: .semibold).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
             .accessibilityElement(children: .combine)
     }
@@ -1177,9 +1174,6 @@ struct JourneyOptionsView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var previewHeight: CGFloat = 146
-    /// The tallest featured route's summary at the pages' width: a chain of rides that wraps onto a second
-    /// line makes a summary taller than `previewHeight`, and a page that is too short cut off its first line.
-    @State private var summaryHeight: CGFloat = 0
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     let collapse: () -> Void
@@ -1276,21 +1270,9 @@ struct JourneyOptionsView: View {
                 .clipped().contentShape(Rectangle())
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : .smooth(duration: 0.25), value: planner.selectedID)
                 .accessibilityIdentifier("journey-preview-pages")
-                .background(alignment: .topLeading) {
-                    // Every featured summary laid out at the pages' width but not shown, to find the tallest.
-                    ZStack(alignment: .topLeading) {
-                        ForEach(planner.featuredOptions) { option in summary(option, at: date, compact: true).fixedSize(horizontal: false, vertical: true) }
-                    }
-                    .background(GeometryReader { proxy in Color.clear.preference(key: JourneySummaryHeightKey.self, value: proxy.size.height) })
-                    .hidden().accessibilityHidden(true).allowsHitTesting(false)
-                }
                 if let option = planner.selected ?? planner.featuredOptions.first { compactActions(option).zIndex(1) }
                 }
-                .frame(height: max(previewHeight * CGFloat(max(1, live.appearance.textScale)) + (live.language == .english ? 22 : 0), ceil(summaryHeight)))
-                .onPreferenceChange(JourneySummaryHeightKey.self) { height in
-                    // A few points either way is a live time ticking; only a new line changes the panel.
-                    if abs(height - summaryHeight) > 4 { summaryHeight = height }
-                }
+                .frame(height: previewHeight * CGFloat(max(1, live.appearance.textScale)) + (live.language == .english ? 22 : 0))
                 .padding(14)
                 .background(Color(uiColor: .tertiarySystemFill), in: live.shape(.panel))
                 .padding(.horizontal, 1)
@@ -1491,7 +1473,20 @@ struct JourneyOptionsView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .accessibilityIdentifier("journey-notice-" + option.id)
             }
-            JourneyRouteChain(option: option).padding(.top, 5)
+            Group {
+                if compact {
+                    // A carousel page has a fixed height: a chain that wrapped onto a second line pushed the
+                    // page's first line (the travel time) out of view. Keep it to one line, dropping the
+                    // walking minutes when the whole chain does not fit; the steps still list them.
+                    ViewThatFits(in: .horizontal) {
+                        JourneyRouteChain(option: option).fixedSize(horizontal: true, vertical: false)
+                        JourneyRouteChain(option: option, condensed: true).fixedSize(horizontal: true, vertical: false)
+                        JourneyRouteChain(option: option)
+                    }
+                } else {
+                    JourneyRouteChain(option: option)
+                }
+            }.padding(.top, 5)
             if let reason = planner.optionReasons[option.id] {
                 Text(reason).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(spacious ? nil : 2)
                     .accessibilityIdentifier("journey-recommendation-reason")
