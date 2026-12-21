@@ -49,6 +49,7 @@ final class LocalizationTests: XCTestCase {
             let duration = JourneyDuration(riding: [600], walking: [60, 60], arrivals: [300], at: date)
             XCTAssertEqual(duration.summaryLabel(), "Total ~16 min")
             XCTAssertEqual(duration.summaryLabel(remaining: true), "Remaining ~16 min")
+            XCTAssertEqual(JourneyDuration(riding: [], walking: [0], arrivals: [], at: date).summaryLabel(remaining: true), "Arriving")
             XCTAssertEqual(duration.waitingLabel, "Wait ~4 min")
             XCTAssertEqual(duration.arrivalLabel, "Arrive ~12:16")
             let unknown = JourneyDuration(riding: [600], walking: [60, 60], arrivals: [nil], at: date)

@@ -68,6 +68,8 @@ public struct JourneyDuration: Equatable, Sendable {
         summaryLabel()
     }
     public func summaryLabel(remaining: Bool = false) -> String {
+        // Standing at the destination read as 剩餘約 0 分.
+        if remaining, unknownWaits == 0, totalSeconds <= 0 { return AppText.text("即將抵達") }
         let key = unknownWaits > 0 ? (remaining ? "剩餘行程約 %@ 分" : "行程約 %@ 分") : (remaining ? "剩餘約 %@ 分" : "全程約 %@ 分")
         return AppText.text(key, minutes(unknownWaits > 0 ? travelSeconds : totalSeconds))
     }

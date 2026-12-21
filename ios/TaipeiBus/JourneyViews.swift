@@ -2092,6 +2092,9 @@ struct JourneyInstructionBanner: View {
                 }
             }
             .environment(\.tripStageNamespace, stageSpace)
+            // The banner floats over the map above the trip sheet: at the largest text sizes it grew past
+            // the middle of the screen and covered the sheet's own controls (結束 among them).
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .modifier(InstructionBannerSurface())
             .smoothChanges(planner.currentStep)
             .smoothChanges(planner.selectedID)
