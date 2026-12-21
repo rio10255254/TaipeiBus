@@ -1941,9 +1941,14 @@ final class TransitAppModel: ObservableObject {
     }
     /// The boarding card's track button: a second tap on the tracked train stops tracking it.
     /// Once on board the selected train times the ride, so it stays selected there.
+    /// Whether the map is following this train right now: the button that says 追蹤中.
+    func isFollowingTrain(_ id: String) -> Bool { selectedTrainID == id && followingTrain }
     func toggleTrainTracking(_ id: String) {
-        if selectedTrainID == id, boardedAt == nil {
-            selectedTrainID = nil; followingTrain = false
+        // As with buses: a chosen train the map has stopped following (a panned map, or one picked for
+        // the rider) starts following again on a tap instead of being let go.
+        if isFollowingTrain(id) {
+            if boardedAt == nil { selectedTrainID = nil }
+            followingTrain = false
         } else {
             selectedTrainID = id; metroRevisionForSelection()
         }

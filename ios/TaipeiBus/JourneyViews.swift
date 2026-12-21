@@ -2389,11 +2389,11 @@ struct MetroBoardingRows: View {
                     Text(wait).liveFont(.subheadline, weight: .bold).monospacedDigit().liveNumericText(wait, countsDown: true)
                     if let tracked = model.nextTrackedTrain(routeID: ride.route.id, direction: ride.direction, boardingStationID: ride.boarding.stationID,
                                                             alightingStationID: ride.alighting.stationID, at: date) {
-                        Button { model.toggleTrainTracking(tracked.train.id); Haptics.toggle(model.selectedTrainID == tracked.train.id) } label: {
-                            Label(model.selectedTrainID == tracked.train.id ? AppText.text("追蹤中") : AppText.text("追蹤"), systemImage: "scope")
-                                .liveFont(.caption, weight: .semibold).lineLimit(1).fixedSize().padding(8).frame(minHeight: 44).smoothChanges(model.selectedTrainID)
+                        Button { model.toggleTrainTracking(tracked.train.id); Haptics.toggle(model.isFollowingTrain(tracked.train.id)) } label: {
+                            Label(model.isFollowingTrain(tracked.train.id) ? AppText.text("追蹤中") : AppText.text("追蹤"), systemImage: "scope")
+                                .liveFont(.caption, weight: .semibold).lineLimit(1).fixedSize().padding(8).frame(minHeight: 44).smoothChanges(model.isFollowingTrain(tracked.train.id))
                         }.buttonStyle(MapActionStyle()).accessibilityIdentifier("metro-track-estimated")
-                            .accessibilityHint(model.selectedTrainID == tracked.train.id ? AppText.text("停止追蹤") : "")
+                            .accessibilityHint(model.isFollowingTrain(tracked.train.id) ? AppText.text("停止追蹤") : "")
                     }
                 }
                 if showsSource { Text(model.metroWaitSource(ride, at: date)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
@@ -2405,11 +2405,11 @@ struct MetroBoardingRows: View {
                         let countdown = MetroCountdown.label(arrival.remaining(at: date))
                         Text(countdown).liveFont(.subheadline, weight: .semibold).monospacedDigit().liveNumericText(countdown, countsDown: true)
                         if let id = arrival.trainID, model.metroTrain(id) != nil {
-                            Button { model.toggleTrainTracking(id); Haptics.toggle(model.selectedTrainID == id) } label: {
-                                Label(model.selectedTrainID == id ? AppText.text("追蹤中") : AppText.text("追蹤"), systemImage: "scope")
-                                    .liveFont(.caption, weight: .semibold).lineLimit(1).fixedSize().padding(8).frame(minHeight: 44).smoothChanges(model.selectedTrainID)
+                            Button { model.toggleTrainTracking(id); Haptics.toggle(model.isFollowingTrain(id)) } label: {
+                                Label(model.isFollowingTrain(id) ? AppText.text("追蹤中") : AppText.text("追蹤"), systemImage: "scope")
+                                    .liveFont(.caption, weight: .semibold).lineLimit(1).fixedSize().padding(8).frame(minHeight: 44).smoothChanges(model.isFollowingTrain(id))
                             }.buttonStyle(MapActionStyle()).accessibilityIdentifier("metro-track-arrival-" + id)
-                                .accessibilityHint(model.selectedTrainID == id ? AppText.text("停止追蹤") : "")
+                                .accessibilityHint(model.isFollowingTrain(id) ? AppText.text("停止追蹤") : "")
                         }
                     }
                 }
