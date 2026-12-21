@@ -2668,9 +2668,14 @@ final class TransitAppModel: ObservableObject {
             planningMetadata.rebuildRouteCatalog()
         }
         let source = planningMetadata
-        let planningDate = ProcessInfo.processInfo.arguments.contains("--test-ai-ui")
+        let now = ProcessInfo.processInfo.arguments.contains("--test-ai-ui")
             ? ISO8601DateFormatter().date(from: "2026-10-08T04:00:00Z")! : Date()
-        let chosen = await Task.detached(priority: .userInitiated) {
+        // The fixture needs a scheduled ride to stand in for; after the last buses (a check run near
+        // midnight in Taipei) it plans the same ride at midday instead of finding none.
+        var taipei = Calendar(identifier: .gregorian); taipei.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let midday = taipei.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
+        let chosen = await Task.detached(priority: .userInitiated) { () -> TransitTrip? in
+          for planningDate in [now, midday] {
             let metadata = source
         let network = TripPlanner(metadata: metadata)
         var chosen: TransitTrip?
@@ -2704,7 +2709,9 @@ final class TransitAppModel: ObservableObject {
             if chosen != nil { break }
         }
         }
-            return chosen
+            if chosen != nil { return chosen }
+          }
+          return nil
         }.value
         guard let trip = chosen, let ride = trip.rides.first,
               let journey = metadata.journey(routeID: ride.route.id, direction: ride.direction),

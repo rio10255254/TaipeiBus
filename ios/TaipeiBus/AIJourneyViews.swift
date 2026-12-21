@@ -1511,8 +1511,10 @@ struct VoiceAssistantView: View {
             HStack(spacing: 8) {
                 statusIcon
                 Text(statusText).font(.footnote.weight(.semibold)).contentTransition(.opacity)
+                    .lineLimit(2).multilineTextAlignment(.center)
             }
-            .padding(.horizontal, 14).frame(height: 34)
+            // At least the old pill's height, but taller when large text needs it instead of clipping.
+            .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 34)
             .background(.thinMaterial, in: Capsule())
             .animation(reduceMotion ? nil : .snappy, value: phase)
             .accessibilityIdentifier("voice-status")

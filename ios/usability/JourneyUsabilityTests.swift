@@ -1209,7 +1209,13 @@ final class EnglishModeUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 90))
         XCTAssertTrue(button("journey-board").label.contains("on board"))
         button("Information and settings").tap()
-        app.switches["app-language-toggle"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        // The same native switch as above, once the sheet has settled: a point tap on the row while the
+        // sheet was still rising could land beside the switch.
+        let toggleBack = app.switches["app-language-toggle"]
+        XCTAssertTrue(toggleBack.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Information & settings"].waitForExistence(timeout: 5))
+        toggleBack.descendants(matching: .switch).firstMatch.tap()
+        XCTAssertTrue(button("完成").waitForExistence(timeout: 5))
         button("完成").tap()
         XCTAssertEqual(button("journey-board").label, "已上車")
     }

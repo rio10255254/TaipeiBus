@@ -1429,7 +1429,9 @@ private struct StationDetails: View {
                 if !station.address.isEmpty {
                     Text(station.address).liveFont(.caption).foregroundStyle(.secondary).padding(.bottom, 12 * CGFloat(live.appearance.spacingScale))
                 }
-                HStack(spacing: 8) {
+                // A clear gap between walking here and switching to the opposite platform: two tiles of
+                // different weight that sit too close read as one split button.
+                HStack(spacing: 10) {
                     Button { model.startStationWalk(station) } label: {
                         Label(live.text("步行"), systemImage: "figure.walk")
                     }

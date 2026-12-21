@@ -764,6 +764,9 @@ private struct BoardingVehicleRow: View {
                         .symbolBounce(tracking)
                         .smoothChanges(tracking)
                 }
+                // The time is what the rider waits for: the plate and the next stop give way first (a
+                // followed bus's "~1 min" was cut to "~1…" beside the wider 追蹤中 pill).
+                .layoutPriority(1)
             }.frame(minHeight: 48).padding(.vertical, 2 * CGFloat(live.appearance.spacingScale)).padding(.horizontal, 14).contentShape(Rectangle())
         }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary).accessibilityHint(tracking ? AppText.text("停止追蹤") : AppText.text("點一下追蹤這輛公車"))
             .accessibilityValue(tracking ? AppText.text("追蹤中") : selected ? AppText.text("已選擇") : "")
