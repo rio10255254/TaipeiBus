@@ -1622,9 +1622,9 @@ private struct RouteDetails: View {
                         }.liveFont(.subheadline).accessibilityIdentifier("route-other-vehicles")
                     }
                 } else {
-                    DisclosureGroup(AppText.text("沿線公車 · %@", buses.count)) {
+                    DisclosureGroup {
                         ForEach(buses) { bus in VehicleRow(vehicle: bus) { model.selectVehicle(bus) } }
-                    }.liveFont(.subheadline)
+                    } label: { Text(AppText.text("沿線公車 · %@", buses.count)).foregroundStyle(Color.primary) }.liveFont(.subheadline)
                 }
                 }
             }
@@ -1878,6 +1878,8 @@ struct RouteBadge: View {
             .monospacedDigit()
             .padding(.horizontal, (compact ? 7 : 10) * CGFloat(live.appearance.spacingScale))
             .padding(.vertical, (compact ? 3 : 6) * CGFloat(live.appearance.spacingScale)).frame(minWidth: compact ? 34 : 52)
+            // A short number never breaks in two ("240／直").
+            .fixedSize(horizontal: name.count <= 4, vertical: false)
             .foregroundStyle(RouteTint.signInk(for: tintName ?? name))
             .background(RouteTint.color(for: tintName ?? name), in: live.shape(compact ? .badgeCompact : .badge))
     }

@@ -288,7 +288,9 @@ public struct VehicleApproach: Identifiable, Sendable {
 }
 
 public struct StationArrival: Identifiable, Sendable {
-    public var id: String { "\(stop.routeID):\(stop.direction)" }
+    /// Metro services of one line share its `routeID`, so 往頂埔 and 往亞東醫院 were one row to a list
+    /// and the second was drawn as a copy of the first. The service tells them apart.
+    public var id: String { "\(stop.mode == .bus ? stop.routeID : stop.serviceID):\(stop.direction)" }
     public let stop: BusStop
     public let route: BusRoute?
     public let estimateSeconds: Int?

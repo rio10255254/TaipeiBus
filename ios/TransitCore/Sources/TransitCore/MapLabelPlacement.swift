@@ -14,8 +14,14 @@ public enum MapLabelPlacement {
             CGPoint(x: anchor.x - width / 2, y: target.maxY + gap),
             CGPoint(x: target.maxX + gap, y: anchor.y - height / 2),
             CGPoint(x: target.minX - width - gap, y: anchor.y - height / 2)]
-        return origins.enumerated().map { index, origin -> (CGRect, CGFloat) in
-            let x = min(bounds.maxX - width, max(bounds.minX, origin.x))
+        // Each place is also tried with the card pushed clear of the controls down the side of the map.
+        let limits = [bounds.maxX - width] + obstacles.map { $0.minX - width - 6 }.filter { $0 >= bounds.minX }
+        let candidates: [(index: Int, origin: CGPoint, limit: CGFloat)] = origins.enumerated().flatMap { entry in
+            limits.map { (index: entry.offset, origin: entry.element, limit: $0) }
+        }
+        return candidates.map { candidate -> (CGRect, CGFloat) in
+            let (index, origin, limit) = candidate
+            let x = min(limit, bounds.maxX - width, max(bounds.minX, origin.x))
             let y = min(bounds.maxY - height, max(bounds.minY, origin.y))
             let frame = CGRect(x: x, y: y, width: width, height: height)
             let adjusted = hypot(x - origin.x, y - origin.y)

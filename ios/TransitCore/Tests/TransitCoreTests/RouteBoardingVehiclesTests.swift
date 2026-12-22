@@ -18,6 +18,10 @@ final class RouteBoardingVehiclesTests: XCTestCase {
         let control = CGRect(x: 80, y: 290, width: 240, height: 100)
         let third = MapLabelPlacement.frame(anchor: anchor, size: size, inside: bounds, avoiding: [control])
         XCTAssertFalse(third.intersects(control)); XCTAssertFalse(third.contains(anchor))
+        // A train near the side of a phone: its wide card moves off the column of map controls.
+        let phone = CGRect(x: 16, y: 180, width: 361, height: 300), controls = CGRect(x: 317, y: 116, width: 76, height: 224)
+        let card = MapLabelPlacement.frame(anchor: CGPoint(x: 330, y: 260), size: CGSize(width: 280, height: 96), inside: phone, avoiding: [controls])
+        XCTAssertFalse(card.intersects(controls)); XCTAssertTrue(phone.contains(card))
     }
     func testOnlyVerifiedApproachingBusesLeadTheSelectedStop() throws {
         var metadata = TransitMetadata()

@@ -514,7 +514,7 @@ struct JourneyPlanningView: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: group.stations.contains(where: { $0.mode != .bus }) ? "tram.fill" : "bus.fill").foregroundStyle(Color(liveHex: live.appearance.accentColor)).frame(width: 22)
-                        BilingualName(chinese: group.name, english: group.localizedName).liveFont(.body, weight: .medium)
+                        BilingualName(chinese: group.name, english: group.localizedName).liveFont(.body, weight: .medium).foregroundStyle(Color.primary)
                         Spacer(minLength: 4)
                         Text(AppText.text("%@ 處", group.stations.count)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                     }.frame(minHeight: 44)
@@ -701,7 +701,6 @@ struct VehicleArrivalsView: View {
                 List {
                     Section {
                         HStack { BilingualName(ride.boarding); Spacer(); Text(guide.arrivalShortLabel).bold().monospacedDigit().liveNumericText(guide.arrivalShortLabel, countsDown: true) }
-                        Text(AppText.text("往 ") + ride.route.localizedDestination(direction: ride.direction)).foregroundStyle(MapChrome.secondaryText)
                     } header: { Text(AppText.text("官方下一班")) }
                     Section {
                         if guide.nextBusWithoutPosition { NextBusRow(guide: guide) }
@@ -709,13 +708,16 @@ struct VehicleArrivalsView: View {
                         ForEach(guide.approaches) { approach in
                             VStack(alignment: .leading, spacing: 3) {
                                 BoardingVehicleRow(model: model, ride: ride, approach: approach, date: timeline.date)
+                                // Explained for the bus being followed; under every bus it was the same line over and over.
+                                if model.selectedVehicleID == approach.id {
                                 let display = model.arrivalDisplay(approach.vehicle, stopID: ride.boarding.id, at: timeline.date)
                                 DisclosureGroup(AppText.text("到站時間說明")) {
                                     Text(display.positionLabel)
                                     if let prediction = display.prediction { Text(prediction.rangeLabel) }
                                     Text(display.explanation)
                                     Text(AppText.text("車輛位置更新於 ") + approach.vehicle.observedAt.formatted(date: .omitted, time: .standard))
-                                }.liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                                }.liveFont(.footnote).foregroundStyle(MapChrome.secondaryText)
+                                }
                             }
                         }
                     } header: { Text(AppText.text("%@ · 已發車車輛", ride.route.localizedName)) }
@@ -862,13 +864,12 @@ private struct OnboardStopsView: View {
                                 VStack(alignment: .trailing, spacing: 2) {
                                     Text(ride.route.mode != .bus ? model.metroStopLabel(ride, stop: stop, at: timeline.date) : model.onboardStopTimeLabel(ride, stopID:stop.id,at:timeline.date))
                                         .liveFont(.subheadline, weight: .semibold).monospacedDigit().lineLimit(2)
-                                    Text(AppText.remainingStops(index + 1)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                                    // The rows are the stops; only the one to get off at needs the count.
+                                    if stop.id == ride.alighting.id { Text(AppText.remainingStops(index + 1)).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText) }
                                 }.frame(maxWidth: live.language == .english ? 115 : 110, alignment: .trailing)
                             }.frame(minHeight: 40).accessibilityIdentifier("onboard-stop-" + stop.id)
                         }
-                    } header: { Text(AppText.text("這輛車的沿途預估")) } footer: {
-                        Text(ride.route.mode != .bus ? AppText.text("依官方捷運站間車程") : AppText.text("時間依行駛情況更新，塞車與停靠可能影響預估。"))
-                    }
+                    } header: { Text(AppText.text("這輛車的沿途預估")) }
                 }.listStyle(.insetGrouped)
             }
             .navigationTitle(ride.route.mode == .bus ? AppText.text("沿途站牌") : AppText.text("沿線車站")).navigationBarTitleDisplayMode(.inline)
@@ -1129,6 +1130,10 @@ private struct JourneyRouteChain: View {
     var condensed = false
     /// Only the vehicles, for a trip with so many changes that even the symbols need a second line.
     var ridesOnly = false
+    /// Chinese riders know a line by its name (文湖線), which needs no train symbol beside it; the
+    /// code comes back where names do not fit. English signs lead with the code.
+    var codes = false
+    private func named(_ route: BusRoute) -> Bool { route.mode == .bus || (!codes && AppLanguage.current != .english) }
     private func walks(_ index: Int) -> Bool { !ridesOnly && (option.walks[index].duration ?? 0) >= 30 }
     var body: some View {
         JourneyChainLayout {
@@ -1157,10 +1162,13 @@ private struct JourneyRouteChain: View {
                     if index > 0 || walks(index) {
                         Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
-                    RouteBadge(name: option.rides[index].route.mode == .bus ? option.rides[index].route.localizedName : option.rides[index].route.lineCode, tintName: option.rides[index].route.name, compact: true)
+                    let route = option.rides[index].route
+                    RouteBadge(name: named(route) ? route.localizedName : route.lineCode, tintName: route.name, compact: true)
                         .fixedSize(horizontal:true,vertical:false)
-                    Image(systemName: option.rides[index].route.mode == .bus ? "bus.fill" : "tram.fill")
-                        .liveFont(.subheadline, weight: .semibold).foregroundStyle(.primary).accessibilityHidden(true)
+                    if route.mode == .bus || !named(route) {
+                        Image(systemName: route.mode == .bus ? "bus.fill" : "tram.fill")
+                            .liveFont(.subheadline, weight: .semibold).foregroundStyle(.primary).accessibilityHidden(true)
+                    }
                 }
                 }.fixedSize(horizontal:true,vertical:false)
                 }
@@ -1493,13 +1501,17 @@ struct JourneyOptionsView: View {
                     ViewThatFits(in: .horizontal) {
                         JourneyRouteChain(option: option).fixedSize(horizontal: true, vertical: false)
                         JourneyRouteChain(option: option, condensed: true).fixedSize(horizontal: true, vertical: false)
+                        JourneyRouteChain(option: option, condensed: true, codes: true).fixedSize(horizontal: true, vertical: false)
                         if !option.rides.isEmpty {
-                            JourneyRouteChain(option: option, ridesOnly: true).fixedSize(horizontal: true, vertical: false)
+                            JourneyRouteChain(option: option, ridesOnly: true, codes: true).fixedSize(horizontal: true, vertical: false)
                         }
-                        JourneyRouteChain(option: option)
+                        JourneyRouteChain(option: option, codes: true)
                     }
                 } else {
-                    JourneyRouteChain(option: option)
+                    ViewThatFits(in: .horizontal) {
+                        JourneyRouteChain(option: option).fixedSize(horizontal: true, vertical: false)
+                        JourneyRouteChain(option: option, codes: true)
+                    }
                 }
             }.padding(.top, 5)
             // A carousel page has room for one remark; a disruption matters more than the trade-off.
@@ -1673,7 +1685,7 @@ private struct JourneyWalkingStep: View {
                 if live.language == .english, option.rides.indices.contains(index) {
                     Text(option.rides[index].boarding.name).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                 }
-                Text(walked ? AppText.text("已完成") : (leg.distance.map { distanceLabel($0) + " · " } ?? "") + leg.timeLabel)
+                Text(walked ? AppText.text("已完成") : (leg.distance.flatMap { $0 >= 10 ? distanceLabel($0) + " · " : nil } ?? "") + leg.timeLabel)
                     .liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
                 if let instruction = leg.stationInstruction { Text(instruction).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
             }
@@ -2212,15 +2224,14 @@ private struct WaitingBannerContent: View {
                     .tripStageMatch("banner-lead")
                     .accessibilityIdentifier("boarding-route")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(live.text("往 ") + ride.route.localizedDestination(direction: ride.direction))
+                    // A named variant ("307莒光往撫遠街") already says where it goes; it takes the line's place.
+                    let namesVariant = ride.route.mode == .bus && ride.route.displayName != ride.route.name
+                        && model.metadata.routeIDs(serving: ride).filter({ model.metadata.routes[$0] != nil }).count <= 1
+                    Text(namesVariant ? ride.route.localizedDisplayName : live.text("往 ") + ride.route.localizedDestination(direction: ride.direction))
                         .liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)).lineLimit(1)
                     BannerTitle(text: access ?? (live.text("上車 · ") + ride.boarding.localizedName))
                         .accessibilityIdentifier("journey-current-instruction")
                     if live.language == .english { Text(ride.boarding.name).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)) }
-                    if ride.route.displayName != ride.route.name,
-                       model.metadata.routeIDs(serving: ride).filter({ model.metadata.routes[$0] != nil }).count <= 1 {
-                        Text(ride.route.localizedDisplayName).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)).lineLimit(1)
-                    }
                 }
                 // The instruction takes all the room left beside the wait; hugging its own text, with a
                 // spacer after it, made a narrow column on small screens that cut long stop names short.

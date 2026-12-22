@@ -64,6 +64,16 @@ final class MetroIntegrationTests: XCTestCase {
             }
         }
     }
+    func testStationPageTellsServicesOfOneLineApart() throws {
+        // 市政府 listed 往頂埔 twice and never 往亞東醫院: both rows carried the same identity.
+        let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
+        let code = try XCTUnwrap(metro.stations.first { $0.code == "BL18" })
+        let station = try XCTUnwrap(metadata.stations[code.id])
+        let rows = StationArrival.rows(station: station, metadata: metadata, snapshot: TransitSnapshot(), now: noon())
+        XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+        let ends = Set(rows.compactMap { row in row.route?.destination(direction: row.stop.direction) })
+        XCTAssertEqual(ends, ["南港展覽館", "頂埔", "亞東醫院"])
+    }
     func testOrangeBranchesTransferAtActualInterchange() throws {
         let first = try XCTUnwrap(trips("O54", "O21").first)
         XCTAssertEqual(first.rides[0].boarding.name, "蘆洲")
