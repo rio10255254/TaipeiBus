@@ -1302,7 +1302,7 @@ private struct TransitPanel: View {
     /// How often it runs, when the timetable says; otherwise where it runs between.
     private func routeSubtitle(_ route: BusRoute) -> String {
         if !(model.allRouteVariants && model.routeVariants.count > 1),
-           let headway = route.servicePlans[model.direction]?.service(at: Date())?.headway {
+           let headway = route.servicePlans[model.direction]?.service(at: Date()).headway {
             return model.metroFrequencyLabel(headway)
         }
         var ends: [String] = []
