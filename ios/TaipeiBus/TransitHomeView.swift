@@ -195,6 +195,9 @@ struct TransitHomeView: View {
                 if stationWalk.isActive { StationWalkBanner(navigation: stationWalk) }
                 else { JourneyInstructionBanner(model: model, planner: planner) }
             }
+                // Stacked at accessibility sizes, the banner's spacers grew with the screen: it ran down
+                // over the trip card and its 結束 button. The banner is only ever as tall as its text.
+                .fixedSize(horizontal: false, vertical: true)
                 .background { GeometryReader { banner in Color.clear.preference(key: InstructionBannerHeightKey.self, value: banner.size.height) } }
                 .transition(.move(edge: .top).combined(with: .opacity))
         }
@@ -1305,6 +1308,12 @@ private struct TransitPanel: View {
         return ends.count > 1 ? ends.joined(separator: " ⇄ ") : AppText.text("往 %@", ends.first ?? "")
     }
 
+    /// The official metro address ("BL18 · 板南線") is Chinese only.
+    private func place(of station: Station) -> String {
+        guard live.language == .english, station.mode != .bus else { return station.localizedPlace }
+        return [station.bearing, model.metroLines(at: station)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private var detailHeader: some View {
         HStack(alignment: .center, spacing: 8) {
             Button { if model.canReturnToRouteOverview { model.returnToRouteOverview() } else if model.canReturnToRouteStation { model.returnToRouteStation() } else { Haptics.selection(); model.returnToBrowse() } } label: { Image(systemName: "chevron.left").liveFont(.body, weight: .semibold).frame(width: 44, height: 44) }
@@ -1312,7 +1321,7 @@ private struct TransitPanel: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.selectedStation?.localizedName ?? model.selectedVehicle?.localizedRouteName ?? model.selectedRouteName ?? AppText.text("公車動態"))
                     .liveFont(.title2, weight: .bold).lineLimit(2)
-                if let station = model.selectedStation { Text(station.localizedPlace).liveFont(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                if let station = model.selectedStation { Text(place(of: station)).liveFont(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 else if let vehicle = model.selectedVehicle { Text(vehicle.plate).liveFont(.subheadline).foregroundStyle(.secondary).monospaced() }
                 else if let route = model.selectedRoute { Text(routeSubtitle(route)).liveFont(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }

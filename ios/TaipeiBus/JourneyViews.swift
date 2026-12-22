@@ -2236,7 +2236,7 @@ private struct WaitingBannerContent: View {
                 // The instruction takes all the room left beside the wait; hugging its own text, with a
                 // spacer after it, made a narrow column on small screens that cut long stop names short.
                 .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: large ? .leading : .trailing, spacing: 2) {
                     let wait = ride.route.mode == .bus ? boarding.label : model.metroWaitLabel(ride, at: date)
                     // Minutes are read at a glance; a status ("Outside operating hours") is a sentence and wraps.
                     let counts = wait.contains(where: \.isNumber)
@@ -2340,7 +2340,7 @@ private struct RidingBannerContent: View {
                         if live.language == .english { Text(ride.alighting.name).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)) }
                     }
                     Spacer(minLength: 4)
-                    VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: large ? .leading : .trailing, spacing: 2) {
                         let minutes = max(0, Int(ceil(remaining.seconds / 60)))
                         Text(AppText.minutes(minutes)).liveFont(.title, weight: .bold).monospacedDigit()
                             .liveNumericText(minutes, countsDown: true)
@@ -2372,7 +2372,7 @@ private struct RidingBannerContent: View {
                 }
                 // The stop to get off at takes the room; the time keeps a fixed column, as in the waiting banner.
                 .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: large ? .leading : .trailing, spacing: 2) {
                     let alighting = model.onboardStopTimeLabel(ride, stopID:ride.alighting.id,at:date)
                     Text(alighting)
                         .liveFont(.title3, weight: .bold).monospacedDigit().lineLimit(2).minimumScaleFactor(0.7)
