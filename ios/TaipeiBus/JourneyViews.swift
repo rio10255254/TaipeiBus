@@ -1285,6 +1285,8 @@ struct JourneyOptionsView: View {
                     }
                 }
                 HStack(spacing: 8) {
+                    // A lone route has no other page to turn to, and one dot reads as a stray mark.
+                    if planner.featuredOptions.count > 1 {
                     HStack(spacing: 0) {
                         ForEach(Array(planner.featuredOptions.enumerated()), id: \.element.id) { index, option in
                             let current = option.id == planner.selectedID
@@ -1300,6 +1302,7 @@ struct JourneyOptionsView: View {
                         }
                     }
                     .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome, value: planner.selectedID)
+                    }
                     Button(action: expand) {
                         HStack(spacing: 4) {
                             Text(AppText.text("全部路線"))
