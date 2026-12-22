@@ -2224,13 +2224,13 @@ private struct WaitingBannerContent: View {
                     .tripStageMatch("banner-lead")
                     .accessibilityIdentifier("boarding-route")
                 VStack(alignment: .leading, spacing: 2) {
-                    // A variant named after its destination ("307莒光往撫遠街") takes the direction's place; any
-                    // other name follows the direction, which is never left out.
-                    let towards = live.text("往 ") + ride.route.localizedDestination(direction: ride.direction)
+                    // A variant named after its destination ("307莒光往撫遠街") takes the direction's place on
+                    // that way only: on the way back, or under any other name, the direction comes first.
+                    let end = ride.route.localizedDestination(direction: ride.direction), towards = live.text("往 ") + end
                     let variant = ride.route.localizedDisplayName
                     let named = ride.route.mode == .bus && variant != ride.route.localizedName
                         && model.metadata.routeIDs(serving: ride).filter({ model.metadata.routes[$0] != nil }).count <= 1
-                    Text(!named ? towards : variant.contains("往") ? variant : towards + " · " + variant)
+                    Text(!named ? towards : !end.isEmpty && variant.hasSuffix("往" + end) ? variant : towards + " · " + variant)
                         .liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)).lineLimit(1)
                     BannerTitle(text: access ?? (live.text("上車 · ") + ride.boarding.localizedName))
                         .accessibilityIdentifier("journey-current-instruction")
