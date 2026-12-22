@@ -2056,9 +2056,10 @@ final class TransitAppModel: ObservableObject {
         return AppText.text("約 %@ 分", max(1, Int((MetroNetwork.expectedWait(headway).typical / 60).rounded())))
     }
     /// Where the wait shown above comes from, so an estimate is never read as an official time.
-    func metroWaitSource(_ ride: TransitRide, at date: Date) -> String {
+    func metroWaitSource(_ ride: TransitRide, at date: Date, brief: Bool = false) -> String {
         if metroArrival(ride, at: date) != nil { return AppText.text("官方下班列車") }
-        if metroPlatformEstimate(ride, at: date) != nil { return AppText.text("依列車進站紀錄推估") }
+        if metroPlatformEstimate(ride, at: date) != nil { return brief ? AppText.text("進站推估") : AppText.text("依列車進站紀錄推估") }
+        if brief { return AppText.text("班距推估") }
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("依官方班距估計") }
         return AppText.text("班距推估") + " · " + metroFrequencyLabel(headway)
     }

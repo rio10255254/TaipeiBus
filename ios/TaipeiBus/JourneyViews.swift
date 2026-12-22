@@ -1180,7 +1180,7 @@ struct JourneyOptionsView: View {
     @Environment(\.liveSettings) private var live
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var previewHeight: CGFloat = 146
+    @ScaledMetric(relativeTo: .body) private var previewHeight: CGFloat = 126
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     let collapse: () -> Void
@@ -1434,7 +1434,7 @@ struct JourneyOptionsView: View {
                     if option.cycles { Image(systemName: "bicycle") }
                     Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
                     if let label = planner.optionLabels[option.id] { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
-                }.liveFont(.caption).lineLimit(spacious ? nil : 1)
+                }.liveFont(.footnote).lineLimit(spacious ? nil : 1)
             }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Color(uiColor: .tertiarySystemFill).opacity(0.7), in: live.shape(.row))
@@ -1470,17 +1470,18 @@ struct JourneyOptionsView: View {
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if let timing {
-                if !option.walkingOnly { Text(timing.expectedWaitingLabel).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
-                JourneyArrivalTime(duration: timing)
-            }
-            if let fare = model.fareLabel(option) {
-                Text(fare).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
-                    .accessibilityIdentifier("journey-fare-" + option.id)
+            // One line: when you get there and what it costs. The wait is already inside the time above,
+            // is broken down behind the steps' ⓘ, and is still read out with VoiceOver.
+            let facts = [timing?.expectedArrivalLabel, timing?.timeZoneNote(), model.fareLabel(option)].compactMap { $0 }
+            if !facts.isEmpty {
+                Text(facts.joined(separator: " · ")).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
+                    .liveNumericText(facts.first).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.8)
+                    .accessibilityLabel((facts + (option.walkingOnly ? [] : [timing?.expectedWaitingLabel].compactMap { $0 })).joined(separator: ", "))
+                    .accessibilityIdentifier("journey-facts-" + option.id)
             }
             if let warning = model.noticeWarning(option) {
                 Label(AppText.text("公告提到 %@：%@", warning.route, warning.notice.title), systemImage: "exclamationmark.triangle.fill")
-                    .liveFont(.caption).foregroundStyle(MapChrome.caution).lineLimit(spacious ? nil : 2)
+                    .liveFont(.footnote).foregroundStyle(MapChrome.caution).lineLimit(spacious ? nil : compact ? 1 : 2)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .accessibilityIdentifier("journey-notice-" + option.id)
             }
@@ -1501,8 +1502,9 @@ struct JourneyOptionsView: View {
                     JourneyRouteChain(option: option)
                 }
             }.padding(.top, 5)
-            if let reason = planner.optionReasons[option.id] {
-                Text(reason).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(spacious ? nil : 2)
+            // A carousel page has room for one remark; a disruption matters more than the trade-off.
+            if let reason = planner.optionReasons[option.id], !compact || spacious || model.noticeWarning(option) == nil {
+                Text(reason).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.85)
                     .accessibilityIdentifier("journey-recommendation-reason")
             }
             if live.language == .english, let first = option.rides.first, let last = option.rides.last {
@@ -1642,10 +1644,8 @@ struct JourneyItineraryView: View {
                 }
                 HStack(alignment: .top, spacing: 14) {
                     Image(systemName: "mappin.circle.fill").liveFont(.title2).foregroundStyle(.red).frame(width: 34)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(AppText.text("抵達")).liveFont(.headline)
-                        Text(planner.destination?.localizedName ?? AppText.text("目的地")).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
-                    }
+                    Text(planner.destination?.localizedName ?? AppText.text("目的地")).liveFont(.headline)
+                        .accessibilityLabel(AppText.text("抵達") + " " + (planner.destination?.localizedName ?? AppText.text("目的地")))
                 }.padding(.vertical, 16)
             }
         }
@@ -1719,11 +1719,6 @@ private struct JourneyCyclingStep: View {
                                         distanceLabel(bike.rideMeters), bike.ridingMinutes))
                         .liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
                     JourneyBikeStations(model: model, bike: bike, index: index).padding(.vertical, 3)
-                    if !done, bike.handlingSeconds > 0 {
-                        Text(AppText.text("全程已含取還車 %@ 分", max(1, Int(ceil(bike.handlingSeconds / 60)))))
-                            .liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
-                            .accessibilityIdentifier("journey-bike-handling-\(index)")
-                    }
                     if !done {
                         if let instruction = leg.stationInstruction {
                             Text(instruction).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
@@ -1905,7 +1900,6 @@ struct JourneyArrivalView: View {
                 if model.planner.scheduledDeparture == nil {
                 Text(ride.route.mode == .bus ? AppText.text("路線到站：%@", EstimateFeed.label(eta)) : model.metroWaitLabel(ride, at: timeline.date)).liveFont(.subheadline, weight: .medium).monospacedDigit()
                 }
-                if model.planner.scheduledDeparture == nil, ride.route.mode != .bus { Text(model.metroArrival(ride, at: timeline.date) == nil ? AppText.text("依官方班距估計") : AppText.text("官方下一班")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
                 if requiresVariantConfirmation {
                     Text(AppText.text("上車前請確認「%@」走法。", ride.route.localizedDisplayName)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                 }
@@ -2237,8 +2231,8 @@ private struct WaitingBannerContent: View {
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
                         .liveNumericText(wait, countsDown: true)
                         .accessibilityIdentifier("boarding-official-arrival")
-                    Text(ride.route.mode != .bus ? model.metroWaitSource(ride, at: date) : boarding.source)
-                        .liveFont(.caption, weight: .semibold).lineLimit(2).minimumScaleFactor(0.9)
+                    Text(ride.route.mode != .bus ? model.metroWaitSource(ride, at: date, brief: true) : boarding.source)
+                        .liveFont(.caption, weight: .semibold).lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle((guide.estimateSeconds ?? -1) >= 0 ? Color(liveHex: "#6EE7A0") : Color.white.opacity(0.72))
                 }.frame(width: large ? nil : live.language == .english ? 112 : 98, alignment: large ? .leading : .trailing).tripStageMatch("banner-figure")
             }
@@ -2341,9 +2335,8 @@ private struct RidingBannerContent: View {
                 }.padding(.horizontal, 16).padding(.vertical, 13)
                 BannerStrip {
                     Image(systemName: "tram.fill")
-                    Text(remaining.stops.first.map { AppText.text("下一站 · ") + $0.localizedName } ?? AppText.text("準備下車"))
-                    Spacer()
-                    Text(model.metroPositionLabel(remaining.source, detailed: false)).liveFont(.caption)
+                    Text(remaining.stops.first.map { AppText.text("下一站 · ") + $0.localizedName } ?? AppText.text("準備下車")).lineLimit(1)
+                    Spacer(minLength: 0)
                 }
             }
         } else {
@@ -2396,7 +2389,7 @@ private struct RidingBannerContent: View {
                         if live.language == .english { Text(next.name).liveFont(.caption) }
                     }
                     Spacer(minLength: 4)
-                    Text(model.onboardStopTimeLabel(ride, stopID:next.id,at:date) + " · " + AppText.remainingStops(1))
+                    Text(model.onboardStopTimeLabel(ride, stopID:next.id,at:date))
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                 } else {
                     Image(systemName: "bus").font(.caption.weight(.semibold))
@@ -2478,13 +2471,16 @@ private struct MetroOnboardSummary: View {
                 Text(AppText.minutes(minutes)).liveFont(.title3, weight: .bold).monospacedDigit()
                     .liveNumericText(minutes, countsDown: true)
             } }
-            HStack {
-                Text(remaining.stops.first.map { AppText.text("下一站 · ") + $0.localizedName } ?? AppText.text("準備下車"))
-                Spacer()
-                if !compact { Text(AppText.remainingStops(remaining.stops.count)) }
-            }.liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
+            if !compact {
+                HStack {
+                    Text(remaining.stops.first.map { AppText.text("下一站 · ") + $0.localizedName } ?? AppText.text("準備下車"))
+                    Spacer()
+                    Text(AppText.remainingStops(remaining.stops.count))
+                }.liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
+            }
+            // The banner above already names the next stop; here only how the position is known.
             Text(model.metroPositionLabel(remaining.source, detailed: !compact))
-                .liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                .liveFont(compact ? .subheadline : .footnote).foregroundStyle(MapChrome.secondaryText)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("metro-onboard-summary")
     }
 }
