@@ -1166,7 +1166,6 @@
   "多走 %@ 分": "%@ min more walking",
   "%@，%@": "%@, %@",
   "無法取得路線資料 · 點一下重試": "Can't load route data · Tap to retry",
-  "位置尚未對齊道路，僅供參考": "Position not yet matched to the road; for reference only",
   "倒數以官方下一班到站時間為準。個別車輛的資料足夠時才顯示分鐘數，否則顯示位置與站數。點「到站車輛」可看每輛車的說明。": "The countdown follows the official next-bus time. A bus shows minutes only when its data is reliable; otherwise you see its position and stops away. Tap Arriving buses for details on each bus.",
   "推薦路線兼顧總時間、少走路與少轉乘；更快的路線會另外列出。抵達時間已包含走路、候車與搭車。": "Recommended routes balance total time, less walking and fewer transfers; faster routes are listed separately. Arrival time already includes walking, waiting and riding.",
   "刪除「%@」？": "Delete “%@”?",

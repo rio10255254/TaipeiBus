@@ -1763,10 +1763,12 @@ private struct VehicleDetails: View {
                 }
             }
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                let fresh = vehicle.hasReliablePosition(at: timeline.date)
+                // Late, jumping or not yet matched to the road: the line says so instead of the usual status.
+                let issue = vehicle.trackingLabel(at: timeline.date)
+                let fresh = issue == nil
                 let speed = fresh && vehicle.hasSpeed ? " · " + vehicle.speedLabel : ""
                 let age = max(0, Int(timeline.date.timeIntervalSince(vehicle.observedAt)))
-                let status = (fresh ? vehicle.statusLabel : vehicle.trackingLabel(at: timeline.date) ?? AppText.text("定位已延遲")) + speed
+                let status = (issue ?? vehicle.statusLabel) + speed
                 Label {
                     // How old the position is matters once it is no longer live.
                     Text(fresh ? status : status + " · " + AppText.text("%@ 秒前", age)).monospacedDigit().liveNumericText(status)
