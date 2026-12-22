@@ -1331,7 +1331,7 @@ struct JourneyOptionsView: View {
                     if planner.comparisonChanged, !planner.checkingWalks {
                         Button { planner.refreshRecommendations() } label: {
                             Label(AppText.text("查看推薦"), systemImage: "arrow.uturn.backward")
-                                .liveFont(.caption, weight: .semibold).padding(.horizontal, 10).frame(minHeight: 32)
+                                .liveFont(.caption, weight: .semibold).lineLimit(1).padding(.horizontal, 10).frame(minHeight: 32)
                                 .background(Color.accentColor.opacity(0.12), in: Capsule())
                                 .frame(minHeight: 44)
                         }.buttonStyle(PhonePressStyle()).foregroundStyle(Color.accentColor)
@@ -1685,7 +1685,7 @@ private struct JourneyWalkingStep: View {
                 if live.language == .english, option.rides.indices.contains(index) {
                     Text(option.rides[index].boarding.name).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                 }
-                Text(walked ? AppText.text("已完成") : (leg.distance.flatMap { $0 >= 10 ? distanceLabel($0) + " · " : nil } ?? "") + leg.timeLabel)
+                Text(walked ? AppText.text("已完成") : (leg.distance.flatMap { $0 >= 50 ? distanceLabel($0) + " · " : nil } ?? "") + leg.timeLabel)
                     .liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
                 if let instruction = leg.stationInstruction { Text(instruction).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
             }
@@ -2238,8 +2238,11 @@ private struct WaitingBannerContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
                 VStack(alignment: .trailing, spacing: 2) {
                     let wait = ride.route.mode == .bus ? boarding.label : model.metroWaitLabel(ride, at: date)
-                    Text(wait).liveFont(.title, weight: .bold, design: .rounded)
-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
+                    // Minutes are read at a glance; a status ("Outside operating hours") is a sentence and wraps.
+                    let counts = wait.contains(where: \.isNumber)
+                    Text(wait).liveFont(counts ? .title : .subheadline, weight: .bold, design: .rounded)
+                        .monospacedDigit().multilineTextAlignment(large ? .leading : .trailing)
+                        .lineLimit(counts ? 1 : 2).minimumScaleFactor(counts ? 0.55 : 0.85)
                         .liveNumericText(wait, countsDown: true)
                         .accessibilityIdentifier("boarding-official-arrival")
                     Text(ride.route.mode != .bus ? model.metroWaitSource(ride, at: date, brief: true) : boarding.source)

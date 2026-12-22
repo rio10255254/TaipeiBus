@@ -179,7 +179,12 @@ struct JourneyBikeStations: View {
             }
         }
     }
-    private func station(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
+    @ViewBuilder private func station(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
+        // Two lines of station name wrap inside a capsule; in the itinerary each station is a full row.
+        if compact { stationButton(station, returning: returning, at: date).buttonStyle(MapActionStyle(tint: Color.primary)) }
+        else { stationButton(station, returning: returning, at: date).buttonStyle(PhonePressStyle()) }
+    }
+    private func stationButton(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
         let dock = model.bikeDock(station.id)
         let count = dock?.availableCount(returning: returning, at: date)
         let tint = Color(liveHex: NativeBusMap.Coordinator.bikeTint(BikeSupply.level(dock, at: date, returning: returning), dark: colorScheme == .dark))
@@ -199,9 +204,11 @@ struct JourneyBikeStations: View {
                 }
                 if !compact { Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint).fixedSize().liveNumericText(count) }
                 Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(.secondary)
-            }.padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 48)
-        // Neutral, so the counts carry the only colour: enough, few or none.
-        }.buttonStyle(MapActionStyle(tint: Color.primary))
+            }.padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(Color.primary)
+                // Neutral, so the counts carry the only colour: enough, few or none.
+                .background(compact ? Color.clear : Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+        }
             .accessibilityIdentifier("journey-bike-\(returning ? "dropoff" : "pickup")-\(index)")
             .accessibilityLabel(AppText.text(returning ? "還車站 %@，%@" : "借車站 %@，%@", station.localizedName, status))
     }
