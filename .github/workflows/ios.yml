@@ -1064,6 +1064,11 @@ jobs:
                   record['attachments'] = keep
               (target / 'manifest.json').write_text(json.dumps(records))
           PY
+          # An app that dies mid-test leaves only "unexpected termination" in the log; keep its crash report.
+          mkdir -p "$RUNNER_TEMP/usability-preview/crash-reports"
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 \( -name 'TaipeiBus*.ips' -o -name 'TaipeiBus*.crash' \) \
+            -newer "$GITHUB_WORKSPACE/ios/TaipeiBus.xcodeproj/project.pbxproj" -exec cp {} "$RUNNER_TEMP/usability-preview/crash-reports/" \; 2>/dev/null || true
+          ls -la "$RUNNER_TEMP/usability-preview/crash-reports"
       - name: Capture live content before update
         if: github.event_name == 'workflow_dispatch' && inputs.capture_preview && inputs.preview_scope == 'live-settings'
         timeout-minutes: 3

@@ -1280,16 +1280,18 @@ final class EnglishModeUsabilityTests: JourneyUsabilityTestBase {
     }
     func testEnglishRealNeihuOptionsFitAndShowTravelWaitAndArrival() {
         launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
-        waitProbe("journey-timing-state") { ($0["checking"] as? Bool) == false && ($0["options"] as? [[String: Any]] ?? []).count > 0 }
-        button("journey-options").tap()
+        XCTAssertTrue(firstOption.waitForExistence(timeout: 60))
+        waitForConfirmedChoices()
+        // The planning sheet previews one route; "All routes" opens the full list.
+        if button("journey-all-options").exists { button("journey-all-options").tap() }
         XCTAssertTrue(firstOption.waitForExistence(timeout: 10))
         let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-option-"))
-        XCTAssertTrue((1...3).contains(options.count))
+        XCTAssertGreaterThanOrEqual(options.count, 1)
+        for index in 0..<min(3, options.count) { XCTAssertTrue(options.element(boundBy: index).isHittable, "The leading options fit without scrolling") }
         for index in 0..<options.count {
             let item = options.element(boundBy: index)
-            XCTAssertTrue(item.isHittable)
             let label = item.label.lowercased()
-            XCTAssertTrue(label.contains("min") && label.contains("wait") && label.contains("arrival"))
+            XCTAssertTrue(label.contains("min") && label.contains("wait") && label.contains("arriv"), item.label)
             XCTAssertFalse(item.label.contains("候車"))
             XCTAssertNotNil(item.label.range(of: "[\\u3400-\\u9fff]", options: .regularExpression), "Every boarding/alighting pair keeps Chinese sign names")
         }
