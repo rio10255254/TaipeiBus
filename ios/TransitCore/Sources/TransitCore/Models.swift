@@ -68,6 +68,13 @@ public struct Station: Identifiable, Sendable {
     public var localizedName: String { AppLanguage.current == .english && !englishName.isEmpty ? englishName : name }
     public var bilingualName: String { localizedName == name ? name : localizedName + "\n" + name }
     public var localizedBearing: String { AppText.text(bearingLabel) }
+    /// Direction and address on one line. A metro station's address already starts with its code,
+    /// which is also its "bearing", so the code is said once.
+    public var localizedPlace: String {
+        if address.isEmpty { return localizedBearing }
+        if bearing.isEmpty || address == bearing || address.hasPrefix(bearing + " ") { return address }
+        return localizedBearing + " · " + address
+    }
     public var bearingLabel: String {
         ["N": "北向", "NE": "東北向", "E": "東向", "SE": "東南向",
          "S": "南向", "SW": "西南向", "W": "西向", "NW": "西北向"][bearing] ?? bearing

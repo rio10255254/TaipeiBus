@@ -134,6 +134,23 @@ public struct JourneyDuration: Equatable, Sendable {
         guard !waits.isEmpty, unknownWaits == 0 else { return waitingLabel }
         return waitingSeconds < 30 ? AppText.text("已含候車 · 即將可搭") : AppText.text("含候車約 %@ 分", minutes(waitingSeconds))
     }
+    /// When each ride leaves its boarding stop and reaches the stop to get off at, in seconds from
+    /// `referenceDate`. Nil while any wait is unknown: a step never promises a clock the total cannot.
+    public func rideTimes(walking: [Double], riding: [Double]) -> [RideTime]? {
+        guard unknownWaits == 0, !riding.isEmpty, waits.count == riding.count, walking.count >= riding.count else { return nil }
+        var elapsed = 0.0
+        return riding.indices.map { index in
+            let board = elapsed + max(0, walking[index]) + waits[index].seconds
+            elapsed = board + max(0, riding[index])
+            return RideTime(board: board, alight: elapsed)
+        }
+    }
+    public struct RideTime: Equatable, Sendable {
+        public let board: Double
+        public let alight: Double
+    }
+    /// A Taipei clock time `seconds` after `referenceDate`.
+    public func clockLabel(after seconds: Double) -> String { clock(referenceDate.addingTimeInterval(seconds)) }
     private func minutes(_ seconds: Double) -> Int { max(seconds > 0 ? 1 : 0, Int(ceil(max(0, seconds) / 60))) }
     private func clock(_ date: Date) -> String {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh_TW"); formatter.timeZone = TimeZone(identifier: "Asia/Taipei")

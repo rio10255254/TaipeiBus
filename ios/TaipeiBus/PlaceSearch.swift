@@ -74,6 +74,27 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
     static let region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 25.07, longitude: 121.54),
         span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.4))
 
+    /// Every other country's name, in the languages Apple may write an address in.
+    private static let foreignCountries: [String] = {
+        var names = Set<String>()
+        for locale in [Locale(identifier: "zh-Hant-TW"), Locale(identifier: "en"), Locale.current] {
+            for region in Locale.Region.isoRegions where region.identifier != "TW" && region.identifier.count == 2 {
+                if let name = locale.localizedString(forRegionCode: region.identifier), name.count > 1 { names.insert(name) }
+            }
+        }
+        return Array(names)
+    }()
+    /// A suggestion carries no coordinate, only its address: "內湖省 菲律賓" came up for 內湖. Addresses
+    /// name a foreign country at one end or the other; anything that mentions Taiwan is kept.
+    static func isAbroad(_ address: String) -> Bool {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !["台灣", "臺灣", "Taiwan"].contains(where: text.contains) else { return false }
+        // Only Chinese puts the country first ("中國北京市…"); an English street may start with any word.
+        return foreignCountries.contains { name in
+            text.hasSuffix(name) || (name.unicodeScalars.contains(where: \.properties.isIdeographic) && text.hasPrefix(name))
+        }
+    }
+
     func setRules(vocabulary: SearchVocabulary, settings: LiveSettings.Search, revision: Int) {
         guard revision != rulesRevision else { return }
         self.vocabulary = vocabulary; self.settings = settings; rulesRevision = revision
@@ -131,6 +152,7 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
         guard operation === completer else { return }
         let matchers = ([query] + queries(for: query)).map { PlaceMatcher(query: $0, vocabulary: vocabulary) }
         let scored = operation.results.compactMap { completion -> (MKLocalSearchCompletion, Int)? in
+            guard !Self.isAbroad(completion.subtitle) else { return nil }
             guard let rank = matchers.compactMap({ $0.rank(name: completion.title, address: completion.subtitle) }).min() else { return nil }
             return (completion, rank)
         }.sorted { $0.1 == $1.1 ? $0.0.title < $1.0.title : $0.1 < $1.1 }

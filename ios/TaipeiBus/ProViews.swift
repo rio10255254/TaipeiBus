@@ -73,7 +73,8 @@ struct ProPurchaseView: View {
                                                 Text(AppText.text("先免費試用 7 天")).font(.caption).foregroundStyle(Brand.accent)
                                             }
                                         }
-                                    } else { Text(AppText.text("準備中")).foregroundStyle(.secondary) }
+                                    } else if purchases.loadingProducts { ProgressView() }
+                                    else { Text(plan.period).font(.subheadline).foregroundStyle(.secondary) }
                                 }.padding(16).frame(maxWidth:.infinity,minHeight:70)
                                     .background(Color(uiColor:.secondarySystemGroupedBackground),in:live.shape(.panel))
                                     .overlay { live.shape(.panel).stroke(selected == plan ? Brand.accent : Color.clear,lineWidth:1.5) }
@@ -82,6 +83,15 @@ struct ProPurchaseView: View {
                                 .accessibilityIdentifier("pro-plan-"+plan.rawValue)
                         }
                     }
+                    // Without prices from Apple there is nothing to buy yet: offer the retry instead of a dead button.
+                    if purchases.products.isEmpty, !purchases.loadingProducts, !purchases.hasPro {
+                        VStack(spacing:10) {
+                            Text(AppText.text("暫時無法從 App Store 取得價格。")).font(.subheadline).foregroundStyle(.secondary)
+                            Button { Task { await purchases.loadProducts() } } label: {
+                                Label(AppText.text("重新載入購買選項"),systemImage:"arrow.clockwise").font(.headline).frame(maxWidth:.infinity,minHeight:54)
+                            }.buttonStyle(MapActionStyle()).accessibilityIdentifier("pro-reload-products")
+                        }
+                    } else {
                     Button { Task { await purchases.purchase(selected) } } label: {
                         Group {
                             if purchases.busy { ProgressView().tint(.white) }
@@ -95,20 +105,21 @@ struct ProPurchaseView: View {
                         .disabled(purchases.busy || purchases.loadingProducts || purchases.products[selected.productID] == nil ||
                                   purchases.hasPro && purchases.activePlan == selected)
                         .accessibilityIdentifier("pro-purchase")
+                    }
                     if purchases.offersSevenDayTrial(selected), let product = purchases.products[selected.productID] {
                         Text(AppText.text("7 天免費，之後%@ %@。試用結束前至少 24 小時取消，就不會收費。",selected.period,product.displayPrice))
                             .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("pro-trial-terms")
                     }
-                    if purchases.products.isEmpty && !purchases.loadingProducts {
-                        Button(AppText.text("重新載入購買選項")) { Task { await purchases.loadProducts() } }
-                            .frame(minHeight:44).accessibilityIdentifier("pro-reload-products")
-                    }
                     if let message = purchases.message { Text(message).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("pro-purchase-message") }
                     Text(AppText.text("免費版每天可試用 3 次即時列車或跟隨鏡頭；路線規劃、導航、官方到站與 3D 車輛仍可免費使用。"))
                         .font(.footnote).foregroundStyle(.secondary)
-                    VStack(alignment:.leading,spacing:16) {
-                        ForEach(Self.benefits,id:\.title) { item in benefit(item.symbol,color:item.color,title:item.title,detail:item.detail) }
-                    }.padding(.top,4)
+                    // The grid above already names every feature; the explanations open on request.
+                    DisclosureGroup {
+                        VStack(alignment:.leading,spacing:16) {
+                            ForEach(Self.benefits,id:\.title) { item in benefit(item.symbol,color:item.color,title:item.title,detail:item.detail) }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,14)
+                    } label: { Text(AppText.text("各項功能說明")).font(.headline).foregroundStyle(.primary).frame(minHeight:44) }
+                        .accessibilityIdentifier("pro-benefit-details")
                     HStack(spacing:20) {
                         Button(AppText.text("恢復購買")) { Task { await purchases.restore() } }
                             .accessibilityIdentifier("pro-restore")

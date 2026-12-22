@@ -1188,5 +1188,15 @@
   "沒說出發地和時間，就從目前位置、現在出發。文字只在手機上理解。": "If you don't say where from or when, it plans from your current location, leaving now. Text is understood on your phone only.",
   "錄音會經由本 App 的伺服器交給辨識服務（Groq 上的 Whisper 或 OpenAI）轉成文字，中英夾雜、店名和口音比較準；無法使用時改用手機上的辨識。錄音只用來轉文字，不保存。": "Recordings go through this app's server to a recognition service (Whisper on Groq, or OpenAI) to be turned into text, which handles mixed Chinese and English, shop names and accents better. If it is unavailable, the phone's recognition is used. Recordings are only used for transcription and are not kept.",
   "只用雲端：語音辨識和理解都只交給伺服器；伺服器沒回應時會直接告訴你，不會改用手機上的結果。每句話會多等一下。": "Cloud only: speech recognition and understanding are done only by the server. If it doesn't respond you are told, and the phone's result is not used instead. Each sentence takes a little longer.",
-  "摘錄由 AI 從原文選出段落，可能漏掉重要條件；請核對全文、管制日期、方向及附件。": "AI picks paragraphs from the original and may leave out important conditions. Check the full text, dates, directions and attachments."
+  "摘錄由 AI 從原文選出段落，可能漏掉重要條件；請核對全文、管制日期、方向及附件。": "AI picks paragraphs from the original and may leave out important conditions. Check the full text, dates, directions and attachments.",
+  "走到這裡": "Walk here",
+  "改看%@": "View %@",
+  "車站出口": "Station exits",
+  "全部支線": "All variants",
+  "全部支線 · %@": "All variants · %@",
+  "選擇支線": "Choose a route variant",
+  "各支線停靠的站可能不同，選擇支線可看完整站序。": "Variants may stop at different places. Choose one to see all its stops.",
+  "約 %@": "~%@",
+  "暫時無法從 App Store 取得價格。": "Prices are not available from the App Store right now.",
+  "各項功能說明": "What each feature does"
 }

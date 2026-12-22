@@ -2076,6 +2076,27 @@ final class TransitAppModel: ObservableObject {
         guard let headway else { return AppText.text("營運時間外") }
         return metroFrequencyLabel(headway)
     }
+    /// The soonest official arrival among a stop's bus routes, or nil when none is on its way.
+    func nextArrival(at station: Station, date: Date) -> (route: BusRoute, seconds: Int)? {
+        var best: (route: BusRoute, seconds: Int)?
+        for id in station.stopIDs {
+            guard let stop = metadata.stops[id], stop.mode == .bus, let route = metadata.parents[stop.routeID],
+                  let seconds = snapshot.estimates.value(routeID: stop.routeID, stopID: id, at: date), seconds >= 0,
+                  seconds < best?.seconds ?? .max else { continue }
+            best = (route, seconds)
+        }
+        return best
+    }
+    /// The names of the metro lines that stop here, each once.
+    func metroLines(at station: Station) -> String {
+        var names: [String] = []
+        for id in station.stopIDs {
+            guard let stop = metadata.stops[id], stop.mode != .bus, let name = metadata.routes[stop.serviceID]?.localizedName,
+                  !names.contains(name) else { continue }
+            names.append(name)
+        }
+        return names.joined(separator: " · ")
+    }
     func metroFrequencyLabel(_ headway: BusHeadway) -> String {
         let lower = max(1, Int((headway.lowerSeconds / 60).rounded())), upper = max(lower, Int((headway.upperSeconds / 60).rounded()))
         return lower == upper ? AppText.text("每 %@ 分一班", lower) : AppText.text("每 %@–%@ 分一班", lower, upper)

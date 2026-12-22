@@ -24,6 +24,18 @@ final class JourneyDurationAndLocationTests: XCTestCase {
         let preferenceScore = TripRanking.assess(riding: [300, 420], walking: [60, 120, 90], arrivals: [180, 720]).score
         XCTAssertGreaterThan(preferenceScore, duration.totalSeconds)
     }
+    func testEachRideHasAClockThatEndsAtTheArrivalAndNoneWhileAWaitIsUnknown() throws {
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-15T08:00:00Z"))
+        let walking = [60.0, 120, 90], riding = [300.0, 420]
+        let duration = JourneyDuration(riding: riding, walking: walking, arrivals: [180, 720], at: date)
+        let times = try XCTUnwrap(duration.rideTimes(walking: walking, riding: riding))
+        XCTAssertEqual(times.map(\.board), [180, 720]); XCTAssertEqual(times.map(\.alight), [480, 1_140])
+        XCTAssertEqual(try XCTUnwrap(times.last).alight + 90, duration.totalSeconds)
+        XCTAssertEqual(duration.clockLabel(after: times[1].board), "16:12")
+        let unknown = JourneyDuration(riding: [600], walking: [60, 60], arrivals: [nil], at: date)
+        XCTAssertNil(unknown.rideTimes(walking: [60, 60], riding: [600]))
+        XCTAssertNil(JourneyDuration(riding: [], walking: [300], arrivals: []).rideTimes(walking: [300], riding: []))
+    }
     func testWalkingOnlyAndUnknownWaitRemainHonest() {
         let walk = JourneyDuration(riding: [], walking: [300], arrivals: [])
         XCTAssertEqual(walk.totalSeconds, 300); XCTAssertEqual(walk.waitingSeconds, 0)

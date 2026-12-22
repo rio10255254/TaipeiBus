@@ -561,6 +561,10 @@ public struct MultimodalPlanner: Sendable {
                                         source.bikes[source.segments.count] == nil { continue }
                                     if previousRoute.mode == .bus && pattern.route.mode == .bus && previousRoute.parentID == pattern.route.parentID { continue }
                                     if patterns[last.pattern].stops[last.first].stationID == stop.stationID { continue }
+                                    // Changing trains within one metro line helps only onto a branch. A service that
+                                    // also calls where the rider boarded could simply have been taken from there.
+                                    if previousRoute.mode != .bus, pattern.route.mode != .bus, previousRoute.lineCode == pattern.route.lineCode,
+                                       pattern.stops.contains(where: { $0.stationID == patterns[last.pattern].stops[last.first].stationID }) { continue }
                                 }
                                 let rail = pattern.route.mode != .bus
                                 let currentService = rail ? railService(pIndex, from: index, to: nil, ready: source.elapsed, cache: &railSlots[group]) : service(pIndex, ready: source.elapsed, cache: &serviceSlots[group])

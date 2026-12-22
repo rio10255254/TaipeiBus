@@ -37,6 +37,8 @@ struct NativeBusMap: UIViewRepresentable {
         map.compassViewPosition = .topRight
         map.compassViewMargins = CGPoint(x: 20, y: 116)
         map.compassView.accessibilityIdentifier = "map-compass"
+        map.compassView.image = Self.compassImage(dark: colorScheme == .dark, size: map.compassView.bounds.size)
+        context.coordinator.compassDark = colorScheme == .dark
         // An altitude camera needs a laid-out viewport; zoom is safe before SwiftUI sizes the view.
         map.setCenter(Coordinate.serviceCenter.locationCoordinate, zoomLevel: 17.2, animated: false)
         context.coordinator.attach(map)
@@ -50,10 +52,38 @@ struct NativeBusMap: UIViewRepresentable {
         return map
     }
 
+    /// A pale disc with a red north needle, in the family of the other round map controls;
+    /// the library's own black dial belonged to another app.
+    static func compassImage(dark: Bool, size: CGSize) -> UIImage {
+        let side = max(40, min(size.width, size.height))
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let disc = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 3, dy: 3)
+            let canvas = context.cgContext
+            canvas.saveGState()
+            canvas.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: UIColor.black.withAlphaComponent(0.22).cgColor)
+            (dark ? UIColor(white: 0.2, alpha: 0.96) : UIColor(white: 1, alpha: 0.96)).setFill()
+            canvas.fillEllipse(in: disc)
+            canvas.restoreGState()
+            let middle = side / 2, reach = side * 0.29, half = side * 0.1
+            func needle(tip: CGFloat, _ color: UIColor) {
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: middle, y: tip))
+                path.addLine(to: CGPoint(x: middle + half, y: middle)); path.addLine(to: CGPoint(x: middle - half, y: middle))
+                path.close(); color.setFill(); path.fill()
+            }
+            needle(tip: middle - reach, .systemRed)
+            needle(tip: middle + reach, dark ? UIColor(white: 0.72, alpha: 1) : UIColor(white: 0.55, alpha: 1))
+        }
+    }
+
     func updateUIView(_ map: MLNMapView, context: Context) {
         context.coordinator.model = model
         context.coordinator.reduceMotion = reduceMotion
         context.coordinator.darkMode = colorScheme == .dark
+        if context.coordinator.compassDark != (colorScheme == .dark) {
+            context.coordinator.compassDark = colorScheme == .dark
+            map.compassView.image = Self.compassImage(dark: colorScheme == .dark, size: map.compassView.bounds.size)
+        }
         if !model.isActive { context.coordinator.resetPacing() }
         let inset = UIEdgeInsets(top: topInset, left: 12, bottom: bottomInset, right: 12)
         let viewportChanged = context.coordinator.requestInset(inset, map: map)
@@ -69,6 +99,8 @@ struct NativeBusMap: UIViewRepresentable {
         var model: TransitAppModel
         var reduceMotion = false
         var darkMode = false
+        /// Which appearance the compass was last drawn for.
+        var compassDark: Bool?
         private weak var map: MLNMapView?
         private var buses: NativeBusLayer?
         private var trains: NativeBusLayer?

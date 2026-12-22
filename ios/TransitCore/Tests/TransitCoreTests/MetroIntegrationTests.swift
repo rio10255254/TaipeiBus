@@ -50,6 +50,20 @@ final class MetroIntegrationTests: XCTestCase {
         XCTAssertEqual(first.rides[1].boarding.name, "北投")
         XCTAssertEqual(first.walkingDistances.count, first.rides.count + 1)
     }
+    func testNobodyIsAskedToChangeTrainsOntoAServiceTheyCouldHaveBoardedAtTheStart() throws {
+        // Short-turn trains made "板南線 → 板南線" an option: the second train also calls where the first was boarded.
+        let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
+        for (from, to) in [("BR19", "BL12"), ("BL22", "BL01"), ("R05", "R28")] {
+            let found = try trips(from, to)
+            XCTAssertFalse(found.isEmpty, from + "-" + to)
+            for trip in found {
+                for (first, second) in zip(trip.rides, trip.rides.dropFirst()) where first.route.lineCode == second.route.lineCode {
+                    let calls = metadata.orderedStops(routeID: second.route.id, direction: second.direction).map(\.stationID)
+                    XCTAssertFalse(calls.contains(first.boarding.stationID), first.boarding.name + " → " + second.alighting.name)
+                }
+            }
+        }
+    }
     func testOrangeBranchesTransferAtActualInterchange() throws {
         let first = try XCTUnwrap(trips("O54", "O21").first)
         XCTAssertEqual(first.rides[0].boarding.name, "蘆洲")
