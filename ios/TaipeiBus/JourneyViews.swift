@@ -71,7 +71,8 @@ struct JourneyPlanningView: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right").liveFont(.caption, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
                 }.padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 46)
-                    .background(Color(uiColor: .tertiarySystemFill), in: live.shape(.row))
+                    // Opaque: the steps scroll behind this row.
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: live.shape(.row))
                     .modifier(BetterRouteOutline(active: true, corner: .row))
                     .contentShape(live.shape(.row))
             }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
@@ -1575,22 +1576,40 @@ struct JourneyOptionsView: View {
         let timing = model.journeyDuration(option, at: date)
         // In Chinese a line is known by its name (文湖線), not its code; English signs lead with the code.
         let routes = option.rides.map { $0.route.mode == .bus || live.language != .english ? $0.route.localizedName : $0.route.lineCode }.joined(separator: " → ")
+        let better = planner.better.flatMap { $0.id == option.id ? $0 : nil }
+        // The duration keeps one line ("約 46 分鐘", not "約 46／分鐘"); the fare gives way first.
+        let duration = Text(timing?.conciseLabel ?? AppText.text("確認接駁中")).liveFont(.subheadline, weight: .semibold).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
+        let name = Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
+        let usual = VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                duration
+                Spacer(minLength: 0)
+                if let fare = model.fareLabel(option) { Text(fare).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
+                Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(MapChrome.secondaryText)
+            }
+            HStack(spacing: 4) {
+                if option.cycles { Image(systemName: "bicycle") }
+                name
+                if let better { BetterRouteTag(gain: better.gain).layoutPriority(1) }
+                else if let label = planner.shownLabel(option) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
+            }.liveFont(.footnote).lineLimit(spacious ? nil : 1)
+        }
         return Button { planner.select(option) } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
-                    // The duration keeps one line ("約 46 分鐘", not "約 46／分鐘"); the fare gives way first.
-                    Text(timing?.conciseLabel ?? AppText.text("確認接駁中")).liveFont(.subheadline, weight: .semibold).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
-                    Spacer(minLength: 0)
-                    if let fare = model.fareLabel(option) { Text(fare).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
-                    Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(MapChrome.secondaryText)
-                }
-                HStack(spacing: 4) {
-                    if option.cycles { Image(systemName: "bicycle") }
-                    Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
-                    if let better = planner.better, better.id == option.id { BetterRouteTag(gain: better.gain).layoutPriority(1) }
-                    else if let label = planner.shownLabel(option) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
-                }.liveFont(.footnote).lineLimit(spacious ? nil : 1)
+            Group {
+                if let better, !spacious {
+                    // The gain belongs beside the time, which leaves the whole line below to the route's name.
+                    ViewThatFits(in: .horizontal) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 4) { duration; Spacer(minLength: 0); BetterRouteTag(gain: better.gain) }
+                            HStack(spacing: 4) {
+                                if option.cycles { Image(systemName: "bicycle") }
+                                name.minimumScaleFactor(0.8).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            }.liveFont(.footnote).lineLimit(1)
+                        }
+                        usual
+                    }
+                } else { usual }
             }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Color(uiColor: .tertiarySystemFill).opacity(0.7), in: live.shape(.row))
