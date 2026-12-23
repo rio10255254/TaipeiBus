@@ -83,6 +83,69 @@ public enum MetroStructureMesh {
         return groups.filter { !$0.value.isEmpty }.map { ($0.key, $0.value) }.sorted { $0.lineID < $1.lineID }
     }
 
+    /// A stretch of railway viaduct, small enough to build when the map comes near it.
+    public struct RailStretch: Sendable {
+        public let id: String
+        public let lineID: String
+        public let isHighSpeed: Bool
+        /// The point its vertices are measured from; far from Taipei a shared origin would lose precision.
+        public let center: Coordinate
+        /// How far its track reaches from the centre, in metres.
+        public let radius: Double
+        let points: [(coordinate: Coordinate, height: Double, along: Double)]
+        let stations: [Double]
+    }
+    /// The railways' viaducts, cut every few kilometres.
+    public static func railStretches(_ network: RailNetwork, every: Double = 4_000) -> [RailStretch] {
+        network.lines.flatMap { line -> [RailStretch] in
+            guard let profile = line.profile else { return [] }
+            let track = RouteLine(coordinates: line.coordinates)
+            var stations = [0.0]
+            for part in line.tracks { stations.append(stations.last! + part.length) }
+            var marks = Set(track.cumulative)
+            for (along, height) in zip(profile.along, profile.height) where along <= track.length && height >= 0 { marks.insert(along) }
+            for along in stride(from: 0.0, through: track.length, by: every) { marks.insert(along) }
+            let half = line.operatorID == "THSR" ? 160.0 : 110
+            for station in stations { for along in [station - half, station + half] where along > 0 && along < track.length { marks.insert(along) } }
+            let points = marks.sorted().map { (coordinate: track.sample(fraction: $0 / track.length).0, height: profile.height(at: $0), along: $0) }
+            return Dictionary(grouping: points.indices.dropLast()) { Int(points[$0].along / every) }.sorted { $0.key < $1.key }.compactMap { part, indices in
+                let own = Array(points[indices.min()!...indices.max()! + 1])
+                guard own.contains(where: { $0.height > 0.6 }) else { return nil }
+                let center = own[own.count / 2].coordinate
+                return RailStretch(id: "\(line.id)#\(part)", lineID: line.id, isHighSpeed: line.operatorID == "THSR", center: center,
+                                   radius: own.map { $0.coordinate.distance(to: center) }.max() ?? 0, points: own,
+                                   stations: stations.filter { $0 > own[0].along - half && $0 < own[own.count - 1].along + half })
+            }
+        }
+    }
+    /// The stretch in metres east, north and up of its own centre.
+    public static func viaduct(_ stretch: RailStretch, metersPerWorld: Double, color: (Float, Float, Float)) -> [Vertex] {
+        let base = stretch.center.mercator
+        func local(_ c: Coordinate) -> (Double, Double) {
+            let m = c.mercator
+            return ((m.x - base.x) * metersPerWorld, -(m.y - base.y) * metersPerWorld)
+        }
+        // Both tracks on one deck; a high-speed station spans four tracks and its platforms.
+        let width = stretch.isHighSpeed ? 13.0 : 11, stationWidth = stretch.isHighSpeed ? 28.0 : 20, reach = stretch.isHighSpeed ? 155.0 : 105
+        var vertices: [Vertex] = [], pierDebt = 0.0
+        for (a, b) in zip(stretch.points, stretch.points.dropFirst()) {
+            guard min(a.height, b.height) > 0.6 else { pierDebt = 0; continue }
+            let pa = local(a.coordinate), pb = local(b.coordinate), length = hypot(pb.0 - pa.0, pb.1 - pa.1)
+            guard length > 0.3 else { continue }
+            let ux = (pb.0 - pa.0) / length, uy = (pb.1 - pa.1) / length
+            let atStation = stretch.stations.contains { abs($0 - (a.along + b.along) / 2) < reach }
+            let half = (atStation ? stationWidth : width) / 2
+            deck(&vertices, a: pa, b: pb, h0: a.height, h1: b.height, side: (-uy * half, ux * half), stripe: color)
+            pierDebt += length
+            while pierDebt >= pierSpacing {
+                pierDebt -= pierSpacing
+                let t = max(0, min(1, 1 - pierDebt / length)), h = a.height + (b.height - a.height) * t - deckDepth
+                if h > 1.5 { pier(&vertices, at: (pa.0 + (pb.0 - pa.0) * t, pa.1 + (pb.1 - pa.1) * t), along: (ux, uy), height: h, wide: true) }
+            }
+        }
+        return vertices
+    }
+
     private static func quad(_ out: inout [Vertex], _ p: [(Double, Double, Double)], normal: (Double, Double, Double),
                              color: (Float, Float, Float), material: Float = 2) {
         for index in [0, 1, 2, 0, 2, 3] {

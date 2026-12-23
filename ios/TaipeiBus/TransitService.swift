@@ -294,7 +294,11 @@ actor TransitService {
         }
         metro.attach(to: &metadata)
         if let url = Bundle.main.url(forResource: "RailNetwork", withExtension: "json"),
-           let bytes = try? Data(contentsOf: url), let rail = try? RailNetwork(data: bytes) { rail.attach(to: &metadata) }
+           let bytes = try? Data(contentsOf: url), var rail = try? RailNetwork(data: bytes) {
+            if let url = Bundle.main.url(forResource: "RailLevels", withExtension: "json"),
+               let bytes = try? Data(contentsOf: url), let levels = try? MetroLevels(data: bytes) { rail = rail.withLevels(levels) }
+            rail.attach(to: &metadata)
+        }
     }
 
     private func bundledOfficialTravelTimes() -> OfficialTravelTimes? {

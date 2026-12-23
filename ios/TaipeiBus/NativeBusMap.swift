@@ -315,11 +315,13 @@ struct NativeBusMap: UIViewRepresentable {
             let arguments = ProcessInfo.processInfo.arguments
             if let at = arguments.firstIndex(of: "--preview-camera"), arguments.indices.contains(at + 1), !previewCameraSet {
                 let view = arguments[at + 1].split(separator: ",").compactMap { Double($0) }
-                previewCameraSet = view.count == 3
+                previewCameraSet = view.count >= 3
                 if previewCameraSet {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
                         self?.model.mapWasMoved = true; self?.model.stopUserTracking()
                         self?.map?.setCenter(CLLocationCoordinate2D(latitude: view[0], longitude: view[1]), zoomLevel: view[2], direction: 0, animated: false)
+                        // A fourth and fifth number tilt and turn the view.
+                        if view.count == 5, let camera = self?.map?.camera { camera.pitch = view[3]; camera.heading = view[4]; self?.map?.setCamera(camera, animated: false) }
                     }
                 }
             }
@@ -707,12 +709,14 @@ struct NativeBusMap: UIViewRepresentable {
             let key = "\(network.stations.count):\(darkMode):\(AppLanguage.current):\(dimmed)"
             guard key != lastRailKey, let style = map.style, railSource != nil else { return }
             lastRailKey = key
-            func color(_ fast: Bool) -> String { fast ? RouteTint.mapHex(for: "高鐵 1", dark: darkMode) : darkMode ? "#8D99AB" : "#55647A" }
-            railSource?.shape = MLNShapeCollectionFeature(shapes: network.lines.map { line -> MLNPolylineFeature in
-                var points = line.coordinates.map(\.locationCoordinate)
-                let feature = MLNPolylineFeature(coordinates: &points, count: UInt(points.count))
-                let fast = line.operatorID == "THSR"
-                feature.attributes = ["color": color(fast), "fast": fast]; return feature
+            func color(_ fast: Bool) -> String { RouteTint.railHex(highSpeed: fast, dark: darkMode) }
+            railSource?.shape = MLNShapeCollectionFeature(shapes: network.lines.flatMap { line -> [MLNPolylineFeature] in
+                (line.pieces.isEmpty ? [(structure: MetroStructure.ground, coordinates: line.coordinates)] : line.pieces).map { piece in
+                    var points = piece.coordinates.map(\.locationCoordinate)
+                    let feature = MLNPolylineFeature(coordinates: &points, count: UInt(points.count))
+                    let fast = line.operatorID == "THSR"
+                    feature.attributes = ["color": color(fast), "fast": fast, "structure": piece.structure.rawValue]; return feature
+                }
             })
             // 高鐵 and 台鐵 under one roof share one name.
             let fast = network.stations.filter(\.isHighSpeed)
@@ -724,7 +728,11 @@ struct NativeBusMap: UIViewRepresentable {
                 return feature
             })
             let opacity = NSExpression(forConstantValue: dimmed ? 0.3 : 1)
-            for id in ["rail-network-lines", "rail-network-ties"] { (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineOpacity = opacity }
+            // As with the metro, the ground line steps back under its viaduct close up.
+            for (id, elevated) in [("rail-network-lines", 0.25), ("rail-network-ties", 0)] {
+                func level(_ value: Double) -> [Any] { ["*", dimmed ? 0.3 : 1, ["match", ["get", "structure"], "elevated", value, 1]] }
+                (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 15.5, level(1), 16.5, level(elevated)])
+            }
             (style.layer(withIdentifier: "rail-network-ties") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: darkMode ? UIColor(liveHex: "#1C1D20") : UIColor.white)
             for suffix in ["major", "minor"] {
                 if let dots = style.layer(withIdentifier: "rail-station-dots-" + suffix) as? MLNCircleStyleLayer {
@@ -833,7 +841,7 @@ struct NativeBusMap: UIViewRepresentable {
                 due = [next.train.id]
             }
             trains?.emphasizedIDs = liveTrains ? due : []
-            let trainKey = "\(network.generatedAt):\(model.metroRevision):\(model.selectedRouteID ?? ""):\(focusKey):\(focusKey == "dim" ? model.selectedTrainID ?? "" : ""):\(liveTrains)"
+            let trainKey = "\(network.generatedAt):\(model.metroRevision):\(model.selectedRouteID ?? ""):\(focusKey):\(focusKey == "dim" ? model.selectedTrainID ?? "" : ""):\(liveTrains):\(darkMode)"
             guard trainKey != lastMetroTrainKey else { return }; lastMetroTrainKey = trainKey
             // Trains step back with the rest of the metro while a bus is in focus, and only trains
             // on the focused lines stay while a trip or a train is being followed.
@@ -849,7 +857,7 @@ struct NativeBusMap: UIViewRepresentable {
                 let ids = Set(model.metadata.variants(routeID: route.id).map(\.id))
                 reports = reports.filter { ids.contains($0.patternID) }
             }
-            trains?.ingestTrains(reports, network: network)
+            trains?.ingestTrains(reports, network: network, rail: model.railways.rail)
         }
 
         /// Street-level stop: a white disc with a blue rim and bus glyph, like Apple Maps transit stops.
@@ -2081,36 +2089,39 @@ struct NativeBusMap: UIViewRepresentable {
         /// Terrain relief is baked ahead of time, as mainstream maps do, into one bundled
         /// Web-Mercator image for greater Taipei. Drawing it is a plain texture blend, so camera
         /// flights never wait on on-device elevation processing.
+        /// Shaded hills: greater Taipei in fine detail inside the whole island, one fading into the other.
         private func installRelief(_ style: MLNStyle) {
-            guard style.source(withIdentifier: "relief") == nil,
-                  let url = Bundle.main.url(forResource: "hillshade-taipei", withExtension: "png"),
-                  let image = UIImage(contentsOfFile: url.path) else { return }
-            let quad = MLNCoordinateQuad(topLeft: CLLocationCoordinate2D(latitude: 25.36, longitude: 120.95),
-                                         bottomLeft: CLLocationCoordinate2D(latitude: 24.55, longitude: 120.95),
-                                         bottomRight: CLLocationCoordinate2D(latitude: 24.55, longitude: 122.10),
-                                         topRight: CLLocationCoordinate2D(latitude: 25.36, longitude: 122.10))
-            let source = MLNImageSource(identifier: "relief", coordinateQuad: quad, image: image)
-            style.addSource(source)
-            let layer = MLNRasterStyleLayer(identifier: "relief", source: source)
-            layer.maximumZoomLevel = 15
-            layer.rasterFadeDuration = NSExpression(forConstantValue: 0)
-            if let water = style.layer(withIdentifier: "waterway_tunnel") { style.insertLayer(layer, below: water) }
-            else { style.addLayer(layer) }
-            reliefLayer = layer
+            guard style.source(withIdentifier: "relief") == nil else { return }
+            for (id, file, north, south, west, east) in [("relief-island", "hillshade-island", 25.40, 21.80, 119.95, 122.10),
+                                                         ("relief", "hillshade-taipei", 25.36, 24.55, 120.95, 122.10)] {
+                guard let url = Bundle.main.url(forResource: file, withExtension: "png"), let image = UIImage(contentsOfFile: url.path) else { continue }
+                let quad = MLNCoordinateQuad(topLeft: CLLocationCoordinate2D(latitude: north, longitude: west),
+                                             bottomLeft: CLLocationCoordinate2D(latitude: south, longitude: west),
+                                             bottomRight: CLLocationCoordinate2D(latitude: south, longitude: east),
+                                             topRight: CLLocationCoordinate2D(latitude: north, longitude: east))
+                let source = MLNImageSource(identifier: id, coordinateQuad: quad, image: image)
+                style.addSource(source)
+                let layer = MLNRasterStyleLayer(identifier: id, source: source)
+                layer.maximumZoomLevel = 15
+                layer.rasterFadeDuration = NSExpression(forConstantValue: 0)
+                if let water = style.layer(withIdentifier: "waterway_tunnel") { style.insertLayer(layer, below: water) }
+                else { style.addLayer(layer) }
+            }
             applyReliefAppearance()
         }
-        private weak var reliefLayer: MLNRasterStyleLayer?
         private func applyReliefAppearance() {
-            guard let layer = reliefLayer else { return }
             // Relief reads as a backdrop, like the mainstream maps: strongest when the whole region
-            // is in view, gone when the rest of the island, which has none, stands beside it, eased off at city scale where buses and labels need the contrast.
+            // is in view, eased off at city scale where buses and labels need the contrast.
             let peak = darkMode ? 0.5 : 0.78
-            layer.rasterOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
-                8, 0, 9.2, peak, 10, peak * 0.85, 12, peak * 0.7, 13.5, peak * 0.35, 14.5, 0])
-            // Dark mode keeps the shadows but dims the highlights so slopes do not glow; light mode
-            // lifts the deepest shadows a little so valleys stay green rather than turning muddy.
-            layer.maximumRasterBrightness = NSExpression(forConstantValue: darkMode ? 0.35 : 1)
-            layer.minimumRasterBrightness = NSExpression(forConstantValue: darkMode ? 0 : 0.1)
+            for id in ["relief-island", "relief"] {
+                guard let layer = map?.style?.layer(withIdentifier: id) as? MLNRasterStyleLayer else { continue }
+                layer.rasterOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
+                    5, 0, 7, peak * 0.8, 9, peak, 10, peak * 0.85, 12, peak * 0.7, 13.5, peak * 0.35, 14.5, 0])
+                // Dark mode keeps the shadows but dims the highlights so slopes do not glow; light mode
+                // lifts the deepest shadows a little so valleys stay green rather than turning muddy.
+                layer.maximumRasterBrightness = NSExpression(forConstantValue: darkMode ? 0.35 : 1)
+                layer.minimumRasterBrightness = NSExpression(forConstantValue: darkMode ? 0 : 0.1)
+            }
         }
 
         private func applyBasePalette(_ style: MLNStyle) {

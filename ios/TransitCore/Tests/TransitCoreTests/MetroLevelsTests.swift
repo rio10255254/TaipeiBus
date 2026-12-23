@@ -9,7 +9,6 @@ final class MetroLevelsTests: XCTestCase {
         let levels = try MetroLevels(data: Data(contentsOf: root.appendingPathComponent("MetroLevels.json")))
         return metro.withLevels(levels)
     }
-    private static func surveyed(_ pattern: MetroPattern) -> Bool { pattern.id.contains(":TRTC:") || pattern.id.contains(":NTMC:") }
     private func height(_ metro: MetroNetwork, pattern id: String, station name: String) throws -> Double {
         let pattern = try XCTUnwrap(metro.patterns.first { $0.id == id && $0.direction == "0" })
         let index = try XCTUnwrap(pattern.stationIDs.firstIndex { metro.station($0)?.name == name })
@@ -19,8 +18,7 @@ final class MetroLevelsTests: XCTestCase {
 
     func testEveryPatternHasAProfileForThisNetworkSnapshot() throws {
         let metro = try network()
-        // Track heights are surveyed for Taipei only; elsewhere trains and tracks are drawn on the ground.
-        for pattern in metro.patterns where Self.surveyed(pattern) { XCTAssertNotNil(metro.heightProfile(pattern), MetroLevels.key(pattern)) }
+        for pattern in metro.patterns { XCTAssertNotNil(metro.heightProfile(pattern), MetroLevels.key(pattern)) }
     }
 
     func testKnownStructuresAndInterchangeLayering() throws {
@@ -41,7 +39,7 @@ final class MetroLevelsTests: XCTestCase {
 
     func testTrainsClimbAndDescendGraduallyAtPortals() throws {
         let metro = try network()
-        for pattern in metro.patterns where Self.surveyed(pattern) {
+        for pattern in metro.patterns {
             let profile = try XCTUnwrap(metro.heightProfile(pattern))
             let length = RouteLine(coordinates: pattern.coordinates).length
             var previous = profile.height(at: 0)
@@ -101,7 +99,7 @@ extension MetroLevelsTests {
         let mesh = MetroStructureMesh.viaducts(network: metro, origin: origin, metersPerWorld: metersPerWorld) { _ in (1, 0, 0) }
         XCTAssertEqual(mesh.count % 3, 0)
         XCTAssertGreaterThan(mesh.count, 3_000)
-        XCTAssertLessThan(mesh.count * 48, 8_000_000, "Static mesh stays a few megabytes")
+        XCTAssertLessThan(mesh.count * 48, 12_000_000, "Static mesh stays a few megabytes")
         XCTAssertTrue(mesh.allSatisfy { $0.z >= -0.01 && $0.z < 40 }, "Viaducts are above ground")
         XCTAssertTrue(mesh.contains { $0.z == 0 }, "Piers reach the street")
         // Daan on the Wenhu line is elevated, Taipei Main is not (station points sit between platforms).
@@ -113,5 +111,64 @@ extension MetroLevelsTests {
         }
         XCTAssertTrue(try near("大安", "BR"))
         XCTAssertFalse(try near("台北車站", "BL"))
+    }
+}
+
+extension MetroLevelsTests {
+    func testTaichungAndKaohsiungStandAtTheirRealHeights() throws {
+        let metro = try network()
+        for name in ["市政府", "大慶", "高鐵臺中站"] { XCTAssertGreaterThan(try height(metro, pattern: "metro:TMRT:G-1", station: name), 8, name) }
+        XCTAssertEqual(try height(metro, pattern: "metro:TMRT:G-1", station: "北屯總站"), 0, accuracy: 3)
+        for name in ["楠梓科技園區", "橋頭糖廠", "岡山車站"] { XCTAssertGreaterThan(try height(metro, pattern: "metro:KRTC:R", station: name), 8, name) }
+        for name in ["美麗島", "高雄車站"] { XCTAssertLessThan(try height(metro, pattern: "metro:KRTC:R", station: name), -10, name) }
+        XCTAssertLessThan(try height(metro, pattern: "metro:KRTC:O", station: "美麗島"), -10)
+        XCTAssertEqual(try height(metro, pattern: "metro:KLRT:C-B", station: "夢時代"), 0, accuracy: 1, "The light rail runs in the street")
+    }
+
+    private func rail() throws -> RailNetwork {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("TaipeiBus")
+        return try RailNetwork(data: Data(contentsOf: root.appendingPathComponent("RailNetwork.json")))
+            .withLevels(MetroLevels(data: Data(contentsOf: root.appendingPathComponent("RailLevels.json"))))
+    }
+
+    func testRailwaysRunOnTheirViaducts() throws {
+        let network = try rail()
+        func elevated(_ id: String) throws -> Double {
+            try XCTUnwrap(network.lines.first { $0.id == id }).pieces.filter { $0.structure == .elevated }
+                .map { RouteLine(coordinates: $0.coordinates).length }.reduce(0, +) / 1_000
+        }
+        XCTAssertEqual(try elevated("rail:THSR"), 260, accuracy: 25, "Most of the high-speed line is a viaduct")
+        XCTAssertEqual(try elevated("rail:TRA:SH"), 5.5, accuracy: 0.6, "The Shalun line is one throughout")
+        for line in network.lines where !line.pieces.isEmpty {
+            let whole = RouteLine(coordinates: line.coordinates).length
+            XCTAssertEqual(line.pieces.map { RouteLine(coordinates: $0.coordinates).length }.reduce(0, +), whole, accuracy: whole * 0.01, line.name)
+        }
+        func height(_ line: String, _ station: String) throws -> Double {
+            let line = try XCTUnwrap(network.lines.first { $0.id == line })
+            let place = try XCTUnwrap(network.stations.first { $0.id == station })
+            let track = RouteLine(coordinates: line.coordinates)
+            let along = try XCTUnwrap(track.candidates(place.coordinate, maximumDistance: 300).min { $0.distance < $1.distance }).along
+            return try XCTUnwrap(line.profile).height(at: along)
+        }
+        XCTAssertGreaterThan(try height("rail:THSR", "rail:THSR:1040"), 8, "台中")
+        XCTAssertEqual(try height("rail:THSR", "rail:THSR:1000"), 0, "台北 is underground")
+        XCTAssertGreaterThan(try height("rail:TRA:WL", "rail:TRA:3300"), 8, "台中")
+    }
+
+    func testRailViaductsAreBuiltInSmallStretches() throws {
+        let stretches = MetroStructureMesh.railStretches(try rail())
+        XCTAssertGreaterThan(stretches.count, 80); XCTAssertEqual(Set(stretches.map(\.id)).count, stretches.count)
+        let metersPerWorld = 40_075_016.68557849 * cos(25.04 * .pi / 180)
+        var most = 0
+        for stretch in stretches {
+            let mesh = MetroStructureMesh.viaduct(stretch, metersPerWorld: metersPerWorld, color: (1, 0.5, 0))
+            most = max(most, mesh.count)
+            XCTAssertEqual(mesh.count % 3, 0)
+            XCTAssertTrue(mesh.allSatisfy { $0.z >= -0.01 && $0.z < 25 && hypot($0.x, $0.y) < Float(stretch.radius) * 1.05 + 60 }, stretch.id)
+        }
+        XCTAssertLessThan(most * 48, 1_500_000, "One stretch stays light")
+        let taichung = Coordinate(latitude: 24.112, longitude: 120.616)
+        XCTAssertTrue(stretches.contains { $0.isHighSpeed && $0.center.distance(to: taichung) < 4_500 })
     }
 }

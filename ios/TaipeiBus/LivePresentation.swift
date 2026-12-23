@@ -488,6 +488,10 @@ enum RouteTint {
         Color(uiColor: UIColor { UIColor(liveHex: mapHex(for: name, dark: $0.userInterfaceStyle == .dark)) })
     }
     /// Map lines draw on a dark basemap in dark mode, so lift them toward white.
+    /// The railways' own tracks on the map, 高鐵 orange and 台鐵 slate.
+    static func railHex(highSpeed: Bool, dark: Bool) -> String {
+        highSpeed ? mapHex(for: "高鐵 1", dark: dark) : dark ? "#8D99AB" : "#55647A"
+    }
     static func mapHex(for name: String, dark: Bool) -> String {
         guard dark else { return hex(for: name) }
         let base = UIColor(liveHex: hex(for: name))

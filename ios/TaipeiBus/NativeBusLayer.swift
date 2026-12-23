@@ -11,7 +11,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     private var trainOrigins: [String: Coordinate] = [:]
     private var trainBlendStarted = Date.distantPast
     private var trainVisible = false
-    func ingestTrains(_ reports: [MetroTrainReport], network: MetroNetwork) {
+    func ingestTrains(_ reports: [MetroTrainReport], network: MetroNetwork, rail: RailNetwork) {
         let now = Date()
         trainOrigins = Dictionary(trains.compactMap { track in trainPose(track, at: now).map { (track.report.id,$0.coordinate) } }, uniquingKeysWith: { a,_ in a })
         trainBlendStarted = now
@@ -41,6 +41,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                 }
             }
         }
+        ingestRail(rail)
         trains = reports.compactMap { report in
             guard report.isEstimated, let pattern = network.pattern(report.patternID, direction: report.direction) else {
                 return PreparedMetroTrain(report: report, network: network)
@@ -67,6 +68,50 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     private var structureCount = 0
     private var structureKey = ""
     private var structureRanges: [(lineID: String, range: Range<Int>)] = []
+    /// The railways cross the whole island, so only the viaducts around the view are built and kept.
+    private var railStretches: [MetroStructureMesh.RailStretch] = []
+    private var railBuffers: [String: (buffer: MTLBuffer, count: Int)] = [:]
+    private var railPending: Set<String> = []
+    private var railKey = ""
+    private func ingestRail(_ network: RailNetwork) {
+        let key = "\(network.lines.count):\(network.stations.count):\(darkAppearance)"
+        guard key != railKey else { return }
+        railKey = key; railBuffers = [:]; railPending = []; railStretches = []
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let stretches = MetroStructureMesh.railStretches(network)
+            DispatchQueue.main.async {
+                guard let self, self.railKey == key else { return }
+                self.railStretches = stretches; self.setNeedsDisplay()
+            }
+        }
+    }
+    /// The stretches in reach of the view; missing ones are built off the main thread and drawn when ready.
+    private func railInView(_ center: Coordinate, reach: Double, metersPerWorld: Double, device: MTLDevice?) -> [MetroStructureMesh.RailStretch] {
+        let near = railStretches.filter { $0.center.distance(to: center) < $0.radius + reach }
+        let wanted = Set(near.map(\.id))
+        if railBuffers.count > 60 { railBuffers = railBuffers.filter { wanted.contains($0.key) } }
+        let missing = near.filter { railBuffers[$0.id] == nil && !railPending.contains($0.id) }
+        if !missing.isEmpty, let device {
+            railPending.formUnion(missing.map(\.id))
+            let key = railKey, dark = darkAppearance
+            let fast = Self.rgb(RouteTint.railHex(highSpeed: true, dark: dark)), slow = Self.rgb(RouteTint.railHex(highSpeed: false, dark: dark))
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let built = missing.compactMap { stretch -> (String, MTLBuffer, Int)? in
+                    let vertices = MetroStructureMesh.viaduct(stretch, metersPerWorld: metersPerWorld, color: stretch.isHighSpeed ? fast : slow).map { v in
+                        Vertex(position: SIMD4(v.x, v.y, v.z, 0), normal: SIMD4(v.nx, v.ny, v.nz, v.material), color: SIMD4(v.r, v.g, v.b, 1))
+                    }
+                    guard !vertices.isEmpty, let buffer = vertices.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }
+                    return (stretch.id, buffer, vertices.count)
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.railKey == key else { return }
+                    for (id, buffer, count) in built { self.railBuffers[id] = (buffer, count); self.railPending.remove(id) }
+                    self.setNeedsDisplay()
+                }
+            }
+        }
+        return near
+    }
     /// A bus in focus pushes the metro back; viaducts stay as quiet context.
     var dimmed = false { didSet { if dimmed != oldValue { setNeedsDisplay() } } }
     /// Lines in focus for a trip or a followed train; the others' viaducts fade like their lines.
@@ -275,7 +320,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     }
 
     override func willMove(from mapView: MLNMapView) {
-        structureBuffer = nil; structureCount = 0
+        structureBuffer = nil; structureCount = 0; railBuffers = [:]; railPending = []
         pipeline = nil; outlinePipeline = nil; shadowPipeline = nil
         vertexBuffer = nil; compactVertexBuffer = nil; outlineBuffer = nil; shadowBuffer = nil
         instanceBuffers = []; hitPoints = []
@@ -429,6 +474,29 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                     encoder.setFragmentBytes(&structureUniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
                     encoder.drawPrimitives(type: .triangle, vertexStart: group.range.lowerBound, vertexCount: group.range.count, instanceCount: 1)
                 }
+            }
+        }
+        if trainMode, context.zoomLevel >= 12.5, !railStretches.isEmpty {
+            let fade = Float(min(1, max(0, context.zoomLevel - 12.5))) * (dimmed ? 0.45 : 1) * (focusLineIDs.isEmpty ? 1 : 0.25)
+            let camera = Coordinate(latitude: context.centerCoordinate.latitude, longitude: context.centerCoordinate.longitude)
+            var identity = Instance(position: SIMD4(0, 0, 0, 1), style: .zero)
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setDepthStencilState(normalDepth)
+            encoder.setVertexBytes(&identity, length: MemoryLayout<Instance>.stride, index: 2)
+            for stretch in railInView(camera, reach: min(12_000, 1_500 * pow(2, 16 - context.zoomLevel)), metersPerWorld: metersPerWorld, device: mapView.backendResource().device) {
+                guard let mesh = railBuffers[stretch.id] else { continue }
+                let place = stretch.center.mercator
+                var move = matrix_identity_double4x4
+                move.columns.3 = SIMD4((place.x - origin.x) * metersPerWorld, -(place.y - origin.y) * metersPerWorld, 0, 1)
+                let placed = projection * move
+                var railUniforms = uniforms
+                railUniforms.matrix = simd_float4x4(columns: (floatColumn(placed.columns.0), floatColumn(placed.columns.1),
+                                                              floatColumn(placed.columns.2), floatColumn(placed.columns.3)))
+                railUniforms.mode = SIMD4(0, 0, 1, fade)
+                encoder.setVertexBuffer(mesh.buffer, offset: 0, index: 0)
+                encoder.setVertexBytes(&railUniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+                encoder.setFragmentBytes(&railUniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.count, instanceCount: 1)
             }
         }
         if !compact.isEmpty {

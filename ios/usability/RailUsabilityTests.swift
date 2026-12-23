@@ -77,7 +77,10 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(row.waitForExistence(timeout: 40), "The station lists its next trains")
         capture("rail-station-board")
         app.terminate()
-        for (name, view) in [("taiwan", "23.75,120.95,6.9"), ("kaohsiung-metro", "22.655,120.32,11.2"), ("taichung-metro", "24.15,120.655,11.6")] {
+        for (name, view) in [("taiwan", "23.75,120.95,6.9"), ("kaohsiung-metro", "22.655,120.32,11.2"), ("taichung-metro", "24.15,120.655,11.6"),
+                             // Close up and tilted: viaducts, buildings and hills stand in 3D here as they do in Taipei.
+                             ("taichung-hsr-3d", "24.1121,120.6158,15.6,55,25"), ("taichung-street-3d", "24.1618,120.6469,15.8,55,340"),
+                             ("kaohsiung-3d", "22.7290,120.3230,15.4,55,20"), ("central-range", "23.9,121.1,8.6")] {
             launch(["--test-map-controls", "--preview-camera", view])
             let zoom = Double(view.split(separator: ",")[2])!
             let placed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in

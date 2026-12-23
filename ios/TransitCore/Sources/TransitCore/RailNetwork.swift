@@ -64,6 +64,9 @@ public struct RailLine: Identifiable, Sendable {
     public let englishName: String
     public let color: String
     public let tracks: [Track]
+    /// Where the line runs on viaducts, and the same track cut there for the map.
+    public fileprivate(set) var profile: MetroHeightProfile?
+    public fileprivate(set) var pieces: [(structure: MetroStructure, coordinates: [Coordinate])] = []
     /// The whole line for the map: its stretches joined end to end.
     public var coordinates: [Coordinate] {
         tracks.reduce(into: []) { $0 += $0.isEmpty ? $1.coordinates : Array($1.coordinates.dropFirst()) }
@@ -74,7 +77,7 @@ public struct RailLine: Identifiable, Sendable {
 /// Trains come from `RailTimetable`, one service day at a time.
 public struct RailNetwork: Sendable {
     public let stations: [RailStation]
-    public let lines: [RailLine]
+    public private(set) var lines: [RailLine]
     public let source: String
     private let byID: [String: RailStation]
     private let walks: [String: [(to: String, seconds: Double)]]
@@ -183,6 +186,18 @@ public struct RailNetwork: Sendable {
     }
     /// Puts the stations with the others, for search, the map and saved places. They have no stops: trains
     /// are planned from the day's timetable.
+    /// Bundled viaducts, each used only if it was measured along this very track.
+    public func withLevels(_ levels: MetroLevels) -> RailNetwork {
+        var copy = self
+        for index in copy.lines.indices {
+            guard let keyframes = levels.profiles[copy.lines[index].id], let end = keyframes.last?.first else { continue }
+            let track = RouteLine(coordinates: copy.lines[index].coordinates)
+            guard abs(track.length - end) < 50, let profile = MetroHeightProfile(keyframes: keyframes) else { continue }
+            copy.lines[index].profile = profile
+            copy.lines[index].pieces = profile.pieces(of: track, step: 40)
+        }
+        return copy
+    }
     public func attach(to metadata: inout TransitMetadata) {
         metadata.rail = self
         for station in stations {
