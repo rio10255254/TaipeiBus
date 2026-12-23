@@ -411,17 +411,17 @@ struct NativeBusMap: UIViewRepresentable {
             let localNames = MLNSymbolStyleLayer(identifier: "journey-local-names", source: tripStops)
             tripNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 0")
             localNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 1"); localNames.minimumZoomLevel = 10.5
-            for tripNames in [tripNames, localNames] {
-            tripNames.text = NSExpression(forKeyPath: "name")
-            tripNames.textFontSize = NSExpression(forConstantValue: 12)
-            tripNames.maximumTextWidth = NSExpression(forConstantValue: 7)
-            tripNames.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-            tripNames.textColor = NSExpression(forConstantValue: UIColor.darkGray)
-            tripNames.textHaloColor = NSExpression(forConstantValue: UIColor.white)
-            tripNames.textHaloWidth = NSExpression(forConstantValue: 2)
-            // Above the stop as before, or on whichever side the exit sign leaves free.
-            tripNames.textVariableAnchor = NSExpression(forConstantValue: ["bottom", "top", "left", "right"])
-            tripNames.textRadialOffset = NSExpression(forConstantValue: 1.3)
+            for names in [tripNames, localNames] {
+                names.text = NSExpression(forKeyPath: "name")
+                names.textFontSize = NSExpression(forConstantValue: 12)
+                names.maximumTextWidth = NSExpression(forConstantValue: 7)
+                names.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+                names.textColor = NSExpression(forConstantValue: UIColor.darkGray)
+                names.textHaloColor = NSExpression(forConstantValue: UIColor.white)
+                names.textHaloWidth = NSExpression(forConstantValue: 2)
+                // Above the stop as before, or on whichever side the exit sign leaves free.
+                names.textVariableAnchor = NSExpression(forConstantValue: ["bottom", "top", "left", "right"])
+                names.textRadialOffset = NSExpression(forConstantValue: 1.3)
             }
             let waypointNames = MLNSymbolStyleLayer(identifier: "journey-waypoint-names", source: tripStops)
             waypointNames.predicate = NSPredicate(format: "waypoint == 1")
@@ -434,7 +434,6 @@ struct NativeBusMap: UIViewRepresentable {
             waypointNames.textTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -12)))
             // Boarding and alighting names take priority over intermediate labels.
             style.insertLayer(waypointNames, above: tripDots)
-            style.insertLayer(localNames, above: waypointNames); style.insertLayer(tripNames, above: localNames)
             let destinationNames = MLNSymbolStyleLayer(identifier: "journey-destination-name", source: tripStops)
             destinationNames.predicate = NSPredicate(format: "waypoint == 2")
             destinationNames.minimumZoomLevel = 13
@@ -463,7 +462,7 @@ struct NativeBusMap: UIViewRepresentable {
             style.addLayer(rail); trains = rail
             // An elevated track is drawn as a solid: the station to board at is named over it, not under it.
             // The topmost layer is placed first, so the exit sign keeps its spot and the name moves aside.
-            style.addLayer(tripNames); style.addLayer(entranceSigns)
+            style.addLayer(localNames); style.addLayer(tripNames); style.addLayer(entranceSigns)
             installBikes(style)
             stationSource = addStationLayer(id: "selected-station", style: style)
             let nearby = MLNShapeSource(identifier: "nearby-stations", shape: nil, options: nil)
