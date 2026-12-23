@@ -15,6 +15,15 @@ final class FareTableTests: XCTestCase {
         XCTAssertFalse(FareTable.shared.updated.isEmpty)
     }
 
+    func testKaohsiungAndTaichungMetroFaresAreTheOfficialOnes() {
+        let table = FareTable.shared
+        XCTAssertEqual(table.metroFare(from: "metro:KRTC:O1", to: "metro:KRTC:O4"), 20)
+        XCTAssertEqual(table.metroFare(from: "metro:KRTC:O1", to: "metro:KRTC:O4", fareClass: .student), 20)
+        XCTAssertEqual(table.metroFare(from: "metro:KLRT:C1", to: "metro:KLRT:C3", fareClass: .disabled), 10)
+        XCTAssertEqual(table.metroFare(from: "metro:TMRT:G0", to: "metro:TMRT:G4", fareClass: .elderly), 10)
+        // No child fare is published, so none is made up.
+        XCTAssertNil(table.metroFare(from: "metro:TMRT:G0", to: "metro:TMRT:G4", fareClass: .child))
+    }
     func testMetroRidesInARowAreOneJourneyThroughTheGates() {
         var line = BusRoute(id: "metro:TRTC:BL:0", parentID: "metro:TRTC:BL", name: "板南線", variantName: "", departure: "", destination: "")
         line.mode = .metro

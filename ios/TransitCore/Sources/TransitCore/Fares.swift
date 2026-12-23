@@ -94,7 +94,7 @@ public struct FareTable: Sendable {
     public func metroFare(from: String, to: String, fareClass: FareClass = .adult) -> Int? {
         let a = from.split(separator: ":"), b = to.split(separator: ":")
         guard a.count == 3, b.count == 3, a[1] == b[1], let table = metro[String(a[1])],
-              let matrix = table.classes[fareClass.metroClass.rawValue], table.matrices.indices.contains(matrix),
+              let matrix = table.classes[fareClass.rawValue] ?? table.classes[fareClass.metroClass.rawValue], table.matrices.indices.contains(matrix),
               let i = positions[String(a[1])]?[String(a[2])], let j = positions[String(b[1])]?[String(b[2])] else { return nil }
         return table.matrices[matrix][i][j]
     }
@@ -138,9 +138,9 @@ public struct FareTable: Sendable {
         var index = 0
         while index < rides.count {
             let ride = rides[index]
-            if ride.route.mode == .metro {
+            if ride.route.mode.isMetro {
                 var last = index
-                while last + 1 < rides.count, rides[last + 1].route.mode == .metro, !cycledAfter.contains(last) { last += 1 }
+                while last + 1 < rides.count, rides[last + 1].route.mode.isMetro, !cycledAfter.contains(last) { last += 1 }
                 if pass, rides[index...last].allSatisfy(passCovers(metro:)) {
                     units.append((.metro, 0, true, index, last)); index = last + 1; continue
                 }

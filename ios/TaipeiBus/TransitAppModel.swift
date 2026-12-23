@@ -2470,6 +2470,22 @@ final class TransitAppModel: ObservableObject {
             let english = metadata.stationSearch.search("捷運忠孝復興站", near: target).first?.englishName
             planner.setDestination(TravelPlace(name: "忠孝復興站", address: "", coordinate: target, englishName: english), metadata: metadata, currentLocation: nil)
             previewSelectionApplied = true
+        } else if let text = value(after: "--preview-trip") {
+            // 「name,latitude,longitude;name,latitude,longitude」, leaving at `--preview-depart` o'clock next.
+            let places = text.split(separator: ";").compactMap { row -> TravelPlace? in
+                let parts = row.split(separator: ",").map(String.init)
+                guard parts.count == 3, let latitude = Double(parts[1]), let longitude = Double(parts[2]) else { return nil }
+                return TravelPlace(name: parts[0], address: "", coordinate: Coordinate(latitude: latitude, longitude: longitude), englishName: nil)
+            }
+            guard places.count == 2 else { return }
+            previewSelectionApplied = true
+            if arguments.contains("--test-stand-at-origin") { location.pinForTest(places[0].coordinate) }
+            if let hour = value(after: "--preview-depart").flatMap({ Int($0) }) {
+                var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+                planner.schedule(calendar.nextDate(after: Date(), matching: DateComponents(hour: hour, minute: 0), matchingPolicy: .nextTime))
+            }
+            planner.setOrigin(places[0], metadata: metadata)
+            planner.setDestination(places[1], metadata: metadata, currentLocation: nil)
         } else if arguments.contains("--preview-station-walk-fixture") {
             if let station = metadata.stations.values.filter({
                 (200...800).contains($0.coordinate.distance(to: .taipei)) && !oppositeStations(to: $0).isEmpty

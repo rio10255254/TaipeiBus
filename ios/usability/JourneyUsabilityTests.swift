@@ -30,7 +30,7 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
     }
     func testMetroUsesExistingBoardingOnboardAndExitFlow() {
         launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls"]); ready()
-        waitCamera("Official metro geometry must be installed") { ($0["metroStations"] as? Int ?? 0) == 148 }
+        waitCamera("Official metro geometry must be installed") { ($0["metroStations"] as? Int ?? 0) >= 148 }
         capture("metro-01-waiting")
         let board = app.buttons["journey-board"]
         XCTAssertTrue(board.waitForExistence(timeout: 10)); board.tap()
@@ -89,7 +89,7 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
     }
     func testEnglishMetroRetainsChineseStationNames() {
         launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls", "--test-language", "en"]); ready()
-        waitCamera("Metro appears in English") { ($0["metroStations"] as? Int ?? 0) == 148 }
+        waitCamera("Metro appears in English") { ($0["metroStations"] as? Int ?? 0) >= 148 }
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "Neihu")).firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "內湖")).firstMatch.exists)
         capture("metro-05-english")
