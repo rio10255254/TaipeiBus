@@ -79,6 +79,14 @@ final class MetroWaitEstimateTests: XCTestCase {
         XCTAssertFalse(estimate.entering)
         // The same train entering the rider's own station.
         let here = MetroPlatformEvent(stationID: trip.boarding.stationID, patternID: pattern.id, direction: trip.direction, observedAt: now.addingTimeInterval(-10))
+        // A train turning back at 北投 arrives for 北投, not for 淡水, though both leave the same platform.
+        let minquan = try XCTUnwrap(metro.stations.first { $0.code == "R13" }).id
+        let short = MetroPlatformEvent(stationID: minquan, patternID: "metro:TRTC:R-2", direction: "0", observedAt: now)
+        for (service, arrives) in [("metro:TRTC:R-1", false), ("metro:TRTC:R-2", true)] {
+            let terminus = metro.pattern(service, direction: "0")?.stationIDs.last
+            XCTAssertEqual(MetroPlatformFeed.nextArrival(routeID: service, direction: "0", boardingStationID: minquan,
+                alightingStationID: terminus, events: [short], network: metro, at: now, longestGap: 600) != nil, arrives, service)
+        }
         let entering = try XCTUnwrap(MetroPlatformFeed.nextArrival(ride: trip, events: [here], network: metro, at: now, longestGap: 600))
         XCTAssertTrue(entering.entering); XCTAssertEqual(entering.seconds, 0)
         // Trains already past the station, opposite-direction trains and far-off sightings never count.

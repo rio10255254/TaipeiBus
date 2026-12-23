@@ -152,6 +152,10 @@ private struct MapContextLabelContent: View, Equatable {
                         } label: {
                             HStack(spacing: 5) {
                                 RouteBadge(name: first.route.map { $0.mode == .bus ? $0.localizedName : $0.lineCode } ?? first.stop.routeID, tintName: first.route?.name ?? first.stop.routeID, compact: true)
+                                // A platform serves both ways; the time says nothing without its direction.
+                                if station.mode != .bus, let route = first.route {
+                                    Text(AppText.text("往 %@", route.localizedDestination(direction: first.stop.direction))).lineLimit(1)
+                                }
                                 Text(first.estimateSeconds != nil || station.mode == .bus ? EstimateFeed.label(first.estimateSeconds) :
                                         model.metroStationWaitLabel(serviceID: first.stop.serviceID, direction: first.stop.direction, stationID: first.stop.stationID, at: Date())).fontWeight(.semibold).monospacedDigit().liveNumericText(first.estimateSeconds, countsDown: true)
                                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))

@@ -2066,14 +2066,15 @@ final class TransitAppModel: ObservableObject {
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("依官方班距估計") }
         return AppText.text("班距推估") + " · " + metroFrequencyLabel(headway)
     }
-    /// A station departure row: the same order of evidence as a planned ride, for any train
-    /// continuing beyond this station in that direction.
+    /// A station departure row: the same order of evidence as a planned ride, for trains that go all the
+    /// way to the row's own terminus. A train turning back at 北投 must not read as one arriving for 淡水.
     func metroStationWaitLabel(serviceID: String, direction: String, stationID: String, at date: Date) -> String {
         let metro = metadata.metro
         guard metro.isOperating(routeID: serviceID, direction: direction, stationID: stationID, at: date) else { return AppText.text("營運時間外") }
-        let headway = metro.combinedService(routeID: serviceID, direction: direction, from: stationID, at: date)?.headway
+        let terminus = metro.pattern(serviceID, direction: direction)?.stationIDs.last
+        let headway = metro.combinedService(routeID: serviceID, direction: direction, from: stationID, to: terminus, at: date)?.headway
         if let estimate = sightingWait(routeID: serviceID, direction: direction, boardingStationID: stationID,
-                alightingStationID: nil, at: date, longestGap: headway?.upperSeconds ?? 600) {
+                alightingStationID: terminus, at: date, longestGap: headway?.upperSeconds ?? 600) {
             if estimate.entering { return AppText.text("進站中") }
             return estimate.seconds < 45 ? AppText.text("即將進站") : AppText.text("約 %@ 分", max(1, Int((estimate.seconds / 60).rounded())))
         }
