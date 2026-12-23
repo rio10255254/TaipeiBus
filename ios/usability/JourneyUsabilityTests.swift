@@ -1519,7 +1519,9 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["journey-destination-title"].exists, "Cancelling an edit returns to the same trip preview")
         button("journey-time-info").tap()
-        XCTAssertTrue(app.staticTexts["一般車程估計"].exists || app.staticTexts["依目前路線車流"].exists || app.staticTexts["依近期站間紀錄"].exists || app.staticTexts["依官方分時段車程"].exists)
+        // The best route is a bus or the metro, depending on the hour; each names its own source.
+        let sources = ["一般車程估計", "依目前路線車流", "依近期站間紀錄", "依官方分時段車程", "依官方捷運站間車程"]
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label IN %@", sources)).firstMatch.waitForExistence(timeout: 5))
         capture("clear-real-time-sources")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.2)).tap()
         button("journey-back").tap()
