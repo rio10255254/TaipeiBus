@@ -45,7 +45,8 @@ export function problems(test: Expectation, reply: Reply): Problem[] {
   const found: Problem[] = [];
   const add = (category: Category, text: string) => found.push({ category, text });
   const listed = new Set([...test.state.matchAll(/\[(r[0-9]+)\]/g)].map((match) => match[1]));
-  for (const [, id] of reply.say.matchAll(/\{(r[0-9]+)\}/g)) if (!listed.has(id)) add('invented_fact', `用了不存在的空位 {${id}}`);
+  // Any name in braces, not only r1-style ones: the app fills in what it listed and nothing else.
+  for (const [, id] of reply.say.matchAll(/\{([^{}]*)\}/g)) if (!listed.has(id)) add('invented_fact', `用了不存在的空位 {${id}}`);
   const known = `${test.state}\n${test.utterance}\n${test.history?.map((turn) => turn.user + turn.say).join('\n') ?? ''}`;
   const number = invented(reply.say, known);
   if (number) add('invented_fact', `自己寫了數字「${number}」`);

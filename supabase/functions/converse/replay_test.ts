@@ -57,6 +57,7 @@ Deno.test('a replayed turn is checked like the eval, with no web lookup left', (
   assertEquals(verdictOf(problems(expectation(report), replyOf('307 {r1}。')), fine), 'pass');
   assertEquals(verdictOf(problems(expectation(report), replyOf('307 再 5 分鐘到。')), fine), 'fail:invented_fact');
   assertEquals(verdictOf(problems(expectation(report), replyOf('307 {r2}。')), fine), 'fail:invented_fact');
+  assertEquals(verdictOf(problems(expectation(report), replyOf('好，{time}出發。')), fine), 'fail:invented_fact');
   assertEquals(verdictOf(problems(expectation(report), replyOf('我上網查一下。')), fine), 'fail:wrong_action');
   assertEquals(verdictOf(problems(expectation(report), replyOf('您好，307 {r1}。')), fine), 'fail:tone');
   assertEquals(expectation({ ...report, heard: 'When is the 307?' }).english, true);

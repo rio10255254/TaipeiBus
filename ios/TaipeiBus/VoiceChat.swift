@@ -595,7 +595,10 @@ final class VoiceConversation: ObservableObject {
             // all could be said is the rider told so.
             if let failure = answer.refused, answer.spoken.isEmpty {
                 let fallback: String
-                if case .unknownSlot = failure { fallback = phrase("這個我現在查不到，可以換個方式問嗎？") }
+                let planning = reply.actions.contains { if case .planTrip = $0 { true } else { false } }
+                // The words failed, not what was asked: a trip already being planned is not "can't find it".
+                if planning { fallback = phrase("好，我來規劃。") }
+                else if case .unknownSlot = failure, !compact { fallback = phrase("這個我現在查不到，可以換個方式問嗎？") }
                 else { fallback = phrase("結果在畫面上，請看一下。") }
                 speak(fallback)
                 said += fallback
