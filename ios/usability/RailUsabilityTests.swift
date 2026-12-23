@@ -20,6 +20,8 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         let done = XCTWaiter.wait(for: [settled], timeout: 150) == .completed
         print("RAIL_STATE \(state())")
         XCTAssertTrue(done, "The trip is planned")
+        let card = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-preview-duration-")).firstMatch
+        XCTAssertTrue(card.isHittable, "The travel time stays inside its card")
     }
     private func modes(_ option: [String: Any]) -> [String] { option["modes"] as? [String] ?? [] }
 
@@ -55,6 +57,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
     func testKaohsiungAndTaichungMetroTrips() {
         plan("左營站,22.6874,120.3075", pier2)
         capture("rail-kaohsiung-metro-card")
+        XCTAssertTrue(options.contains { Set(self.modes($0)) == ["metro"] }, "Two metro lines go straight there")
         XCTAssertTrue(options.contains { self.modes($0).contains("metro") })
         openSteps(); capture("rail-kaohsiung-metro-steps")
         app.terminate()
@@ -64,9 +67,11 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
     }
     func testStationBoardsAndTheRailwayOnTheMap() {
         launch(["--test-map-controls", "--preview-station", "rail:THSR:1040"])
-        sleep(12); capture("rail-map-taichung")
+        // The station is chosen after the first live poll, which takes up to a minute on a busy machine.
         let expand = app.buttons["map-station-expand"]
-        if expand.waitForExistence(timeout: 10) { expand.tap() }
+        XCTAssertTrue(expand.waitForExistence(timeout: 120)); sleep(4)
+        capture("rail-map-taichung")
+        expand.tap()
         if app.buttons["map-station-details"].waitForExistence(timeout: 5) { app.buttons["map-station-details"].tap() }
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "rail-departure-")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 40), "The station lists its next trains")

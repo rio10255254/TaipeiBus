@@ -258,7 +258,7 @@ final class TransitAppModel: ObservableObject {
         state.stepIdentifier = "\(index):\(state.phase.rawValue):" + (ride?.id ?? "final")
         typealias Next = RideActivityAttributes.ContentState.Next
         func boarding(_ ride: TransitRide) -> Next {
-            Next(sign: RouteSign(ride.route), place: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)))
+            Next(sign: RouteSign(ride.route), place: ride.route.towardLabel(direction: ride.direction))
         }
         func exitSign(_ access: StationAccess?) -> RideActivityAttributes.ContentState.Exit? {
             access.flatMap { $0.named ? .init(number: $0.exit, entering: $0.entering, spoken: $0.text) : nil }
@@ -297,7 +297,7 @@ final class TransitAppModel: ObservableObject {
             if state.phase != .waiting, !leg.internalTransfer { state.remainingMeters = meters }
             if state.phase == .waiting, let ride {
                 state.headline = ride.boarding.localizedName
-                state.detail = AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction))
+                state.detail = ride.route.towardLabel(direction: ride.direction)
             }
         } else if case .ride = step {
             // The exit to leave by is worth knowing before the doors open.
@@ -381,7 +381,7 @@ final class TransitAppModel: ObservableObject {
                 target = now.addingTimeInterval(MetroNetwork.expectedWait(headway).typical); status = AppText.text("班距推估")
             } else { status = AppText.text("營運時間外") }
             return .init(phase: .waiting, sign: RouteSign(ride.route),
-                         headline: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)),
+                         headline: ride.route.towardLabel(direction: ride.direction),
                          detail: ride.boarding.localizedName, target: target, status: status,
                          stopsLeft: nil, totalStops: nil, updatedAt: now,
                          symbol: ride.route.mode.symbol, freshUntil: now.addingTimeInterval(120))

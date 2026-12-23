@@ -364,6 +364,15 @@ final class JourneyPlannerModel: ObservableObject {
     /// time is worked out (each ride's wait looks at every ride), and scanning the city's buses each time.
     private var departuresCache: [String: [BoardingDeparture]] = [:]
     private var verifiedPool: [JourneyOption] = []
+#if DEBUG
+    private var testRejections: [String] = []
+    /// Why a planned route is not on offer, for the usability runs.
+    var testPool: [String] {
+        verifiedPool.map { option in
+            option.id + " " + (option.walkIssue ?? unavailableBoarding(option).map { "\($0.route) \($0.status)" } ?? duration(option, at: JourneyDuration.previewDate(Date())).map { String(Int($0.totalSeconds)) } ?? "untimed")
+        } + testRejections.map { "rejected " + $0 }
+    }
+#endif
     private var walkingCache: [String: (leg: WalkingLeg, date: Date)] = [:]
     // Briefly share unavailable endpoints across combinations, while allowing a
     // transient failure to recover. A new explicit search always tries them again.
@@ -1384,7 +1393,8 @@ final class JourneyPlannerModel: ObservableObject {
             } else {
                 walks.append(WalkingLeg(from: entrance(a, toward: b.coordinate), to: entrance(b, toward: a.coordinate),
                     stationSeconds: trip.rides[index - 1].alightingAccessSeconds + trip.rides[index].boardingAccessSeconds,
-                    stationAccess: b.mode != .bus
+                    stationAccess: b.mode.isTrain ? metadata.nearestExit(stationID: b.stationID, to: a.coordinate).map(StationAccess.entering).flatMap { $0.exit == nil ? nil : $0 }
+                        : b.mode != .bus
                         ? metadata.nearestExit(stationID: b.stationID, to: a.coordinate).map(StationAccess.entering) ?? StationAccess(text: AppText.text("進站至月台"))
                         : a.mode != .bus ? metadata.nearestExit(stationID: a.stationID, to: b.coordinate).map(StationAccess.leaving) : nil,
                     minimumDuration: transfer?.seconds ?? 0))
@@ -1439,6 +1449,9 @@ final class JourneyPlannerModel: ObservableObject {
         JourneyDiagnostics.shared.record("plan_start")
         planBegan = ProcessInfo.processInfo.systemUptime; recordedFirstChoice = false; optionReasons = [:]; timeline = [:]
         verifiedPool = []; optionLabels = [:]; alternativeTransitSeconds = nil; comparisonChanged = false
+#if DEBUG
+        testRejections = []
+#endif
         attemptedBikeConnections = []; connectionBases = [:]; searchedBikeGateways = false
         integratedSearchHasSupply = false; lastIntegratedBikeSearch = .distantPast; lastIntegratedSupplyAt = .distantPast
         options = []; selectedID = nil; started = false; stepIndex = 0; message = nil; mapRevision += 1
@@ -1668,6 +1681,9 @@ final class JourneyPlannerModel: ObservableObject {
         if hasLongWalk { result.walkIssue = result.cycles ? "接駁步行過長" : "步行接駁過長" }
         if !result.verified { result.walkIssue = result.cycles ? "YouBike 路線待確認" : "步行接駁待確認" }
         if hasLongWalk || !result.verified {
+#if DEBUG
+            testRejections.append(option.id + " " + result.walks.map { ($0.internalTransfer ? "in" : $0.verified ? String(Int($0.distance ?? -1)) + "m" : $0.temporaryStreetFailure ? "busy" : "none") }.joined(separator: ","))
+#endif
             JourneyDiagnostics.shared.record("choice_rejected long_walk=\(hasLongWalk) verified=\(result.verified) legs=\(result.walks.count)")
         }
         return result

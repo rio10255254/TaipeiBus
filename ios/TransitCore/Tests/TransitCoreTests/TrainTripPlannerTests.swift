@@ -40,6 +40,12 @@ final class TrainTripPlannerTests: XCTestCase {
         for (a, b) in zip([best] + best.later, best.later) { XCTAssertGreaterThan(b.rides[b.trainIndexes[0]].train!.departure, a.rides[a.trainIndexes[0]].train!.departure) }
     }
 
+    func testLongTimesReadInHours() {
+        XCTAssertEqual(AppText.about(46, language: .traditionalChinese), "約 46 分鐘")
+        XCTAssertEqual(AppText.about(207, language: .traditionalChinese), "約 3 小時 27 分")
+        XCTAssertEqual(AppText.about(120, language: .traditionalChinese), "約 2 小時")
+        XCTAssertEqual(AppText.minutes(119, language: .english), "1 h 59 min")
+    }
     func testLeavingByTheTimeShownStillCatchesTheTrain() throws {
         let trip = try XCTUnwrap(plan(taipei101, pier2, "09:00", now: false).first), date = at("09:00")
         func timing(_ date: Date) -> JourneyDuration {

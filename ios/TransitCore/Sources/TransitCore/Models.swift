@@ -34,6 +34,12 @@ public struct BusRoute: Identifiable, Sendable {
     public var localizedDisplayName: String {
         AppLanguage.current == .english ? (englishVariantName.isEmpty ? localizedName : englishVariantName) : displayName
     }
+    /// A circle line names the way round (「順行」) where others name a terminal.
+    public var isLoop: Bool { destination == "順行" && departure == "逆行" }
+    /// 「往 淡水」, or 「逆行」 on a circle line.
+    public func towardLabel(direction: String) -> String {
+        isLoop ? localizedDestination(direction: direction) : AppText.text("往 %@", localizedDestination(direction: direction))
+    }
     public func localizedDestination(direction: String) -> String {
         let english = direction == "0" ? englishDestination : direction == "1" ? englishDeparture : ""
         return AppLanguage.current == .english && !english.isEmpty ? english : AppText.text(destination(direction: direction))

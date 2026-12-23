@@ -139,7 +139,7 @@ struct TransitHomeView: View {
                                 "duration_label": timing?.label ?? "", "waiting_label": timing?.waitingLabel ?? "",
                                 "arrival_label": timing?.arrivalLabel ?? ""]
                         }
-                        let value: [String: Any] = ["itinerary": showJourneyItinerary, "route_panel_open": showJourney, "planning": planner.planning, "checking": planner.checkingWalks, "message": planner.message ?? "", "empty_message": planner.emptyOptionsMessage ?? "", "origin_ready": planner.origin != nil, "metadata_routes": model.metadata.routes.count, "selected": planner.selectedID ?? "", "started": planner.started, "step": planner.stepIndex, "suggestion": model.journeySuggestion?.id ?? "", "comparison_changed": planner.comparisonChanged, "better": planner.better?.id ?? "", "promoted": planner.promoted?.id ?? "", "options": records,
+                        let value: [String: Any] = ["itinerary": showJourneyItinerary, "route_panel_open": showJourney, "planning": planner.planning, "checking": planner.checkingWalks, "message": planner.message ?? "", "pool": planner.testPool, "empty_message": planner.emptyOptionsMessage ?? "", "origin_ready": planner.origin != nil, "metadata_routes": model.metadata.routes.count, "selected": planner.selectedID ?? "", "started": planner.started, "step": planner.stepIndex, "suggestion": model.journeySuggestion?.id ?? "", "comparison_changed": planner.comparisonChanged, "better": planner.better?.id ?? "", "promoted": planner.promoted?.id ?? "", "options": records,
                             "timeline": planner.timeline, "streets": DirectionsRequestGate.shared.statistics.summary]
                         let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
                         Text(data.map { String(decoding: $0, as: UTF8.self) } ?? "")
@@ -249,7 +249,7 @@ struct TransitHomeView: View {
         if !stationWalk.isActive, !showDetails, !showSearch, !planner.started, planner.selected == nil, model.selectedVehicleID == nil, model.selectedStationID == nil, let route = model.selectedRoute {
             HStack(spacing: 10) {
                 RouteBadge(name: model.selectedRouteName ?? route.localizedName, tintName: route.name, compact: true)
-                Text(AppText.text("往 %@", route.localizedDestination(direction: model.direction))).liveFont(.subheadline, weight: .medium).lineLimit(1)
+                Text(route.towardLabel(direction: model.direction)).liveFont(.subheadline, weight: .medium).lineLimit(1)
                 Spacer(minLength: 0)
                 if model.routeDirections.count > 1 {
                     Button { model.switchDirection() } label: {
@@ -1556,7 +1556,7 @@ private struct StationDetails: View {
                         } label: {
                             HStack(spacing: 12) {
                                 RouteBadge(name: row.route.map { $0.mode == .bus ? $0.localizedName : $0.lineCode } ?? row.stop.routeID, tintName: row.route?.name ?? row.stop.routeID)
-                                Text(AppText.text("往 %@", row.route?.localizedDestination(direction: row.stop.direction) ?? AppText.text("方向未提供")))
+                                Text(row.route?.towardLabel(direction: row.stop.direction) ?? AppText.text("往 %@", AppText.text("方向未提供")))
                                     .liveFont(.body).lineLimit(2)
                                 Spacer(minLength: 4)
                                 let wait = row.stop.mode == .bus || row.estimateSeconds != nil ? EstimateFeed.label(row.estimateSeconds) :
@@ -1609,11 +1609,11 @@ private struct RouteDetails: View {
             if model.routeDirections.count > 1 {
                 Picker(AppText.text("行駛方向"), selection: $model.direction) {
                     ForEach(model.routeDirections, id: \.self) { direction in
-                        Text(AppText.text("往 %@", route.localizedDestination(direction: direction))).tag(direction)
+                        Text(route.towardLabel(direction: direction)).tag(direction)
                     }
                 }.pickerStyle(.segmented)
             } else {
-                Text(AppText.text("往 %@", route.localizedDestination(direction: model.direction))).liveFont(.subheadline).foregroundStyle(.secondary)
+                Text(route.towardLabel(direction: model.direction)).liveFont(.subheadline).foregroundStyle(.secondary)
             }
             boardingStopSelector
             TimelineView(.periodic(from: .now, by: 15)) { timeline in

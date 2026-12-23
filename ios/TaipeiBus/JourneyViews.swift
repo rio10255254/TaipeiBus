@@ -1174,6 +1174,8 @@ private struct JourneyRouteChain: View {
     /// Chinese riders know a line by its name (文湖線), which needs no train symbol beside it; the
     /// code comes back where names do not fit. English signs lead with the code.
     var codes = false
+    /// The signs alone, for a trip with a train and two metros at its ends.
+    var signsOnly = false
     private func named(_ route: BusRoute) -> Bool { !route.mode.isMetro || (!codes && AppLanguage.current != .english) }
     private func walks(_ index: Int) -> Bool { !ridesOnly && (option.walks[index].duration ?? 0) >= 30 }
     var body: some View {
@@ -1212,7 +1214,7 @@ private struct JourneyRouteChain: View {
                     let route = option.rides[index].route
                     RouteBadge(name: route.mode.isTrain ? route.chainName : named(route) ? route.localizedName : route.lineCode, tintName: route.name, compact: true)
                         .fixedSize(horizontal:true,vertical:false)
-                    if !route.mode.isMetro || !named(route) {
+                    if !signsOnly, !route.mode.isMetro || !named(route) {
                         Image(systemName: route.mode.symbol)
                             .liveFont(.subheadline, weight: .semibold).foregroundStyle(.primary).accessibilityHidden(true)
                     }
@@ -1680,6 +1682,7 @@ struct JourneyOptionsView: View {
                         JourneyRouteChain(option: option, condensed: true, codes: true).fixedSize(horizontal: true, vertical: false)
                         if !option.rides.isEmpty {
                             JourneyRouteChain(option: option, ridesOnly: true, codes: true).fixedSize(horizontal: true, vertical: false)
+                            JourneyRouteChain(option: option, ridesOnly: true, codes: true, signsOnly: true).fixedSize(horizontal: true, vertical: false)
                         }
                         JourneyRouteChain(option: option, codes: true)
                     }
@@ -2061,13 +2064,13 @@ private struct JourneyRideStep: View {
                         // The coloured bus or train beside it says what to take.
                         Text(ride.route.localizedName).liveFont(.headline)
                             .accessibilityLabel(ride.route.mode == .bus ? AppText.text("搭乘 %@ 公車", ride.route.localizedName) : AppText.text("搭乘 %@", ride.route.localizedName))
-                        Text(AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction))).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
+                        Text(ride.route.towardLabel(direction: ride.direction)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
                     }
                     Spacer(minLength: 0)
                     if ride.train == nil { Button {
                         model.selectRoute(ride.route, direction: ride.direction, variantOnly: true, boardingStopID: ride.boarding.id); showMap()
                     } label: {
-                        Text(ride.route.mode == .bus ? AppText.text("看公車") : AppText.text("看列車")).liveFont(.subheadline, weight: .semibold).foregroundStyle(tint)
+                        Text(ride.route.mode == .bus ? AppText.text("看公車") : AppText.text(ride.route.id.hasPrefix("metro:TRTC") ? "看列車" : "看路線")).liveFont(.subheadline, weight: .semibold).foregroundStyle(tint)
                             .padding(.horizontal, 12).frame(minHeight: 34).background(tint.opacity(0.14), in: Capsule())
                             .frame(minHeight: 44)
                     }.buttonStyle(PhonePressStyle()) }
@@ -2107,8 +2110,8 @@ private struct JourneyRideStep: View {
                         Group {
                             let estimate = model.plannedRideTime(ride, at: timeline.date)
                             let minutes = max(1, Int(ceil(estimate.seconds / 60)))
-                            Text(AppText.stops(ride.stopCount) + " · " + AppText.text("約 %@ 分", minutes))
-                                .accessibilityLabel(AppText.text("搭乘 %@ 站 · 約 %@ 分鐘", ride.stopCount, minutes))
+                            Text(AppText.stops(ride.stopCount) + " · " + (ride.train != nil ? AppText.minutes(minutes) : AppText.about(minutes)))
+                                .accessibilityLabel(AppText.text("搭乘 %@ 站", ride.stopCount) + " · " + AppText.about(minutes))
                                 .fontWeight(.semibold).foregroundStyle(tint).accessibilityIdentifier("journey-ride-time-\(index)")
                         }
                         // The filled end of the line is where to get off, as the ring is where to board.
@@ -2128,6 +2131,7 @@ struct JourneyArrivalView: View {
     let ride: TransitRide
     var walk: WalkingLeg?
     private var requiresVariantConfirmation: Bool {
+        guard !ride.route.isLoop else { return false }
         let allowed = model.metadata.routeIDs(serving: ride)
         return model.metadata.variants(routeID: ride.route.id).contains { variant in
             !allowed.contains(variant.id) && model.metadata.orderedStops(routeID: variant.id, direction: ride.direction)
@@ -2506,8 +2510,8 @@ private struct WaitingBannerContent: View {
                     .accessibilityLabel(AppText.text("在「%@」下車", ride.alighting.localizedName))
                 Spacer(minLength: 4)
                 let minutes = max(1, Int(ceil(model.plannedRideTime(ride, at: date).seconds / 60)))
-                Text(AppText.stops(ride.stopCount) + " · " + AppText.text("約 %@ 分", minutes))
-                    .accessibilityLabel(AppText.text("搭乘 %@ 站 · 約 %@ 分鐘", ride.stopCount, minutes))
+                Text(AppText.stops(ride.stopCount) + " · " + (ride.train != nil ? AppText.minutes(minutes) : AppText.about(minutes)))
+                    .accessibilityLabel(AppText.text("搭乘 %@ 站", ride.stopCount) + " · " + AppText.about(minutes))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             }
         }
@@ -2612,7 +2616,7 @@ private struct RidingBannerContent: View {
                 (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))) {
                     RouteBadge(name: ride.route.signName, tintName: ride.route.name).tripStageMatch("banner-lead")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction))).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72))
+                        Text(ride.route.towardLabel(direction: ride.direction)).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72))
                         BannerTitle(text: AppText.text("下車 · ") + ride.alighting.localizedName)
                         if live.language == .english { Text(ride.alighting.name).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)) }
                     }

@@ -382,7 +382,7 @@ final class CommuteWidgetBridge {
         CommuteWidgetPayload.Ride(metro: ride.route.mode != .bus, sign: RouteSign(ride.route),
             routeKey: ride.route.mode == .bus ? ride.route.parentID : "", stopID: ride.boarding.id,
             stopName: ride.boarding.localizedName,
-            toward: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)),
+            toward: ride.route.towardLabel(direction: ride.direction),
             walkSeconds: max(0, walkSeconds), headwaySeconds: headwaySeconds,
             railway: ride.train.map { AppText.text($0.kind == .hsr ? "高鐵" : "台鐵") })
     }

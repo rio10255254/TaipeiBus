@@ -379,10 +379,17 @@ struct NativeBusMap: UIViewRepresentable {
             style.addSource(tripStops); tripStopsSource = tripStops
             installMarkerImages(style)
             let tripDots = MLNSymbolStyleLayer(identifier: "journey-stop-dots", source: tripStops)
-            tripDots.predicate = NSPredicate(format: "waypoint != 1 AND waypoint != 3")
+            tripDots.predicate = NSPredicate(format: "waypoint != 1 AND waypoint != 3 AND minor == 0")
             tripDots.iconImageName = NSExpression(forKeyPath: "icon")
             tripDots.iconAllowsOverlap = NSExpression(forConstantValue: true)
             style.addLayer(tripDots)
+            // Seen from across the island a trip is its train; the metro at either end appears in its city.
+            let localDots = MLNSymbolStyleLayer(identifier: "journey-local-dots", source: tripStops)
+            localDots.predicate = NSPredicate(format: "waypoint == 0 AND minor == 1")
+            localDots.minimumZoomLevel = 10
+            localDots.iconImageName = NSExpression(forKeyPath: "icon")
+            localDots.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            style.insertLayer(localDots, below: tripDots)
             // The exit to use matters on the street. Farther out its sign lies under the station's own
             // marker, with only yellow edges showing.
             let entranceSigns = MLNSymbolStyleLayer(identifier: "journey-entrance-signs", source: tripStops)
@@ -401,7 +408,10 @@ struct NativeBusMap: UIViewRepresentable {
             waypointDots.iconPadding = NSExpression(forConstantValue: 2)
             style.insertLayer(waypointDots, below: tripDots)
             let tripNames = MLNSymbolStyleLayer(identifier: "journey-stop-names", source: tripStops)
-            tripNames.predicate = NSPredicate(format: "waypoint == 0")
+            let localNames = MLNSymbolStyleLayer(identifier: "journey-local-names", source: tripStops)
+            tripNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 0")
+            localNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 1"); localNames.minimumZoomLevel = 10.5
+            for tripNames in [tripNames, localNames] {
             tripNames.text = NSExpression(forKeyPath: "name")
             tripNames.textFontSize = NSExpression(forConstantValue: 12)
             tripNames.maximumTextWidth = NSExpression(forConstantValue: 7)
@@ -412,6 +422,7 @@ struct NativeBusMap: UIViewRepresentable {
             // Above the stop as before, or on whichever side the exit sign leaves free.
             tripNames.textVariableAnchor = NSExpression(forConstantValue: ["bottom", "top", "left", "right"])
             tripNames.textRadialOffset = NSExpression(forConstantValue: 1.3)
+            }
             let waypointNames = MLNSymbolStyleLayer(identifier: "journey-waypoint-names", source: tripStops)
             waypointNames.predicate = NSPredicate(format: "waypoint == 1")
             waypointNames.minimumZoomLevel = 11.5
@@ -423,6 +434,7 @@ struct NativeBusMap: UIViewRepresentable {
             waypointNames.textTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -12)))
             // Boarding and alighting names take priority over intermediate labels.
             style.insertLayer(waypointNames, above: tripDots)
+            style.insertLayer(localNames, above: waypointNames); style.insertLayer(tripNames, above: localNames)
             let destinationNames = MLNSymbolStyleLayer(identifier: "journey-destination-name", source: tripStops)
             destinationNames.predicate = NSPredicate(format: "waypoint == 2")
             destinationNames.minimumZoomLevel = 13
@@ -1199,18 +1211,19 @@ struct NativeBusMap: UIViewRepresentable {
         private func updateTripStops() {
             if let station = model.stationWalk.target {
                 let feature = MLNPointFeature(); feature.coordinate = station.coordinate.locationCoordinate
-                feature.attributes = ["name": station.bilingualName, "stationID": station.id, "icon": "destination-marker", "waypoint": 0]
+                feature.attributes = ["name": station.bilingualName, "stationID": station.id, "icon": "destination-marker", "waypoint": 0, "minor": 0]
                 tripStopsSource?.shape = MLNShapeCollectionFeature(shapes: [feature]); return
             }
             guard let option = model.planner.selected else { tripStopsSource?.shape = nil; return }
             var features: [String: MLNPointFeature] = [:]
             func add(_ coordinate: Coordinate, id: String, title: String, waypoint: Bool = false) {
                 let feature = MLNPointFeature(); feature.coordinate = coordinate.locationCoordinate
-                feature.attributes = ["name": title, "stationID": id, "icon": waypoint ? "journey-waypoint" : id == "destination" ? "journey-destination" : "journey-boarding", "waypoint": waypoint ? 1 : id == "destination" ? 2 : 0]; features[id] = feature
+                feature.attributes = ["name": title, "stationID": id, "icon": waypoint ? "journey-waypoint" : id == "destination" ? "journey-destination" : "journey-boarding", "waypoint": waypoint ? 1 : id == "destination" ? 2 : 0, "minor": 0]; features[id] = feature
             }
             let visibleRides = option.rides.enumerated().filter { _, ride in
                 !model.planner.started || model.planner.activeRide?.id == ride.id
             }
+            let byTrain = option.rides.contains { $0.train != nil }
             for (index, ride) in visibleRides {
                 let route = ride.route.name
                 for stop in ride.stops.dropFirst().dropLast() where features[stop.stationID] == nil {
@@ -1222,6 +1235,12 @@ struct NativeBusMap: UIViewRepresentable {
                 add(ride.alighting.coordinate, id: ride.alighting.stationID,
                     title: AppText.text(index == option.rides.count - 1 ? "下車" : "轉乘") + " · " + ride.alighting.bilingualName)
                 features[ride.alighting.stationID]?.attributes["icon"] = tripIcon("alighting", route: route)
+                if let run = ride.train {
+                    features[ride.boarding.stationID]?.attributes["name"] = RailClock.label(run.departure, now: run.departure) + " " + ride.boarding.bilingualName
+                    features[ride.alighting.stationID]?.attributes["name"] = RailClock.label(run.arrival, now: run.arrival) + " " + ride.alighting.bilingualName
+                } else if byTrain {
+                    for id in [ride.boarding.stationID, ride.alighting.stationID] { features[id]?.attributes["minor"] = 1 }
+                }
             }
             // Mark the actual metro entrance where pedestrian directions end, rather
             // than leaving the dots unlabelled short of the underground station centre.
@@ -1239,6 +1258,7 @@ struct NativeBusMap: UIViewRepresentable {
                     let id = "entrance:\(index)"
                     add(endpoint, id: id, title: instruction)
                     features[id]?.attributes["icon"] = "journey-entrance"
+                    if byTrain { features[id]?.attributes["minor"] = 1 }
                 }
                 guard let bike = leg.bike else { continue }
                 for (station, returning) in [(bike.pickup, false), (bike.dropoff, true)] {
@@ -2128,7 +2148,7 @@ struct NativeBusMap: UIViewRepresentable {
             (style.layer(withIdentifier: "journey-walking-casing") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#101215" : "#FFFFFF"))
             (style.layer(withIdentifier: "journey-cycling-casing") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#101215" : "#FFFFFF"))
             (style.layer(withIdentifier: "building-3d") as? MLNFillExtrusionStyleLayer)?.fillExtrusionColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#34363C" : "#E6E3DB"))
-            for id in ["journey-stop-names", "journey-waypoint-names", "journey-destination-name", "nearby-station-names", "bike-station-counts"] {
+            for id in ["journey-stop-names", "journey-local-names", "journey-waypoint-names", "journey-destination-name", "nearby-station-names", "bike-station-counts"] {
                 if let names = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer {
                     names.textColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#F2F2F7" : "#1F3F66"))
                     names.textHaloColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#1C1D20" : "#FFFFFF"))
@@ -2164,7 +2184,7 @@ struct NativeBusMap: UIViewRepresentable {
                 return
             }
             let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
-            let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-waypoint-dots", "journey-stop-names", "metro-station-dots", "metro-station-names", "metro-exit-labels", "rail-station-dots-major", "rail-station-dots-minor", "rail-station-names-major", "rail-station-names-minor"]))
+            let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-local-dots", "journey-waypoint-dots", "journey-stop-names", "journey-local-names", "metro-station-dots", "metro-station-names", "metro-exit-labels", "rail-station-dots-major", "rail-station-dots-minor", "rail-station-names-major", "rail-station-names-minor"]))
             let station = features.compactMap { feature -> Station? in
                 guard let id = feature.attribute(forKey: "stationID") as? String else { return nil }
                 return model.metadata.stations[id]

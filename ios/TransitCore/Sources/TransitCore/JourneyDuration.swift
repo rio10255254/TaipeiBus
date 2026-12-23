@@ -39,7 +39,7 @@ public struct JourneyDuration: Equatable, Sendable {
             }
         }
         public var durationLabel: String {
-            unconfirmed ? AppText.text("候車待確認") : AppText.text("約 %@ 分鐘", max(1, Int(ceil(seconds / 60))))
+            unconfirmed ? AppText.text("候車待確認") : AppText.about(max(1, Int(ceil(seconds / 60))))
         }
     }
     /// A partition of the elapsed time, including bike handling and indoor access exactly once.
@@ -81,11 +81,13 @@ public struct JourneyDuration: Equatable, Sendable {
         // Standing at the destination read as 剩餘約 0 分.
         if remaining, unknownWaits == 0, totalSeconds <= 0 { return AppText.text("即將抵達") }
         let key = unknownWaits > 0 ? (remaining ? "剩餘行程約 %@ 分" : "行程約 %@ 分") : (remaining ? "剩餘約 %@ 分" : "全程約 %@ 分")
-        return AppText.text(key, minutes(unknownWaits > 0 ? travelSeconds : totalSeconds))
+        let count = minutes(unknownWaits > 0 ? travelSeconds : totalSeconds)
+        guard count >= 60 else { return AppText.text(key, count) }
+        return AppText.text(key.replacingOccurrences(of: "%@ 分", with: "%@ 小時 %@ 分"), count / 60, count % 60)
     }
     public var comparisonLabel: String { unknownWaits > 0 ? AppText.text("全程待確認") : label }
     public var conciseLabel: String {
-        unknownWaits > 0 ? AppText.text("時間待確認") : AppText.text("約 %@ 分鐘", minutes(totalSeconds))
+        unknownWaits > 0 ? AppText.text("時間待確認") : AppText.about(minutes(totalSeconds))
     }
     public var arrivalClockLabel: String {
         if unknownWaits > 0 { return AppText.text("抵達待確認") }

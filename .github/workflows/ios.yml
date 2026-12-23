@@ -234,7 +234,7 @@ jobs:
             "$RUNNER_TEMP/TaipeiBus-simulator.app.zip"
       - name: Compile release app for iPhone
         # UI-only readiness reruns reuse the separate PR's device-build verification.
-        if: inputs.usability_scope != 'routing-only' && inputs.usability_scope != 'metro-routing' && ((inputs.usability_scope != 'navigation-readiness' && inputs.usability_scope != 'experience-polish' && inputs.usability_scope != 'uiux-audit') || inputs.billing_tests)
+        if: inputs.usability_scope != 'routing-only' && inputs.usability_scope != 'metro-routing' && ((inputs.usability_scope != 'navigation-readiness' && inputs.usability_scope != 'experience-polish' && inputs.usability_scope != 'rail' && inputs.usability_scope != 'uiux-audit') || inputs.billing_tests)
         run: |
           set -euo pipefail
           xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBus \
