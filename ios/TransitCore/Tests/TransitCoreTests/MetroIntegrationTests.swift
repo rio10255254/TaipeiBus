@@ -32,6 +32,19 @@ final class MetroIntegrationTests: XCTestCase {
             XCTAssertEqual(metadata.journey(routeID:pattern.id,direction:pattern.direction)?.anchors.count,pattern.stationIDs.count)
         }
     }
+    func testEveryExitHasTheNumberOnItsSignOrIsTheOnlyOne() throws {
+        let metro = try network()
+        func numbers(_ code: String) throws -> [String?] {
+            try XCTUnwrap(metro.stations.first { $0.code == code }).exits.map(\.number)
+        }
+        XCTAssertEqual(try numbers("BL12"), ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"])
+        XCTAssertTrue(try numbers("BL23").contains("2A"))
+        XCTAssertEqual(try numbers("BR06"), [nil])
+        for station in metro.stations where station.exits.count > 1 {
+            let signs = station.exits.compactMap(\.number)
+            XCTAssertEqual(Set(signs).count, station.exits.count, station.name)
+        }
+    }
     func testNeihuToZhongxiaoFuxingUsesDirectWenhuTrainAndOfficialSeconds() throws {
         let result = try trips("BR19", "BR10"), first = try XCTUnwrap(result.first)
         XCTAssertEqual(first.rides.count, 1); XCTAssertEqual(first.rides[0].route.lineCode, "BR")

@@ -16,6 +16,12 @@ public struct MetroExit: Codable, Identifiable, Sendable {
     public let englishName: String
     public let coordinate: Coordinate
     public let accessible: Bool
+    /// What the exit's sign in the station shows (「1」, 「2A」, 「M3」); nil where the only exit has no number.
+    public var number: String? {
+        guard let marker = englishName.range(of: "Exit ", options: .backwards) else { return nil }
+        let number = String(englishName[marker.upperBound...])
+        return (1...3).contains(number.count) && name.hasSuffix(number) ? number : nil
+    }
 }
 public struct MetroStation: Codable, Identifiable, Sendable {
     public let id: String

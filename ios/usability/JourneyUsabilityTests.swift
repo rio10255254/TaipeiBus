@@ -64,6 +64,29 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         waitCamera("Can return from train zoom") { ($0["metroLines"] as? Int ?? 0) == 7 }
         capture("metro-04-overview")
     }
+    func testStationExitsAreTheirSignsOnTheMapAndInTheList() {
+        launch(["--preview-station", "metro:TRTC:R13", "--test-map-controls"])
+        let expand = app.buttons["map-station-expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 100))
+        waitCamera("The station is framed", timeout: 60) { ($0["cameraMoving"] as? Bool) == false && ($0["zoom"] as? Double ?? 0) > 14 }
+        capture("metro-08-station-map")
+        nativeMap.pinch(withScale: 2.2, velocity: 1)
+        waitCamera("Street scale shows the exit signs") { ($0["zoom"] as? Double ?? 0) > 16.5 }
+        capture("metro-09-exit-signs-on-map")
+        expand.tap()
+        let details = app.buttons["map-station-details"]
+        if !details.waitForExistence(timeout: 3) { expand.tap() }
+        XCTAssertTrue(details.waitForExistence(timeout: 5)); details.tap()
+        let close = app.buttons["transit-details-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: 200, dy: close.frame.minY - 24)).press(forDuration: 0.15,
+            thenDragTo: origin.withOffset(CGVector(dx: 200, dy: 100)))
+        let sign = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "民權西路站出口10")).firstMatch
+        for _ in 0..<4 where !(sign.exists && sign.isHittable) { app.swipeUp() }
+        XCTAssertTrue(sign.exists, "Every exit keeps its full name for VoiceOver")
+        capture("metro-10-exit-signs-in-list")
+    }
     func testEnglishMetroRetainsChineseStationNames() {
         launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls", "--test-language", "en"]); ready()
         waitCamera("Metro appears in English") { ($0["metroStations"] as? Int ?? 0) == 148 }

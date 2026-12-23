@@ -715,6 +715,43 @@ struct SettingsIcon: View {
     }
 }
 
+/// A metro exit as its sign in the station: black on yellow, with a person walking in or out when
+/// it is part of a route. The same plate stands on the map, so it can be matched at a glance.
+struct ExitSign: View {
+    @Environment(\.liveSettings) private var live
+    static let yellow = "#FFD400", ink = "#1A1A1A"
+    nonisolated static var unnumbered: String { AppText.text("出口") }
+    let number: String?
+    var entering: Bool? = nil
+    var spoken: String? = nil
+    init(number: String?) { self.number = number }
+    init(access: StationAccess) { number = access.exit; entering = access.entering; spoken = access.text }
+    nonisolated static func symbol(entering: Bool) -> String { entering ? "figure.walk.arrival" : "figure.walk.departure" }
+    var body: some View {
+        HStack(spacing: 4) {
+            if let entering { Image(systemName: Self.symbol(entering: entering)) }
+            Text(number ?? Self.unnumbered).monospacedDigit()
+        }
+        .liveFont(.subheadline, weight: .bold, design: .rounded).lineLimit(1).fixedSize()
+        .foregroundStyle(Color(liveHex: Self.ink))
+        .padding(.horizontal, 7).padding(.vertical, 2).frame(minWidth: 26)
+        .background(Color(liveHex: Self.yellow), in: live.shape(.badgeCompact))
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(spoken ?? (number.map { Self.unnumbered + " " + $0 } ?? Self.unnumbered))
+    }
+}
+
+/// From the boarding stop (ring) to the alighting stop (dot), as in the trip's timeline.
+struct RideSpan: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Circle().strokeBorder(.white, lineWidth: 2).frame(width: 9, height: 9)
+            Rectangle().fill(.white).frame(width: 12, height: 2.5)
+            Circle().fill(.white).frame(width: 9, height: 9)
+        }.accessibilityHidden(true)
+    }
+}
+
 /// A Settings row label: the coloured tile and the title in the primary colour, also inside links and buttons.
 /// The one close control of cards, sheets and prompts: a small cross on a quiet disc, as on Apple Maps.
 /// The disc is 30 points; the tap area around it is the full 44.

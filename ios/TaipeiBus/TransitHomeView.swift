@@ -1570,10 +1570,18 @@ private struct StationDetails: View {
                         Label { Text(AppText.text("車站出口")) } icon: { Image(systemName: "door.left.hand.open").foregroundStyle(Brand.accent) }
                             .liveFont(.subheadline, weight: .semibold).padding(.top, 20 * CGFloat(live.appearance.spacingScale)).padding(.bottom, 4)
                     }
-                    ForEach(exits) { exit in
-                        HStack { Label(AppLanguage.current == .english ? exit.englishName : exit.name, systemImage: exit.accessible ? "figure.roll" : "door.left.hand.open"); Spacer() }
-                            .liveFont(.subheadline).padding(.vertical, 6)
-                    }
+                    // The signs themselves, in the order of their numbers, instead of a row of text for each.
+                    ChipFlow(spacing: 12) {
+                        ForEach(exits.sorted { ($0.number ?? "").localizedStandardCompare($1.number ?? "") == .orderedAscending }) { exit in
+                            HStack(spacing: 4) {
+                                ExitSign(number: exit.number)
+                                if exit.accessible { Image(systemName: "figure.roll").liveFont(.subheadline, weight: .semibold).foregroundStyle(.secondary) }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel((AppLanguage.current == .english ? exit.englishName : exit.name)
+                                + (exit.accessible ? " · " + AppText.text("無障礙出口") : ""))
+                        }
+                    }.padding(.vertical, 6)
                 }
             }
         }

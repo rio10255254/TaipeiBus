@@ -66,10 +66,26 @@ extension BikeLeg {
     }
 }
 
+/// How a walk passes through a metro station: the sentence that is read out, and the exit sign shown for it.
+struct StationAccess: Sendable, Equatable {
+    let text: String
+    /// The number on the exit's sign; nil for an unnumbered exit or when no exit is known.
+    var exit: String? = nil
+    var entering = true
+    /// Whether an actual exit was chosen, so its sign can be shown.
+    var named = false
+    static func entering(_ exit: MetroExit) -> StationAccess {
+        .init(text: AppText.text("從 %@ 進站", AppLanguage.current == .english ? exit.englishName : exit.name), exit: exit.number, named: true)
+    }
+    static func leaving(_ exit: MetroExit) -> StationAccess {
+        .init(text: AppText.text("從 %@ 出站", AppLanguage.current == .english ? exit.englishName : exit.name), exit: exit.number,
+              entering: false, named: true)
+    }
+}
 struct WalkingEntrance: Sendable {
     let from: Coordinate
     let to: Coordinate
-    let instruction: String?
+    let access: StationAccess?
 }
 struct WalkingLeg: Sendable {
     var from: Coordinate
@@ -80,7 +96,8 @@ struct WalkingLeg: Sendable {
     var instructions: [String] = []
     var road: RouteLine?
     var stationSeconds: Double = 0
-    var stationInstruction: String? = nil
+    var stationAccess: StationAccess? = nil
+    var stationInstruction: String? { stationAccess?.text }
     var internalTransfer = false
     var minimumDuration: Double = 0
     var streetDuration: Double? = nil
@@ -100,6 +117,11 @@ struct WalkingLeg: Sendable {
     var footPaths: [[Coordinate]] {
         if let bike { return [bike.toPickup, bike.fromDropoff].filter { $0.count >= 2 } }
         return coordinates.count >= 2 ? [coordinates] : []
+    }
+    /// Beside a walking symbol the minutes need no word for it.
+    var shortTimeLabel: String {
+        guard bike == nil, let duration, duration >= 30 else { return timeLabel }
+        return AppText.minutes(Int(ceil(duration / 60)))
     }
     var timeLabel: String {
         if let bike, verified { return AppText.text("騎車 %@ 分", bike.ridingMinutes) }
@@ -358,7 +380,7 @@ final class JourneyPlannerModel: ObservableObject {
                 walkingRecalculating = false
                 guard refreshed.verified else { walkingRouteUnavailable = true; return }
                 refreshed.streetDuration = refreshed.duration
-                refreshed.stationSeconds = leg.stationSeconds; refreshed.stationInstruction = leg.stationInstruction
+                refreshed.stationSeconds = leg.stationSeconds; refreshed.stationAccess = leg.stationAccess
                 let stationAllowance = max(0,(leg.duration ?? 0) - (leg.streetDuration ?? leg.duration ?? 0))
                 refreshed.duration = (refreshed.duration ?? 0) + stationAllowance
                 options[slot].walks[index] = refreshed
@@ -416,6 +438,13 @@ final class JourneyPlannerModel: ObservableObject {
         return AppText.text("步行剩餘 %@ · %@ 分", distanceLabel(progress.remainingDistance), max(1, Int(ceil(progress.remainingSeconds / 60))))
     }
 
+    /// The exit sign to follow on the walk to the next vehicle: into its station, or out of the last one.
+    var boardingAccess: StationAccess? {
+        guard case .walk(let index) = currentStep, let option = selected, option.rides.indices.contains(index),
+              option.walks.indices.contains(index), option.walks[index].bike == nil,
+              let access = option.walks[index].stationAccess, access.named else { return nil }
+        return access
+    }
     /// The access walk and train-platform directions share the existing map;
     /// boarding still happens only after the rider explicitly confirms it.
     func accessInstruction(at index: Int, date: Date) -> String? {
@@ -984,7 +1013,7 @@ final class JourneyPlannerModel: ObservableObject {
                 for slot in chosen {
                     let item = links[slot], leg = base.walks[item.index]
                     var replacement = WalkingLeg(from: leg.from, to: leg.to,
-                        stationSeconds: leg.stationSeconds, stationInstruction: leg.stationInstruction)
+                        stationSeconds: leg.stationSeconds, stationAccess: leg.stationAccess)
                     replacement.bike = BikeLeg(item.connection); walks[item.index] = replacement
                     predicted[item.index] = item.connection.totalSeconds + leg.stationSeconds
                     cycling += item.connection.rideSeconds + item.connection.handlingSeconds; gain += item.gain
@@ -1234,7 +1263,7 @@ final class JourneyPlannerModel: ObservableObject {
         let first = trip.rides[0], last = trip.rides.last!
         let firstExit = metadata.metro.nearestExit(stationID: first.boarding.stationID, to: origin.coordinate)
         var walks = [WalkingLeg(from: origin.coordinate, to: entrance(first.boarding, toward: origin.coordinate),
-            stationSeconds: first.boardingAccessSeconds, stationInstruction: firstExit.map { AppText.text("從 %@ 進站", AppLanguage.current == .english ? $0.englishName : $0.name) })]
+            stationSeconds: first.boardingAccessSeconds, stationAccess: firstExit.map(StationAccess.entering))]
         for index in trip.rides.indices.dropFirst() {
             let a = trip.rides[index - 1].alighting, b = trip.rides[index].boarding
             let transfer = metadata.metro.transfers.first { $0.from == a.stationID && $0.to == b.stationID }
@@ -1246,33 +1275,33 @@ final class JourneyPlannerModel: ObservableObject {
             } else {
                 walks.append(WalkingLeg(from: entrance(a, toward: b.coordinate), to: entrance(b, toward: a.coordinate),
                     stationSeconds: trip.rides[index - 1].alightingAccessSeconds + trip.rides[index].boardingAccessSeconds,
-                    stationInstruction: b.mode != .bus ? AppText.text("進站至月台") : nil,
+                    stationAccess: b.mode != .bus
+                        ? metadata.metro.nearestExit(stationID: b.stationID, to: a.coordinate).map(StationAccess.entering) ?? StationAccess(text: AppText.text("進站至月台"))
+                        : a.mode != .bus ? metadata.metro.nearestExit(stationID: a.stationID, to: b.coordinate).map(StationAccess.leaving) : nil,
                     minimumDuration: transfer?.seconds ?? 0))
             }
         }
         let lastExit = metadata.metro.nearestExit(stationID: last.alighting.stationID, to: destination.coordinate)
         walks.append(WalkingLeg(from: entrance(last.alighting, toward: destination.coordinate), to: destination.coordinate,
-            stationSeconds: last.alightingAccessSeconds, stationInstruction: lastExit.map { AppText.text("從 %@ 出站", AppLanguage.current == .english ? $0.englishName : $0.name) }))
-        func exits(_ stop: BusStop, toward point: Coordinate) -> [(Coordinate, String?)] {
+            stationSeconds: last.alightingAccessSeconds, stationAccess: lastExit.map(StationAccess.leaving)))
+        func exits(_ stop: BusStop, toward point: Coordinate) -> [(Coordinate, MetroExit?)] {
             let values = metadata.metro.station(stop.stationID)?.exits.sorted {
                 $0.coordinate.distance(to: point) < $1.coordinate.distance(to: point)
             } ?? []
-            return values.isEmpty ? [(stop.coordinate, nil)] : values.prefix(3).map {
-                ($0.coordinate, AppLanguage.current == .english ? $0.englishName : $0.name)
-            }
+            return values.isEmpty ? [(stop.coordinate, nil)] : values.prefix(3).map { ($0.coordinate, $0) }
         }
         // Compare real public entrances, rather than assuming the straight-line
         // closest door is also the shortest walk around the block.
         for index in walks.indices where !walks[index].internalTransfer {
-            let starts: [(Coordinate, String?)] = index == 0 ? [(origin.coordinate, nil)] :
+            let starts: [(Coordinate, MetroExit?)] = index == 0 ? [(origin.coordinate, nil)] :
                 exits(trip.rides[index - 1].alighting, toward: walks[index].to)
-            let ends: [(Coordinate, String?)] = index == trip.rides.count ? [(destination.coordinate, nil)] :
+            let ends: [(Coordinate, MetroExit?)] = index == trip.rides.count ? [(destination.coordinate, nil)] :
                 exits(trip.rides[index].boarding, toward: walks[index].from)
             var alternatives: [WalkingEntrance] = []
             for a in starts { for b in ends {
                 guard a.0.distance(to: walks[index].from) > 1 || b.0.distance(to: walks[index].to) > 1 else { continue }
-                let instruction = b.1.map { AppText.text("從 %@ 進站", $0) } ?? a.1.map { AppText.text("從 %@ 出站", $0) }
-                alternatives.append(.init(from: a.0, to: b.0, instruction: instruction))
+                let access = b.1.map(StationAccess.entering) ?? a.1.map(StationAccess.leaving)
+                alternatives.append(.init(from: a.0, to: b.0, access: access))
             } }
             walks[index].entranceAlternatives = Array(alternatives.sorted {
                 $0.from.distance(to: $0.to) < $1.from.distance(to: $1.to)
@@ -1498,7 +1527,7 @@ final class JourneyPlannerModel: ObservableObject {
     func checkedWalk(_ leg: WalkingLeg) async throws -> WalkingLeg {
         func finish(_ path: WalkingLeg, requested: WalkingLeg) -> WalkingLeg {
             var result = path
-            result.stationSeconds = requested.stationSeconds; result.stationInstruction = requested.stationInstruction
+            result.stationSeconds = requested.stationSeconds; result.stationAccess = requested.stationAccess
             result.minimumDuration = requested.minimumDuration; result.entranceAlternatives = requested.entranceAlternatives
             result.streetDuration = path.duration
             if let seconds = path.duration { result.duration = max(requested.minimumDuration, seconds + requested.stationSeconds) }
@@ -1509,7 +1538,7 @@ final class JourneyPlannerModel: ObservableObject {
         for entry in leg.entranceAlternatives {
             try Task.checkCancellation()
             var candidate = leg; candidate.from = entry.from; candidate.to = entry.to
-            candidate.stationInstruction = entry.instruction; candidate.entranceAlternatives = []
+            candidate.stationAccess = entry.access; candidate.entranceAlternatives = []
             let result = finish(try await walk(candidate), requested: candidate)
             if result.verified || result.temporaryStreetFailure { return result }
         }
@@ -1525,7 +1554,7 @@ final class JourneyPlannerModel: ObservableObject {
                     guard remaining > 0, !Task.isCancelled, token == generation, !started, !selectionConfirmed else { return }
                     remaining -= 1
                     var alternate = leg; alternate.from = entry.from; alternate.to = entry.to
-                    alternate.stationInstruction = entry.instruction; alternate.entranceAlternatives = []
+                    alternate.stationAccess = entry.access; alternate.entranceAlternatives = []
                     guard let checked = try? await checkedWalk(alternate), !checked.temporaryStreetFailure else { return }
                     if checked.verified, (checked.duration ?? .infinity) + 15 < (candidate.walks[index].duration ?? .infinity) {
                         candidate.walks[index] = checked

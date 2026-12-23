@@ -615,9 +615,8 @@ struct NativeBusMap: UIViewRepresentable {
             let exits = MLNShapeSource(identifier: "metro-exits", shape: nil, options: nil)
             style.addSource(exits); metroExitsSource = exits
             let labels = MLNSymbolStyleLayer(identifier: "metro-exit-labels", source: exits)
-            labels.minimumZoomLevel = 17; labels.text = NSExpression(forKeyPath: "name")
-            labels.textFontSize = NSExpression(forConstantValue: 10)
-            labels.textHaloWidth = NSExpression(forConstantValue: 1.6)
+            labels.minimumZoomLevel = 16; labels.iconImageName = NSExpression(forKeyPath: "icon")
+            labels.iconPadding = NSExpression(forConstantValue: 3)
             style.addLayer(labels)
         }
         private func updateMetro(map: MLNMapView) {
@@ -672,10 +671,10 @@ struct NativeBusMap: UIViewRepresentable {
             }
             let exits = network.stations.flatMap { station in station.exits.map { exit -> MLNPointFeature in
                 let feature = MLNPointFeature(); feature.coordinate = exit.coordinate.locationCoordinate
-                feature.attributes = ["stationID": station.id, "name": AppLanguage.current == .english ? exit.englishName : exit.name]; return feature
+                feature.attributes = ["stationID": station.id, "icon": exitSign(exit.number)]; return feature
             } }
             metroExitsSource?.shape = MLNShapeCollectionFeature(shapes: exits)
-            for id in ["metro-station-names", "metro-exit-labels"] {
+            for id in ["metro-station-names"] {
                 if let layer = map.style?.layer(withIdentifier: id) as? MLNSymbolStyleLayer {
                     layer.textColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#E6E8EB" : "#33363B"))
                     layer.textHaloColor = NSExpression(forConstantValue: darkMode ? UIColor(liveHex: "#1C1D20") : UIColor.white)
@@ -800,6 +799,37 @@ struct NativeBusMap: UIViewRepresentable {
             let image = kind == "waypoint" ? journeyStopIcon(color: color)
                 : journeyEndpointIcon(symbol: kind == "alighting" ? "arrow.down" : model.metadata.metro.lines.contains(where: { $0.name == route }) ? "tram.fill" : "bus.fill", color: color)
             style.setImage(image, forName: name); tintedTripIcons.insert(name)
+            return name
+        }
+
+        /// The yellow exit plate of `ExitSign`, larger and with the walking person where a route uses the exit.
+        private func exitSign(_ number: String?, entering: Bool? = nil) -> String {
+            let text = number ?? ExitSign.unnumbered
+            let name = "exit-sign-\(text)" + (entering.map { $0 ? "-in" : "-out" } ?? "")
+            guard !tintedTripIcons.contains(name), let style = map?.style else { return name }
+            let rounded = UIFont.systemFont(ofSize: entering == nil ? 11 : 14, weight: .bold)
+            let font = rounded.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: rounded.pointSize) } ?? rounded
+            let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor(liveHex: ExitSign.ink)])
+            let person = entering.flatMap {
+                UIImage(systemName: ExitSign.symbol(entering: $0), withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))?
+                    .withTintColor(UIColor(liveHex: ExitSign.ink), renderingMode: .alwaysOriginal)
+            }
+            let words = label.size(), height: CGFloat = entering == nil ? 17 : 23
+            let content = words.width + (person.map { $0.size.width + 3 } ?? 0)
+            let plate = CGRect(x: 3, y: 3, width: max(height, ceil(content) + 10), height: height)
+            style.setImage(UIGraphicsImageRenderer(size: CGSize(width: plate.width + 6, height: height + 6)).image { context in
+                let path = UIBezierPath(roundedRect: plate, cornerRadius: entering == nil ? 4.5 : 6)
+                context.cgContext.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: UIColor.black.withAlphaComponent(0.28).cgColor)
+                UIColor(liveHex: ExitSign.yellow).setFill(); path.fill()
+                context.cgContext.setShadow(offset: .zero, blur: 0, color: nil)
+                UIColor.white.setStroke(); path.lineWidth = 1.5; path.stroke()
+                var x = plate.midX - content / 2
+                if let person {
+                    person.draw(at: CGPoint(x: x, y: plate.midY - person.size.height / 2)); x += person.size.width + 3
+                }
+                label.draw(at: CGPoint(x: x, y: plate.midY - words.height / 2))
+            }, forName: name)
+            tintedTripIcons.insert(name)
             return name
         }
 
@@ -1104,7 +1134,12 @@ struct NativeBusMap: UIViewRepresentable {
             for (index, leg) in option.walks.enumerated() where !leg.internalTransfer {
                 let isVisible = !model.planner.started || model.planner.currentStep == .walk(index)
                 guard isVisible else { continue }
-                if let instruction = leg.stationInstruction {
+                if let access = leg.stationAccess, access.named {
+                    let id = "entrance:\(index)"
+                    // The sign alone: the station's own label is right beside it.
+                    add(access.entering ? leg.to : leg.from, id: id, title: "")
+                    features[id]?.attributes["icon"] = exitSign(access.exit, entering: access.entering)
+                } else if let instruction = leg.stationInstruction {
                     let endpoint = option.rides.indices.contains(index) ? leg.to : leg.from
                     let id = "entrance:\(index)"
                     add(endpoint, id: id, title: instruction)
