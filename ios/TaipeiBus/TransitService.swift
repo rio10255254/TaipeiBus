@@ -189,6 +189,9 @@ actor TransitService {
         return feeds
     }
     private static let essentialNames: Set<String> = ["GetRoute", "GetStop", "GetPathDetail"]
+    func railways() -> TransitMetadata {
+        var result = TransitMetadata(); installMetro(in: &result); return result
+    }
     func offlineMetroMetadata() -> TransitMetadata? {
         if let bundledMetadata { return bundledMetadata }
         var result = (try? FeedDecoder.metadata(sources: busSources.map { (source: $0.id, feeds: bundledFeeds($0)) })) ?? TransitMetadata()

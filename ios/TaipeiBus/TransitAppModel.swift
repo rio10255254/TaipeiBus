@@ -1002,6 +1002,9 @@ final class TransitAppModel: ObservableObject {
     /// and closes its sheet.
     @Published var mapDismissRevision = 0
     @Published var mapError: String?
+    @Published private var networkPreview: TransitMetadata?
+    /// The metros and railways to draw, already there before the bus catalogs are read.
+    var railways: TransitMetadata { metadata.metro.stations.isEmpty ? networkPreview ?? metadata : metadata }
     @Published var mapWasMoved = false
     @Published private(set) var userMapMode: UserMapMode = .free
     @Published var stationBrowsing = false
@@ -1237,6 +1240,8 @@ final class TransitAppModel: ObservableObject {
                 pollBikesInBackground()
                 // The fare table is decoded on first use; off the main thread now, not while the first routes appear.
                 Task.detached(priority: .utility) { _ = FareTable.shared }
+                // The tracks are drawn at once; the two cities' bus catalogs take longer to read.
+                if metadata.routes.isEmpty { networkPreview = await service.railways() }
                 if let cached = await service.cachedMetadata() { metadata = cached; loading = false; loadError = nil }
                 else if let offline = await service.offlineMetroMetadata() { metadata = offline; loading = false; loadError = nil }
 #if DEBUG

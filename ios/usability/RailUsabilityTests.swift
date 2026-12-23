@@ -83,11 +83,11 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
             let placed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 guard let data = self.app.staticTexts["map-camera-state"].label.data(using: .utf8),
                       let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-                return abs((value["zoom"] as? Double ?? 0) - zoom) < 0.3
+                return abs((value["zoom"] as? Double ?? 0) - zoom) < 0.3 && value["metroLines"] as? Int == 11
             }, object: nil)
             XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60))
             XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 60), .completed, "The map shows " + name)
-            sleep(8); capture("rail-map-" + name)
+            sleep(10); capture("rail-map-" + name)
             app.terminate()
         }
     }

@@ -701,7 +701,7 @@ struct NativeBusMap: UIViewRepresentable {
             }
         }
         private func updateRail(map: MLNMapView) {
-            let network = model.metadata.rail
+            let network = model.railways.rail
             // Any trip or line in focus stands out against a paler railway, as with the metro.
             let dimmed = model.planner.selected != nil || model.selectedRoute != nil || model.selectedVehicleID != nil
             let key = "\(network.stations.count):\(darkMode):\(AppLanguage.current):\(dimmed)"
@@ -740,7 +740,7 @@ struct NativeBusMap: UIViewRepresentable {
         }
         private func updateMetro(map: MLNMapView) {
             updateRail(map: map)
-            let network = model.metadata.metro
+            let network = model.railways.metro
             let focusLines = metroFocusLines
             let key = "\(network.generatedAt):\(network.stations.count):\(darkMode):\(AppLanguage.current):\(focusLines.sorted())"
             if key != lastMetroKey {
@@ -1547,7 +1547,7 @@ struct NativeBusMap: UIViewRepresentable {
                 }
                 state["fleetVisible"] = buses?.renderedVehicleCount ?? 0
                 state["fleetModels"] = buses?.modelVehicleCount ?? 0
-                state["metroLines"] = model.metadata.metro.lines.count
+                state["metroLines"] = model.railways.metro.lines.count
                 state["metroStations"] = model.metadata.metro.stations.count
                 state["trainModels"] = trains?.modelVehicleCount ?? 0
                 state["selectedTrain"] = model.selectedTrainID ?? ""
@@ -2103,10 +2103,10 @@ struct NativeBusMap: UIViewRepresentable {
         private func applyReliefAppearance() {
             guard let layer = reliefLayer else { return }
             // Relief reads as a backdrop, like the mainstream maps: strongest when the whole region
-            // is in view, eased off at city scale where buses and labels need the contrast.
+            // is in view, gone when the rest of the island, which has none, stands beside it, eased off at city scale where buses and labels need the contrast.
             let peak = darkMode ? 0.5 : 0.78
             layer.rasterOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
-                6, 0, 7, peak, 10, peak * 0.85, 12, peak * 0.7, 13.5, peak * 0.35, 14.5, 0])
+                8, 0, 9.2, peak, 10, peak * 0.85, 12, peak * 0.7, 13.5, peak * 0.35, 14.5, 0])
             // Dark mode keeps the shadows but dims the highlights so slopes do not glow; light mode
             // lifts the deepest shadows a little so valleys stay green rather than turning muddy.
             layer.maximumRasterBrightness = NSExpression(forConstantValue: darkMode ? 0.35 : 1)
