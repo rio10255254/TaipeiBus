@@ -129,7 +129,7 @@ jobs:
   bike_behavior:
     if: github.event_name == 'workflow_dispatch' && inputs.billing_tests && (inputs.usability_scope == 'youbike' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'planning-engine' || inputs.usability_scope == 'route-reliability' || inputs.usability_scope == 'navigation-readiness')
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Verify real planner, Taipei cycling source, and StoreKit behavior

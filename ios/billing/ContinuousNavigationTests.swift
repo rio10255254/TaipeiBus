@@ -134,6 +134,8 @@ import XCTest
         stand(5_000, age: 3_600); XCTAssertFalse(model.tripStartsElsewhere, "An old position says nothing about now")
         stand(1_000, accuracy: 1_000); XCTAssertFalse(model.tripStartsElsewhere, "A rough fix is not proof of being far away")
         model.location.auditLocation(LocationSample(coordinate: Coordinate(latitude: 22.63, longitude: 120.30), accuracy: 5, timestamp: Date()))
+        XCTAssertTrue(model.tripStartsElsewhere, "Trains reach Taipei from Kaohsiung")
+        model.location.auditLocation(LocationSample(coordinate: Coordinate(latitude: 26.21, longitude: 127.68), accuracy: 5, timestamp: Date()))
         XCTAssertFalse(model.tripStartsElsewhere, "Nothing can be planned from outside the service area")
         stand(5_000); model.planner.begin()
         XCTAssertFalse(model.tripStartsElsewhere, "A trip under way keeps its navigation")
