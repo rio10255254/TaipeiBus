@@ -244,7 +244,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         option.tap(); settle(2.5); capture("audit-02j-choice-on-map")
         guard tap(button("journey-steps-" + id), "steps of the chosen route", timeout: 15) else { return }
         settle(2); review("audit-02k-itinerary")
-        app.swipeUp(); settle(1.2); review("audit-02l-itinerary-scrolled")
+        // Before scrolling: the button sits at the top, and tapping where it scrolled away to reaches the status bar.
         if tap(button("journey-time-info"), "how times are estimated", timeout: 4) {
             settle(1.2); review("audit-02m-time-explanation")
             if !tap(button("journey-time-close"), "close time explanation", timeout: 3) {
@@ -252,9 +252,12 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             }
             settle(1)
         }
+        app.swipeUp(); settle(1.2); review("audit-02l-itinerary-scrolled")
         app.swipeDown(); settle(1)
         guard tap(button("journey-start-navigation"), "start navigation") else { return }
         settle(3.5); review("audit-02n-navigation-walking")
+        // A tap that starts nothing must fail here, not pass as a control the audit could not find.
+        XCTAssertFalse(button("journey-start-navigation").exists, "Go starts the trip on the first tap")
         if tap(button("journey-options"), "trip during navigation", timeout: 8) {
             settle(2); review("audit-02o-trip-during-navigation")
             tap(button("journey-back"), "back to the map", timeout: 5); settle(2)

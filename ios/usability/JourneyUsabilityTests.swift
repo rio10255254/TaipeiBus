@@ -1021,8 +1021,12 @@ final class CityFleetUsabilityTests: JourneyUsabilityTestBase {
         map.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: overview["busHitX"] as? Double ?? -10,
             dy: overview["busHitY"] as? Double ?? -10)).tap()
         wait("Selecting a gray bus focuses the same 3D body while keeping the entire fleet available") {
-            !($0["vehicle"] as? String ?? "").isEmpty && ($0["pitch"] as? Double ?? 0) > 50 &&
-            ($0["fleetModels"] as? Int ?? 0) > 0 && ($0["fleetInput"] as? Int) == 2500
+            // The fixture's buses stand on a grid, some of them inside a building: there the camera turns or
+            // flattens to keep the bus in view, a second and a half after it arrives.
+            let tilted = ($0["pitch"] as? Double ?? 0) > 50, cleared = ($0["autoVisibilityAdjustments"] as? Int ?? 0) > 0
+            return $0["vehicle"] as? String == overview["busHitID"] as? String && ($0["following"] as? Bool) == true &&
+                ($0["zoom"] as? Double ?? 0) > 16 && (tilted || cleared) &&
+                ($0["fleetModels"] as? Int ?? 0) > 0 && ($0["fleetInput"] as? Int) == 2500
         }
         capture("city-selected-3d-bus-stress")
         button("關閉選取").tap()
