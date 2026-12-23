@@ -293,4 +293,31 @@ import MapKit
         XCTAssertFalse(model.auditAlternative(alternative,snapshot:snapshot(700)),"A once-valid proposal cannot ignore updated station counts")
         XCTAssertEqual(p.selectedID,active.id);XCTAssertTrue(p.started);p.finish()
     }
+    func testSwitchingWorksWhenTheLocationHasGoneQuietAndSaysSoWhenItCannot() {
+        func offered(at place: Coordinate) -> TransitAppModel {
+            let model = TransitAppModel(), p = model.planner
+            var alternative = bicycle()
+            alternative.walks[0].bike!.rideSeconds = 300;alternative.walks[0].duration = 450
+            let stations = alternative.walks.compactMap(\.bike).flatMap { [$0.pickup,$0.dropoff] }
+            p.updateBikes(network:BikeNetwork(stations:stations),availability:counts(stations))
+            p.auditLoadChoices([transit()],from:TravelPlace(name:"出發",address:"",coordinate:a),to:TravelPlace(name:"目的地",address:"",coordinate:b))
+            p.begin()
+            var snapshot = TransitSnapshot();snapshot.estimates = EstimateFeed(seconds:["bus:busa":700],updatedAt:Date())
+            XCTAssertTrue(model.auditAlternative(alternative,snapshot:snapshot))
+            // The last fix is 45 s old: too old to make a new offer, no reason to ignore a tap on one.
+            model.location.auditLocation(LocationSample(coordinate:place,accuracy:10,timestamp:Date().addingTimeInterval(-45)))
+            model.auditOffer(alternative)
+            XCTAssertNotNil(model.journeySuggestion)
+            return model
+        }
+        let quiet = offered(at:a)
+        quiet.acceptJourneySuggestion()
+        XCTAssertEqual(quiet.planner.selectedID,"youbike");XCTAssertTrue(quiet.planner.started)
+        XCTAssertNil(quiet.journeySuggestion);XCTAssertNil(quiet.lapsedOffer);quiet.planner.finish()
+
+        let moved = offered(at:Coordinate(latitude:a.latitude+0.005,longitude:a.longitude)), original = moved.planner.selectedID
+        moved.acceptJourneySuggestion()
+        XCTAssertEqual(moved.planner.selectedID,original,"The offer was worked out for another place")
+        XCTAssertNil(moved.journeySuggestion);XCTAssertNotNil(moved.lapsedOffer);moved.planner.finish()
+    }
 }

@@ -293,6 +293,11 @@ struct TransitHomeView: View {
             if let suggestion = model.visibleJourneySuggestion {
                 JourneyAlternativePrompt(model: model, suggestion: suggestion)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else if let lapsed = model.lapsedOffer {
+                Text(lapsed).liveFont(.subheadline, weight: .medium).padding(.horizontal, 16).padding(.vertical, 11)
+                    .phoneGlass(in: Capsule())
+                    .accessibilityIdentifier("journey-alternative-lapsed")
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             VoiceChatButton(chat: model.voiceChat)
             if dynamicTypeSize.isAccessibilitySize {
@@ -312,6 +317,7 @@ struct TransitHomeView: View {
         .smoothChanges(planner.currentStep)
         .smoothChanges(planner.started)
         .smoothChanges(model.journeySuggestion?.id)
+        .smoothChanges(model.lapsedOffer)
         .smoothChanges(planner.selectedID)
         .smoothChanges(model.language)
         if let bike = model.selectedBikeStation, !hasSelection {

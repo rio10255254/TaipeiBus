@@ -576,13 +576,33 @@ final class TransitAppModel: ObservableObject {
         return JourneySuggestion(option: option, origin: start, activeID: active.id, activeStep: planner.stepIndex, createdAt: date,
             savedSeconds: usable && current.unknownWaits == 0 && timing.unknownWaits == 0 ? max(0,current.totalSeconds-timing.totalSeconds) : nil)
     }
-    func acceptJourneySuggestion() {
-        guard let suggestion = visibleJourneySuggestion, let point = location.usableCoordinate,
-              point.distance(to: suggestion.origin.coordinate) < 100,
-              assessedAlternative(suggestion.option, from: suggestion.origin, at: Date()) != nil else {
-            clearJourneySuggestion(); alternativeCheckedAt = .distantPast; considerJourneyAlternative(force: true); return
+    /// Why tapping 「改走」 changed nothing; shown for a few seconds in the offer's place.
+    @Published private(set) var lapsedOffer: String?
+    private func sayTheOfferLapsed() {
+        let message = AppText.text("情況剛有變化，先維持原路線")
+        lapsedOffer = message
+        Haptics.selection()
+        UIAccessibility.post(notification: .announcement, argument: message)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            self?.lapsedOffer = nil
         }
-        guard planner.adoptRemaining(suggestion.option, from: suggestion.origin) else { return }
+    }
+    func acceptJourneySuggestion() {
+        // The offer was on screen when it was tapped, so a location that has gone quiet since (a station
+        // entrance, tall buildings) does not undo the choice. Only a trip that really changed does.
+        guard let suggestion = journeySuggestion, canConsiderJourneyAlternative,
+              suggestion.activeID == planner.selectedID, suggestion.activeStep == planner.stepIndex,
+              Date().timeIntervalSince(suggestion.createdAt) < 180,
+              (location.usableCoordinate ?? location.displayCoordinate).map({ $0.distance(to: suggestion.origin.coordinate) < 120 }) ?? true,
+              assessedAlternative(suggestion.option, from: suggestion.origin, at: Date()) != nil,
+              planner.adoptRemaining(suggestion.option, from: suggestion.origin) else {
+#if DEBUG
+            debugActions.append("switch-refused:fix\(location.updatedAt.map { Int(Date().timeIntervalSince($0)) } ?? -1)")
+#endif
+            clearJourneySuggestion(); alternativeCheckedAt = .distantPast; considerJourneyAlternative(force: true)
+            sayTheOfferLapsed(); return
+        }
         clearJourneySuggestion(); activeSavedJourneyID = nil
         alightReminder.reset(); boardedVehicle = nil; boardedAt = nil; selectedTrainID = nil; followingTrain = false
         clearSelection(); anchorBoardedVehicle(); updateLiveSurfaces()
@@ -2331,6 +2351,12 @@ final class TransitAppModel: ObservableObject {
         self.snapshot = next; planner.updateSnapshot(next)
         guard let origin = planner.origin else { return false }
         return assessedAlternative(option, from: origin, at: Date()) != nil
+    }
+    /// Puts an assessed offer on screen, as a finished comparison does.
+    func auditOffer(_ option: JourneyOption) {
+        guard let origin = planner.origin else { return }
+        isActive = true
+        journeySuggestion = assessedAlternative(option, from: origin, at: Date())
     }
     private func markLiveSettingsPreview() {
         let arguments = ProcessInfo.processInfo.arguments
