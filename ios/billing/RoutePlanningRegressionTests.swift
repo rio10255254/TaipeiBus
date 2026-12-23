@@ -53,7 +53,7 @@ import XCTest
         XCTAssertEqual(p.selectedID, bus.id, "Nothing moves while routes are still being compared")
         await waitForChoices(p)
         XCTAssertEqual(p.selectedID, other.id, "Three minutes are enough when nobody has chosen a route")
-        XCTAssertEqual(p.promoted, JourneyPlannerModel.BetterRoute(id: other.id, gain: "快 3 分"))
+        XCTAssertEqual(p.promoted, JourneyPlannerModel.BetterRoute(id: other.id, gain: AppText.text("快 %@ 分", 3)))
         XCTAssertTrue(p.justPromoted, "A tap aimed at the card that left must not start the new one")
         XCTAssertNil(p.better); XCTAssertFalse(p.comparisonChanged); XCTAssertFalse(p.started)
         let shown = p.promoted!
@@ -68,7 +68,7 @@ import XCTest
         XCTAssertNil(p.better)
         await waitForChoices(p)
         XCTAssertEqual(p.selectedID, bus.id)
-        XCTAssertEqual(p.better, JourneyPlannerModel.BetterRoute(id: other.id, gain: "快 3 分")); XCTAssertNil(p.promoted)
+        XCTAssertEqual(p.better, JourneyPlannerModel.BetterRoute(id: other.id, gain: AppText.text("快 %@ 分", 3))); XCTAssertNil(p.promoted)
         p.select(bus)
         XCTAssertNil(p.better, "Choosing again with the recommendation in view is an answer")
         p.updateSettings(.defaults)

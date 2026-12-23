@@ -2326,7 +2326,9 @@ final class TransitAppModel: ObservableObject {
         planner.updateSnapshot(snapshot,forecast:arrivalForecast)
     }
     func auditAlternative(_ option: JourneyOption, snapshot: TransitSnapshot) -> Bool {
-        self.snapshot = snapshot; planner.updateSnapshot(snapshot)
+        // Every real refresh carries a new revision, which is how remembered durations are told apart.
+        var next = snapshot; next.revision = self.snapshot.revision + 1
+        self.snapshot = next; planner.updateSnapshot(next)
         guard let origin = planner.origin else { return false }
         return assessedAlternative(option, from: origin, at: Date()) != nil
     }
