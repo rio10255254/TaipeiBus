@@ -3,7 +3,7 @@ import Foundation
 /// Fit a route in the available phone viewport, nearly filling it. A tilted camera
 /// foreshortens the far half of the view, so the zoom backs off by exactly that amount.
 public struct RouteOverview: Sendable {
-    public static let minimumZoom = 7.0
+    public static let minimumZoom = 5.8
     public static let minimumPreviewHeight = 100.0
     /// Reserve room for endpoint signs without shrinking a short visible map to a thumbnail.
     public static func previewPadding(width: Double, height: Double) -> Double {

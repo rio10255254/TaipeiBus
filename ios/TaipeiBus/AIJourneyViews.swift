@@ -81,7 +81,7 @@ final class JourneyAssistantSession: ObservableObject {
     var unavailable: String? { OnDeviceJourneyAssistant.plannerUnavailableReason() }
     var currentPlace: TravelPlace? {
         model.location.usableCoordinate.flatMap { point in
-            point.isInServiceArea ? TravelPlace(name: AppText.text("目前位置"), address: "", coordinate: point) : nil
+            point.isInTaiwan ? TravelPlace(name: AppText.text("目前位置"), address: "", coordinate: point) : nil
         }
     }
     /// A metro station named exactly as said, first: 「淡水」 is the station, which Apple Maps' points of
@@ -92,10 +92,10 @@ final class JourneyAssistantSession: ObservableObject {
         if key.hasSuffix("站"), key.count > 2 { key.removeLast() }
         guard key.count >= 2 else { return [] }
         let found = metadata.stationSearch.stations(named: key)
-            .sorted { ($0.mode == .metro ? 0 : 1, $0.id) < ($1.mode == .metro ? 0 : 1, $1.id) }
+            .sorted { ($0.mode.isMetro ? 0 : $0.mode.isTrain ? 1 : 2, $0.id) < ($1.mode.isMetro ? 0 : $1.mode.isTrain ? 1 : 2, $1.id) }
         guard let first = found.first else { return [] }
         // Named as the station is, so it is the exact match that needs no further choosing.
-        return [TravelPlace(name: first.name, address: first.mode == .metro ? AppText.text("捷運站") : first.address,
+        return [TravelPlace(name: first.name, address: first.mode.isMetro ? AppText.text("捷運站") : first.mode.isTrain ? AppText.text(first.address) : first.address,
                             coordinate: first.coordinate, isTransitPlace: true, englishName: first.englishName.isEmpty ? nil : first.englishName)]
     }
     /// Search results with the station of that name in front, once.
@@ -249,7 +249,7 @@ final class JourneyAssistantSession: ObservableObject {
         func place(_ words: String, near: Coordinate?) async -> TravelPlace? {
             search.setRules(vocabulary: model.vocabulary, settings: model.liveSettings.search, revision: model.liveSettings.revision)
             search.setContext(near)
-            let found = ((try? await search.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInServiceArea }
+            let found = ((try? await search.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInTaiwan }
             return Self.withStations(found, words: words, metadata: model.metadata).first { Self.matches($0, words) }
         }
         busy = true; activity = AppText.text("正在搜尋地點…")
@@ -475,7 +475,7 @@ final class JourneyAssistantSession: ObservableObject {
         fixSearching = true
         Task { @MainActor in
             let found = Self.withStations((try? await search.find(text: text)) ?? [], words: text, metadata: model.metadata)
-            fixResults = Array(found.filter { $0.coordinate.isInServiceArea }.prefix(6))
+            fixResults = Array(found.filter { $0.coordinate.isInTaiwan }.prefix(6))
             fixSearching = false
             message = fixResults.isEmpty ? AppText.text("找不到服務範圍內的地點，請換個關鍵字。") : nil
         }
@@ -656,12 +656,12 @@ final class JourneyAssistantSession: ObservableObject {
                 if let place = trip.stops[index].place { near = place.coordinate; continue }
                 let words = trip.stops[index].name
                 finder.setContext(near)
-                var found = ((try? await finder.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInServiceArea }
+                var found = ((try? await finder.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInTaiwan }
                 var place = found.first(where: { Self.matches($0, words) })
                 if place == nil, OnlineJourneyReader.enabled {
                     let queries = await OnlineJourneyReader.rewrite(words, sentence: sentence, pro: pro)
                     for query in queries where !Task.isCancelled {
-                        let more = ((try? await finder.find(text: query, queryLimit: 3)) ?? []).filter { $0.coordinate.isInServiceArea }
+                        let more = ((try? await finder.find(text: query, queryLimit: 3)) ?? []).filter { $0.coordinate.isInTaiwan }
                         found = more + found
                         place = more.first(where: { Self.matches($0, query) })
                         if place != nil { break }

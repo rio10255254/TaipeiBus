@@ -20,6 +20,14 @@ public struct RailTrain: Identifiable, Sendable {
     public var shownNumber: String { number.drop { $0 == "0" }.isEmpty ? number : String(number.drop { $0 == "0" }) }
 }
 
+/// One line of a station's departure board.
+public struct RailDeparture: Identifiable, Sendable {
+    public var id: String { train.id + "@" + String(Int(departure.timeIntervalSince1970)) }
+    public let train: RailTrain
+    public let departure: Date
+    public let terminusID: String
+}
+
 /// Every TRA and high-speed train of one service day, as published by the operators (rail_timetable.py).
 public struct RailTimetable: Sendable {
     /// The service day, `2026-12-25`.
@@ -46,6 +54,15 @@ public struct RailTimetable: Sendable {
             guard clock < 2_880 else { throw FeedError.invalid("Rail call") }
             return RailTrain(operatorID: operatorID, number: number, kind: kind, via: via, reserved: reserved != 0, calls: calls)
         }
+    }
+    /// The trains leaving a station from a moment on, in the order they leave.
+    public func departures(from stationID: String, after date: Date) -> [RailDeparture] {
+        let start = date.timeIntervalSince(midnight) / 60
+        return trains.compactMap { train in
+            guard let index = train.calls.firstIndex(where: { $0.stationID == stationID }), index < train.calls.count - 1,
+                  Double(train.calls[index].departure) >= start else { return nil }
+            return RailDeparture(train: train, departure: midnight.addingTimeInterval(Double(train.calls[index].departure) * 60), terminusID: train.calls.last!.stationID)
+        }.sorted { $0.departure == $1.departure ? $0.id < $1.id : $0.departure < $1.departure }
     }
     static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Taipei")!; return c }()
     static func midnight(_ day: String) -> Date? {

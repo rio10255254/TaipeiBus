@@ -46,6 +46,24 @@ final class RailPlannerTests: XCTestCase {
             }
         }
     }
+    func testAStationBoardListsWhatLeavesNext() throws {
+        let zuoying = try station("左營", highSpeed: true), board = Self.timetable.departures(from: zuoying.id, after: at("09:00"))
+        XCTAssertGreaterThan(board.count, 30)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(board.first).departure, at("09:00")); XCTAssertLessThan(board[0].departure, at("09:30"))
+        XCTAssertEqual(board.map(\.departure), board.map(\.departure).sorted())
+        // Trains ending here leave for nowhere.
+        XCTAssertTrue(board.allSatisfy { $0.terminusID != zuoying.id })
+        XCTAssertTrue(Self.timetable.departures(from: zuoying.id, after: at("23:59")).isEmpty)
+    }
+    func testTheFareIsWeighedAgainstTheTime() {
+        func choice(_ id: String, _ minutes: Double, fare: Int) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: 600, waiting: 600, transfers: 1, rentals: 0, unknownWaits: 0, fare: fare, expense: Double(fare) * 6)
+        }
+        let fast = choice("hsr", 150, fare: 1_490), slow = choice("tra", 294, fare: 994)
+        XCTAssertEqual(JourneyChoiceRanking.tradeoff(for: slow, versus: fast), "省 496 元，慢 2 小時 24 分")
+        XCTAssertEqual(JourneyChoiceRanking.tradeoff(for: fast, versus: slow), "快 2 小時 24 分，貴 496 元")
+        XCTAssertEqual(Set(JourneyChoiceRanking.recommended([fast, slow])), ["hsr", "tra"])
+    }
     func testEveryTrainRunsOverRealTrackAtARealSpeed() throws {
         for train in Self.timetable.trains {
             for (a, b) in zip(train.calls, train.calls.dropFirst()) {

@@ -455,8 +455,9 @@ enum RouteTint {
     static let general = "#1F6FD1"
     static func hex(for name: String) -> String {
         let metro = ["文湖線":"#b57a25", "板南線":"#0a59ae", "淡水信義線":"#d90023", "松山新店線":"#107547", "中和新蘆線":"#f5a818", "環狀線":"#fedb00", "三鶯線":"#47C1E1",
+            "紅線":"#E20B65", "橘線":"#FAA73F", "環狀輕軌":"#5BA83B", "烏日文心北屯線":"#84BD00", "Red Line":"#E20B65", "Orange Line":"#FAA73F", "Circular Light Rail":"#5BA83B", "Wuri-Wenxin-Beitun Line":"#84BD00",
             "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1"]
-        if let color = metro[name] { return color }
+        if let color = metro[name] ?? train(name)?.color { return color }
         let value = name.trimmingCharacters(in: .whitespaces)
         let lower = value.lowercased()
         func starts(_ chinese: String, _ english: String) -> Bool { value.hasPrefix(chinese) || lower.hasPrefix(english) }
@@ -470,9 +471,16 @@ enum RouteTint {
         if value.contains("幹線") || lower.contains("metro bus") { return "#6E3FA3" }
         return general
     }
+    /// 「自強3000 125」: the kind of train and its number.
+    static func train(_ name: String) -> RailTrainKind? {
+        let parts = name.split(separator: " ")
+        guard parts.count >= 2, parts.last!.first!.isNumber else { return nil }
+        let kind = parts.dropLast().joined(separator: " ")
+        return RailTrainKind.allCases.first { $0.name == kind || $0.englishName == kind }
+    }
     static func color(for name: String) -> Color { Color(liveHex: hex(for: name)) }
     static func darkInk(for name: String) -> Bool {
-        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line"].contains(name)
+        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line","橘線","烏日文心北屯線","Orange Line","Wuri-Wenxin-Beitun Line"].contains(name)
     }
     static func signInk(for name: String) -> Color { darkInk(for: name) ? .black : .white }
     /// The route colour for text and lines on a sheet, lifted in dark mode to stay readable.

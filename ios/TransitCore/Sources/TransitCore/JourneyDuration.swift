@@ -61,6 +61,16 @@ public struct JourneyDuration: Equatable, Sendable {
     public static func previewDate(_ date: Date) -> Date {
         Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 15) * 15)
     }
+    /// The latest moment to set out and still catch the first train, two minutes early on the platform.
+    public func leaveBy(_ rides: [TransitRide]) -> Date? {
+        guard let index = rides.firstIndex(where: { $0.train != nil }), waits.indices.contains(index) else { return nil }
+        return referenceDate.addingTimeInterval(max(0, waits[index].seconds - 120))
+    }
+    /// Minutes in hand on the platform before the first train. Nil without one.
+    public func spareMinutes(_ rides: [TransitRide]) -> Int? {
+        guard let index = rides.firstIndex(where: { $0.train != nil }), waits.indices.contains(index) else { return nil }
+        return Int(waits[index].seconds / 60)
+    }
     public var unknownWaits: Int { waits.filter { $0.evidence == .unknown }.count }
     public var travelSeconds: Double { walkingSeconds + ridingSeconds }
     public var totalSeconds: Double { walkingSeconds + waitingSeconds + ridingSeconds }
@@ -161,10 +171,10 @@ public struct JourneyDuration: Equatable, Sendable {
 
     public init(riding: [Double], walking: [Double], arrivals: [Int?], minimumServiceWaits: [Double] = [],
                 services: [BusDayService?] = [], boardingOffsets: [Double] = [], ridingSpreads: [Double] = [],
-                at date: Date = Date(), boardingBuffers: [Double] = [], departures: [[BoardingDeparture]] = []) {
+                at date: Date = Date(), boardingBuffers: [Double] = [], departures: [[BoardingDeparture]] = [], trains: [Date?] = []) {
         let assessment = TripRanking.assess(riding: riding, walking: walking, arrivals: arrivals,
             minimumServiceWaits: minimumServiceWaits, services: services, boardingOffsets: boardingOffsets,
-            ridingSpreads: ridingSpreads, at: date, boardingBuffers: boardingBuffers, departures: departures)
+            ridingSpreads: ridingSpreads, at: date, boardingBuffers: boardingBuffers, departures: departures, trains: trains)
         self.init(assessment: assessment, riding: riding)
     }
     public init(assessment: TripAssessment, riding: [Double]) {

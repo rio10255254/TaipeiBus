@@ -40,6 +40,17 @@ final class TrainTripPlannerTests: XCTestCase {
         for (a, b) in zip([best] + best.later, best.later) { XCTAssertGreaterThan(b.rides[b.trainIndexes[0]].train!.departure, a.rides[a.trainIndexes[0]].train!.departure) }
     }
 
+    func testLeavingByTheTimeShownStillCatchesTheTrain() throws {
+        let trip = try XCTUnwrap(plan(taipei101, pier2, "09:00", now: false).first), date = at("09:00")
+        func timing(_ date: Date) -> JourneyDuration {
+            JourneyDuration(assessment: TripRanking.assessment(trip, estimates: .init(), at: date), riding: trip.rideSeconds)
+        }
+        let now = timing(date), leave = try XCTUnwrap(now.leaveBy(trip.rides))
+        XCTAssertGreaterThanOrEqual(leave, date); XCTAssertNotNil(now.spareMinutes(trip.rides))
+        let last = TripRanking.assessment(trip, estimates: .init(), at: leave)
+        XCTAssertFalse(last.unavailable)
+        XCTAssertEqual(last.elapsedSeconds + leave.timeIntervalSince(date), now.totalSeconds, accuracy: 90)
+    }
     func testEveryPartOfTheTripAddsUp() throws {
         for (from, to) in [(taipei101, pier2), (pier2, taipei101), (taipei101, taichungPark), (taichungPark, sunMoonLake)] {
             for trip in plan(from, to, "10:20") {

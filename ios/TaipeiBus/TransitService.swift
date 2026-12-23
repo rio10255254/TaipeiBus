@@ -290,6 +290,8 @@ actor TransitService {
             metro = metro.withLevels(levels)
         }
         metro.attach(to: &metadata)
+        if let url = Bundle.main.url(forResource: "RailNetwork", withExtension: "json"),
+           let bytes = try? Data(contentsOf: url), let rail = try? RailNetwork(data: bytes) { rail.attach(to: &metadata) }
     }
 
     private func bundledOfficialTravelTimes() -> OfficialTravelTimes? {
@@ -483,15 +485,5 @@ actor TransitService {
         do { return try inflate(data) }
         catch { await transport.invalidate(name); throw error }
     }
-    private func inflate(_ data: Data) throws -> Data {
-        guard data.starts(with: [0x1f, 0x8b]) else { return data }
-        var output: UnsafeMutablePointer<UInt8>?
-        var length = 0
-        let status = data.withUnsafeBytes { bytes in
-            TaipeiBusInflateGzip(bytes.bindMemory(to: UInt8.self).baseAddress, data.count, &output, &length)
-        }
-        guard status == 0, let output else { throw FeedError.invalid(AppText.text("壓縮來源")) }
-        defer { TaipeiBusFreeBytes(output) }
-        return Data(bytes: output, count: length)
-    }
+    private func inflate(_ data: Data) throws -> Data { try Gzip.inflate(data) }
 }

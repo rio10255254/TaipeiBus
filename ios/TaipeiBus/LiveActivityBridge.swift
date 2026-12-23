@@ -7,8 +7,7 @@ import TransitCore
 
 extension RouteSign {
     init(_ route: BusRoute) {
-        let text = route.mode == .bus || route.lineCode.isEmpty ? route.localizedName : route.lineCode
-        self.init(text: text, color: RouteTint.hex(for: route.name), darkInk: RouteTint.darkInk(for: route.name))
+        self.init(text: route.signName, color: RouteTint.hex(for: route.name), darkInk: RouteTint.darkInk(for: route.name))
     }
     static let walking = RouteSign(text: "🚶", color: "#5E6670", darkInk: false)
     static let cycling = RouteSign(text: "🚲", color: "#248A3D", darkInk: false)

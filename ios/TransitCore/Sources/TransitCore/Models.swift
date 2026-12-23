@@ -6,6 +6,8 @@ public enum TransportMode: String, Codable, Sendable {
     public var isMetro: Bool { self == .metro || self == .lightRail }
     /// 台鐵 and 高鐵: one particular train of the timetable.
     public var isTrain: Bool { self == .train || self == .highSpeed }
+    /// The SF Symbol of the vehicle.
+    public var symbol: String { self == .bus ? "bus.fill" : isTrain ? "train.side.front.car" : "tram.fill" }
 }
 
 public struct BusRoute: Identifiable, Sendable {

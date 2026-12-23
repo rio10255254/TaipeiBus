@@ -968,10 +968,10 @@ final class VoiceConversation: ObservableObject {
         var found: [(query: String, places: [TravelPlace])] = []
         for name in names {
             if let early = model.assistant.lookedAhead(name), let places = try? await early.value {
-                found.append((name, Array(places.filter { $0.coordinate.isInServiceArea }.prefix(4))))
+                found.append((name, Array(places.filter { $0.coordinate.isInTaiwan }.prefix(4))))
                 continue
             }
-            let places = ((try? await finder.find(text: name, queryLimit: 3, timeout: 4)) ?? []).filter { $0.coordinate.isInServiceArea }
+            let places = ((try? await finder.find(text: name, queryLimit: 3, timeout: 4)) ?? []).filter { $0.coordinate.isInTaiwan }
             found.append((name, Array(JourneyAssistantSession.withStations(places, words: name, metadata: model.metadata).prefix(4))))
         }
         return found
@@ -1207,7 +1207,7 @@ struct VoiceStateBuilder {
     }
 
     private var nearbyStations: [Station] {
-        guard let position = model.location.usableCoordinate, position.isInServiceArea else { return [] }
+        guard let position = model.location.usableCoordinate, position.isInTaiwan else { return [] }
         return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 600 }
             .sorted { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }.prefix(3).map { $0 }
     }
@@ -1313,7 +1313,7 @@ final class NavigationVoice {
         switch planner.currentStep {
         case .walk?:
             if let ride = planner.activeRide {
-                return AppText.text("走到「%@」，搭 %@。", ride.boarding.localizedName, ride.route.localizedName)
+                return AppText.text(planner.driving ? "前往「%@」，搭 %@。" : "走到「%@」，搭 %@。", ride.boarding.localizedName, ride.route.localizedName)
             }
             return AppText.text("走到「%@」。", planner.destination?.localizedName ?? AppText.text("目的地"))
         case .ride?:

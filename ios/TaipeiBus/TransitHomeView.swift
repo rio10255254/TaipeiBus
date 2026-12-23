@@ -54,7 +54,7 @@ struct TransitHomeView: View {
     private var hasTransitSelection: Bool { model.selectedStationID != nil || model.selectedRouteID != nil || model.selectedVehicleID != nil }
     /// The metro is part of what is on screen: a trip that rides it, a metro station or a metro line.
     private var metroInView: Bool {
-        planner.selected?.rides.contains { $0.route.mode != .bus } == true || model.selectedStation?.mode == .metro ||
+        planner.selected?.rides.contains { $0.route.mode.isMetro } == true || model.selectedStation?.mode.isMetro == true ||
             model.selectedRoute.map { $0.mode != .bus } == true
     }
     private var hasSelection: Bool { hasTransitSelection || planner.selected != nil || stationWalk.isActive }
@@ -65,7 +65,7 @@ struct TransitHomeView: View {
     }
     private var bannerOffset: CGFloat { showsBanner ? bannerHeight + 10 : 0 }
     private var nearbyStations: [Station] {
-        guard live.display.nearbyStops, !model.cityFleetMode, !hasSelection, let position = location.usableCoordinate, position.isInServiceArea else { return [] }
+        guard live.display.nearbyStops, !model.cityFleetMode, !hasSelection, let position = location.usableCoordinate, position.isInTaiwan else { return [] }
         return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 800 }
             .sorted { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }.prefix(2).map { $0 }
     }
@@ -131,7 +131,7 @@ struct TransitHomeView: View {
                                 "transfers": max(0, option.rides.count - 1),
                                 "bike_legs": option.walks.indices.filter { option.walks[$0].bike != nil },
                                 "bike_ride_minutes": option.walks.compactMap { $0.bike?.ridingMinutes },
-                                "modes": option.rides.map { $0.route.mode == .bus ? "bus" : "metro" },
+                                "modes": option.rides.map { $0.route.mode == .bus ? "bus" : $0.route.mode.isTrain ? "train" : "metro" },
                                 "boarding_name": option.rides.first?.boarding.name ?? "", "ride_stop_count": option.rides.first?.stopCount ?? 0,
                                 "total": timing?.totalSeconds ?? -1, "travel": timing?.travelSeconds ?? -1,
                                 "walking": timing?.walkingSeconds ?? -1, "waiting": timing?.waitingSeconds ?? -1,
@@ -258,7 +258,7 @@ struct TransitHomeView: View {
                         .accessibilityLabel(AppText.text("切換路線方向"))
                 }
                 Button { showDetails = true } label: {
-                    Label(route.mode == .bus ? String(model.routeVehicles().filter { $0.hasReliablePosition(at: Date()) }.count) : AppText.text("列車"), systemImage: route.mode == .bus ? "bus.fill" : "tram.fill")
+                    Label(route.mode == .bus ? String(model.routeVehicles().filter { $0.hasReliablePosition(at: Date()) }.count) : AppText.text("列車"), systemImage: route.mode.symbol)
                         .liveFont(.subheadline, weight: .medium).monospacedDigit().frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel(AppText.text("查看此路線公車")).accessibilityIdentifier("route-map-vehicles")
             }.padding(.leading, 10).padding(.trailing, 8).phoneGlass(in: Capsule())
@@ -514,7 +514,7 @@ struct TransitHomeView: View {
             if model.userMapMode != .free, let position = location.displayCoordinate, lastLocationFocus != position {
                 lastLocationFocus = position; model.focusMap(.userLocation)
             }
-            if let position = location.displayCoordinate, position.isInServiceArea, !hasSelection,
+            if let position = location.displayCoordinate, position.isInTaiwan, !hasSelection,
                model.userMapMode == .free, !model.cityFleetMode, !model.stationBrowsing, !model.mapWasMoved, lastLocationFocus != position {
                 lastLocationFocus = position; model.focusMap(.coordinate(position))
             }
@@ -913,7 +913,7 @@ private struct NearbyStationChips: View {
         let place = station.mode == .bus ? station.localizedBearing : model.metroLines(at: station)
         return Button { model.selectStation(station) } label: {
             HStack(spacing: 10) {
-                Image(systemName: station.mode == .bus ? "bus.fill" : "tram.fill").liveFont(.caption, weight: .semibold)
+                Image(systemName: station.mode.symbol).liveFont(.caption, weight: .semibold)
                     .foregroundStyle(RouteTint.color(for: ""))
                     .frame(width: 28, height: 28)
                     .background(Circle().strokeBorder(RouteTint.color(for: ""), lineWidth: 1.6))
@@ -1247,7 +1247,7 @@ private struct TransitPanel: View {
 
     private var browseTitle: String {
         switch model.mode {
-        case .stops: return location.usableCoordinate?.isInServiceArea == true ? "附近站牌" : "選擇站牌"
+        case .stops: return location.usableCoordinate?.isInTaiwan == true ? "附近站牌" : "選擇站牌"
         case .routes: return "公車／捷運路線"
         }
     }
@@ -1328,6 +1328,7 @@ private struct TransitPanel: View {
 
     /// The official metro address ("BL18 · 板南線") is Chinese only.
     private func place(of station: Station) -> String {
+        if station.mode.isTrain { return model.metroLines(at: station) }
         guard live.language == .english, station.mode != .bus else { return station.localizedPlace }
         return [station.bearing, model.metroLines(at: station)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -1372,7 +1373,7 @@ private struct TransitPanel: View {
                 }
                 Button { model.selectStation(station) } label: {
                     HStack(alignment: .center, spacing: 12) {
-                        Image(systemName: model.favorites.contains(station.id) ? "star.fill" : model.recentStationIDs.contains(station.id) ? "clock" : station.mode == .bus ? "mappin.circle.fill" : "tram.circle.fill")
+                        Image(systemName: model.favorites.contains(station.id) ? "star.fill" : model.recentStationIDs.contains(station.id) ? "clock" : station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill")
                             .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : Color(liveHex: live.appearance.accentColor))
                             .liveFont(.title2).frame(width: 30)
                         VStack(alignment: .leading, spacing: 5) {
@@ -1383,7 +1384,7 @@ private struct TransitPanel: View {
                             Text(place).liveFont(.footnote).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
-                        if let position = location.usableCoordinate, position.isInServiceArea {
+                        if let position = location.usableCoordinate, position.isInTaiwan {
                             Text(distanceLabel(position.distance(to: station.coordinate))).liveFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                         }
                         Image(systemName: "chevron.right").liveFont(.caption, weight: .semibold).foregroundStyle(.tertiary)
@@ -1528,6 +1529,7 @@ private struct StationDetails: View {
                         .accessibilityIdentifier("station-opposite-" + opposite.id)
                     }
                 }.liveFont(.subheadline, weight: .semibold).padding(.bottom, 14 * CGFloat(live.appearance.spacingScale))
+                if station.mode.isTrain { RailStationBoard(model: model, station: station) } else {
                 HStack {
                     Label { Text(station.mode == .bus ? live.text("官方到站預估") : live.text("列車方向")) } icon: {
                         Image(systemName: station.mode == .bus ? "clock.fill" : "tram.fill").foregroundStyle(Brand.accent)
@@ -1572,8 +1574,9 @@ private struct StationDetails: View {
                     }.padding(.vertical, 8 * CGFloat(live.appearance.spacingScale))
                     Divider()
                 }
+                }
                 if station.mode != .bus {
-                    let exits = model.metadata.metro.station(station.id)?.exits ?? []
+                    let exits = model.metadata.exits(stationID: station.id)
                     if !exits.isEmpty {
                         Label { Text(AppText.text("車站出口")) } icon: { Image(systemName: "door.left.hand.open").foregroundStyle(Brand.accent) }
                             .liveFont(.subheadline, weight: .semibold).padding(.top, 20 * CGFloat(live.appearance.spacingScale)).padding(.bottom, 4)

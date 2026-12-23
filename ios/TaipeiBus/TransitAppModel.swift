@@ -370,6 +370,8 @@ final class TransitAppModel: ObservableObject {
                 let boarding = boardingInformation(ride, at: now)
                 target = boarding.seconds.map { now.addingTimeInterval($0) }
                 status = boarding.seconds == nil ? boarding.label : boarding.source
+            } else if let run = ride.train {
+                target = run.departure; status = AppText.text("依時刻表")
             } else if let seconds = metroArrival(ride, at: now) {
                 target = now.addingTimeInterval(Double(seconds)); status = AppText.text("官方下班列車")
             } else if let estimate = metroPlatformEstimate(ride, at: now) {
@@ -382,7 +384,7 @@ final class TransitAppModel: ObservableObject {
                          headline: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)),
                          detail: ride.boarding.localizedName, target: target, status: status,
                          stopsLeft: nil, totalStops: nil, updatedAt: now,
-                         symbol: ride.route.mode == .bus ? "bus.fill" : "tram.fill", freshUntil: now.addingTimeInterval(120))
+                         symbol: ride.route.mode.symbol, freshUntil: now.addingTimeInterval(120))
         case .ride(let index) where option.rides.indices.contains(index):
             let ride = option.rides[index]
             let left = ride.route.mode == .bus ? onboardStops(for: ride, at: now).count : metroRemaining(ride, at: now).stops.count
@@ -400,7 +402,7 @@ final class TransitAppModel: ObservableObject {
                          detail: AppText.remainingStops(left), target: seconds.map { now.addingTimeInterval($0) },
                          status: seconds == nil ? AppText.text("依行程進度") : source,
                          stopsLeft: left, totalStops: ride.stopCount, updatedAt: now,
-                         symbol: ride.route.mode == .bus ? "bus.fill" : "tram.fill", freshUntil: expiry)
+                         symbol: ride.route.mode.symbol, freshUntil: expiry)
         default: return nil
         }
     }
@@ -719,7 +721,7 @@ final class TransitAppModel: ObservableObject {
     func previewAssistantJourney(request: String, origin: TravelPlace?, destination: TravelPlace, alternatives: [TravelPlace] = [],
                                  preference: RoutePreference, mode: AssistantTravelMode = .any, departure: Date? = nil, arriveBy: Date? = nil,
                                  nextStop: String? = nil, constraints: TripConstraints = TripConstraints(), answeredBy: String? = nil) {
-        guard destination.coordinate.isInServiceArea, origin.map({ $0.coordinate.isInServiceArea }) ?? true else { return }
+        guard destination.coordinate.isInTaiwan, origin.map({ $0.coordinate.isInTaiwan }) ?? true else { return }
         planner.finish(); clearWalkingMap(); clearSelection(); activeSavedJourneyID = nil
         planner.preferredMode = mode; planner.schedule(departure, arriveBy: arriveBy); planner.constraints = constraints
         tripPreference = purchases.hasPro ? preference : nil; applyPersonalPreferences()
@@ -1044,7 +1046,7 @@ final class TransitAppModel: ObservableObject {
         following = false; followingTrain = false; stopUserTracking()
         location.setWalkingNavigation(true); location.request()
         var target = station
-        if station.mode != .bus, let exit = metadata.metro.nearestExit(stationID:station.id,to:location.displayCoordinate ?? station.coordinate) {
+        if station.mode != .bus, let exit = metadata.nearestExit(stationID:station.id,to:location.displayCoordinate ?? station.coordinate) {
             target = Station(id:station.id,name:station.name + " · " + exit.name,coordinate:exit.coordinate,
                 address:station.address,bearing:station.bearing,stopIDs:station.stopIDs,englishName:station.englishName + " · " + exit.englishName,mode:station.mode)
         }
@@ -1416,7 +1418,7 @@ final class TransitAppModel: ObservableObject {
         if previewNotice != nil { return false }
 #endif
         guard !planner.started, !planner.usingLocation, planner.scheduledDeparture == nil,
-              let start = planner.origin?.coordinate, let here = location.coordinate, here.isInServiceArea,
+              let start = planner.origin?.coordinate, let here = location.coordinate, here.isInTaiwan,
               let updated = location.updatedAt, Date().timeIntervalSince(updated) < 15 * 60 else { return false }
         return here.distance(to: start) - (location.accuracy ?? 0) > 1_500
     }
@@ -1473,7 +1475,7 @@ final class TransitAppModel: ObservableObject {
     }
     func beginStationBrowsing() {
         stationBrowsing = true
-        let point = [location.usableCoordinate, mapCenter].compactMap { $0 }.first { $0.isInServiceArea } ?? .serviceCenter
+        let point = [location.usableCoordinate, mapCenter].compactMap { $0 }.first { $0.isInTaiwan } ?? .serviceCenter
         stationBrowseCenter = point
         focusNearbyStations(around: point); sheetDetent = .height(390)
     }
@@ -1488,7 +1490,7 @@ final class TransitAppModel: ObservableObject {
     }
     func browseNearMe() {
         location.request()
-        if let point = location.displayCoordinate, point.isInServiceArea {
+        if let point = location.displayCoordinate, point.isInTaiwan {
             query = ""; stationBrowseCenter = point; focusNearbyStations(around: point)
         }
         sheetDetent = .height(390)
@@ -1606,14 +1608,14 @@ final class TransitAppModel: ObservableObject {
     }
 
     func stations(query: String) -> [Station] {
-        let position = location.usableCoordinate?.isInServiceArea == true ? location.usableCoordinate! : .serviceCenter
+        let position = location.usableCoordinate?.isInTaiwan == true ? location.usableCoordinate! : .serviceCenter
         return metadata.stationSearch.search(query, near: position, favorites: favorites, recent: recentStationIDs, vocabulary: vocabulary)
     }
     var stationSearchContextKey: String {
         "\(metadata.revision):\(liveSettings.revision):\(location.revision):\(favorites.sorted()):\(recentStationIDs):\(stationBrowsing):\(stationBrowseCenter?.latitude ?? 0):\(stationBrowseCenter?.longitude ?? 0)"
     }
     func findStations(query: String, limit: Int = 40) async -> [Station] {
-        let userPoint = location.displayCoordinate.flatMap { $0.isInServiceArea ? $0 : nil } ?? .serviceCenter
+        let userPoint = location.displayCoordinate.flatMap { $0.isInTaiwan ? $0 : nil } ?? .serviceCenter
         let point = stationBrowsing ? stationBrowseCenter ?? userPoint : userPoint
         let results = await stationLookup.search(metadata: metadata, query: query, near: point, favorites: favorites,
             recent: recentStationIDs, limit: limit, settingsRevision: liveSettings.revision, vocabulary: vocabulary)
@@ -1864,7 +1866,8 @@ final class TransitAppModel: ObservableObject {
             ridingSpreads: spreads, at: date,
             boardingBuffers: ConnectionTiming.buffers(rides: remainingRides, walking: walking,
                 transferDistances: transfers, ridingSpreads: spreads),
-            departures: remainingRides.map { arrivalForecast.departures(for: $0, metadata: metadata, snapshot: snapshot, at: date) })
+            departures: remainingRides.map { arrivalForecast.departures(for: $0, metadata: metadata, snapshot: snapshot, at: date) },
+            trains: remainingRides.enumerated().map { onboard && $0.offset == 0 ? nil : $0.element.train?.departure })
         duration.cyclingSeconds = max(0,cycling); duration.cyclingHandlingSeconds = max(0,handling)
         duration.stationSeconds = option.walks.enumerated().reduce(0) { result, item in
             result + (item.offset < index || (onboard && item.offset == index) ? 0 : item.element.stationAllowance)
@@ -1888,7 +1891,7 @@ final class TransitAppModel: ObservableObject {
                 self.updateAlightReminder()
             }
         }
-        if ride.route.mode != .bus {
+        if ride.route.mode.isMetro {
             let selected = metroTrain(selectedTrainID)
             if selected.map({ metadata.metro.canServe(ride, patternID: $0.patternID, direction: $0.direction, destinationStationID: $0.destinationStationID) }) != true {
                 selectedTrainID = boardingTrain(for: ride, at: Date())?.id
@@ -2104,18 +2107,22 @@ final class TransitAppModel: ObservableObject {
     /// Official countdown first, then a sighting-based estimate, then the expected wait from the
     /// combined headway (half a headway on average for a rider arriving at a random moment).
     func metroWaitLabel(_ ride: TransitRide, at date: Date) -> String {
+        if let run = ride.train { return RailClock.label(run.departure, now: date) }
         if let value = metroArrival(ride, at: date) { return MetroCountdown.label(value) }
         if let estimate = metroPlatformEstimate(ride, at: date) {
             if estimate.entering { return AppText.text("進站中") }
             return estimate.seconds < 45 ? AppText.text("即將進站") : AppText.text("約 %@ 分", max(1, Int((estimate.seconds / 60).rounded())))
         }
+        if let next = timetabledWait(stationID: ride.boarding.stationID, direction: ride.direction, at: date) { return AppText.minutes(next) }
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("營運時間外") }
         return AppText.text("約 %@ 分", max(1, Int((MetroNetwork.expectedWait(headway).typical / 60).rounded())))
     }
     /// Where the wait shown above comes from, so an estimate is never read as an official time.
     func metroWaitSource(_ ride: TransitRide, at date: Date, brief: Bool = false) -> String {
+        if ride.train != nil { return brief ? AppText.text("依時刻表") : AppText.text("時刻表時間，未含誤點") }
         if metroArrival(ride, at: date) != nil { return AppText.text("官方下班列車") }
         if metroPlatformEstimate(ride, at: date) != nil { return brief ? AppText.text("進站推估") : AppText.text("依列車進站紀錄推估") }
+        if timetabledWait(stationID: ride.boarding.stationID, direction: ride.direction, at: date) != nil { return AppText.text("依時刻表") }
         if brief { return AppText.text("班距推估") }
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("依官方班距估計") }
         return AppText.text("班距推估") + " · " + metroFrequencyLabel(headway)
@@ -2132,8 +2139,15 @@ final class TransitAppModel: ObservableObject {
             if estimate.entering { return AppText.text("進站中") }
             return estimate.seconds < 45 ? AppText.text("即將進站") : AppText.text("約 %@ 分", max(1, Int((estimate.seconds / 60).rounded())))
         }
+        if let next = timetabledWait(stationID: stationID, direction: direction, at: date) { return AppText.minutes(next) }
         guard let headway else { return AppText.text("營運時間外") }
         return metroFrequencyLabel(headway)
+    }
+    /// Minutes to the next published departure, where the operator publishes them (高雄捷運, 輕軌).
+    private func timetabledWait(stationID: String, direction: String, at date: Date) -> Int? {
+        let now = BusServiceWindow.secondsOfDay(at: date) / 60
+        guard let next = metadata.metro.departures(stationID: stationID, direction: direction, at: date).first(where: { Double($0) >= now }) else { return nil }
+        let wait = Int((Double(next) - now).rounded(.up)); return wait <= 90 ? wait : nil
     }
     /// The soonest official arrival among a stop's bus routes, or nil when none is on its way.
     func nextArrival(at station: Station, date: Date) -> (route: BusRoute, seconds: Int)? {
@@ -2148,6 +2162,7 @@ final class TransitAppModel: ObservableObject {
     }
     /// The names of the metro lines that stop here, each once.
     func metroLines(at station: Station) -> String {
+        if station.mode.isTrain { return AppText.text(station.mode == .highSpeed ? "高鐵" : "台鐵") }
         var names: [String] = []
         for id in station.stopIDs {
             guard let stop = metadata.stops[id], stop.mode != .bus, let name = metadata.routes[stop.serviceID]?.localizedName,
@@ -2160,15 +2175,21 @@ final class TransitAppModel: ObservableObject {
         let lower = max(1, Int((headway.lowerSeconds / 60).rounded())), upper = max(lower, Int((headway.upperSeconds / 60).rounded()))
         return lower == upper ? AppText.text("每 %@ 分一班", lower) : AppText.text("每 %@–%@ 分一班", lower, upper)
     }
-    enum MetroPositionSource { case official, sightings, schedule }
+    enum MetroPositionSource { case official, sightings, schedule, timetable }
     func metroPositionLabel(_ source: MetroPositionSource, detailed: Bool) -> String {
         switch source {
         case .official: return detailed ? AppText.text("官方列車訊號 · 位置為估計") : AppText.text("官方列車訊號")
         case .sightings: return detailed ? AppText.text("依進站紀錄推估 · 到站請確認站名") : AppText.text("依進站紀錄推估")
+        case .timetable: return AppText.text("時刻表時間，未含誤點")
         case .schedule: return detailed ? AppText.text("依站間車程估計 · 到站請確認站名") : AppText.text("依站間車程估計")
         }
     }
     func metroRemaining(_ ride: TransitRide, at date: Date) -> (seconds: Double, stops: [BusStop], source: MetroPositionSource) {
+        if let run = ride.train {
+            // The timetable says where the train is due; a late one is only known to the station.
+            let ahead = ride.stops.indices.dropFirst().filter { run.arrivals.indices.contains($0) && run.arrivals[$0] > date }.map { ride.stops[$0] }
+            return (max(0, run.arrival.timeIntervalSince(date)), ahead, .timetable)
+        }
         let metro = metadata.metro
         if let train = metroTrain(selectedTrainID),
            metro.canServe(ride, patternID: train.patternID, direction: train.direction, destinationStationID: train.destinationStationID),
@@ -2203,6 +2224,9 @@ final class TransitAppModel: ObservableObject {
         return (max(0,total - elapsed), remaining)
     }
     func metroStopLabel(_ ride: TransitRide, stop: BusStop, at date: Date) -> String {
+        if let run = ride.train {
+            return ride.stops.firstIndex { $0.id == stop.id }.flatMap { run.arrivals.indices.contains($0) ? RailClock.label(run.arrivals[$0], now: date) : nil } ?? ""
+        }
         let remaining = metroRemaining(ride, at: date)
         let after = metadata.metro.ridingSeconds(routeID: ride.route.id, direction: ride.direction,
             from: stop.stationID, to: ride.alighting.stationID) ?? 0

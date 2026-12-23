@@ -134,10 +134,10 @@ private struct MapContextLabelContent: View, Equatable {
                                 Text(station.localizedName).font(.caption.weight(.semibold)).lineLimit(1)
                                 if let first, first.estimateSeconds != nil || station.mode == .bus { Text(EstimateFeed.label(first.estimateSeconds)).font(.caption).monospacedDigit() }
                             } else {
-                                Image(systemName: station.mode == .bus ? "mappin.circle.fill" : "tram.circle.fill").foregroundStyle(Color.accentColor)
+                                Image(systemName: station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill").foregroundStyle(Color.accentColor)
                                 VStack(alignment: .leading, spacing: 1) {
                                     BilingualName(station).font(.headline).lineLimit(2)
-                                    Text(station.mode == .bus ? station.localizedBearing : model.metadata.metro.station(station.id)?.code ?? "").font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel))
+                                    Text(station.mode == .bus ? station.localizedBearing : station.mode.isTrain ? model.metroLines(at: station) : model.metadata.metro.station(station.id)?.code ?? "").font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel))
                                 }
                             }
                             // One chevron that turns over, so opening and closing read as the same motion.
@@ -185,7 +185,7 @@ private struct MapContextLabelContent: View, Equatable {
                         }
                         HStack(spacing: 12) {
                             Button(action: showDetails) {
-                                Label(AppText.text("到站車輛"), systemImage: "bus").font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
+                                Label(station.mode == .bus ? AppText.text("到站車輛") : AppText.text("下班列車"), systemImage: station.mode == .bus ? "bus" : station.mode.symbol).font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
                             }.buttonStyle(PhonePressStyle()).phoneGlass(in: Capsule()).accessibilityIdentifier("map-station-details")
                             Button { model.startStationWalk(station) } label: {
                                 Label(AppText.text("步行"), systemImage: "figure.walk").font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)

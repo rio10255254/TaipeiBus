@@ -107,6 +107,9 @@ struct NativeBusMap: UIViewRepresentable {
         private var metroSource: MLNShapeSource?
         private var metroStationsSource: MLNShapeSource?
         private var metroExitsSource: MLNShapeSource?
+        private var railSource: MLNShapeSource?
+        private var railStationsSource: MLNShapeSource?
+        private var lastRailKey = ""
         private var lastMetroKey = ""
         private var lastMetroTrainKey = ""
         private var lastMetroFocusKey = ""
@@ -114,7 +117,7 @@ struct NativeBusMap: UIViewRepresentable {
             if model.planner.selected != nil, !model.planner.started,
                model.selectedVehicleID == nil, model.selectedTrainID == nil { return "dim" }
             let busRoute = model.selectedRoute.map { $0.mode == .bus } ?? false
-            let busTrip = model.planner.selected.map { option in option.rides.allSatisfy { $0.route.mode == .bus } } ?? false
+            let busTrip = model.planner.selected.map { option in option.rides.allSatisfy { !$0.route.mode.isMetro } } ?? false
             if busRoute || busTrip || model.selectedVehicleID != nil { return "dim" }
             let lines = metroFocusLines
             return lines.isEmpty ? "full" : "focus:" + lines.sorted().joined(separator: ",")
@@ -469,7 +472,7 @@ struct NativeBusMap: UIViewRepresentable {
             names.textHaloWidth = NSExpression(forConstantValue: 2)
             names.textTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 13)))
             style.addLayer(names)
-            lastSnapshotRevision = -1; lastRouteKey = ""; lastFocusRevision = -1; lastMetroKey = ""; lastMetroTrainKey = ""; lastMetroFocusKey = ""
+            lastSnapshotRevision = -1; lastRouteKey = ""; lastFocusRevision = -1; lastMetroKey = ""; lastRailKey = ""; lastMetroTrainKey = ""; lastMetroFocusKey = ""
             lastStationBrowsing = nil
             lastJourneyStationFocus = nil
             lastStationID = nil
@@ -599,6 +602,7 @@ struct NativeBusMap: UIViewRepresentable {
             if let below = style.layer(withIdentifier: "building") {
                 style.insertLayer(casing, below: below); style.insertLayer(lines, below: below)
             } else { style.addLayer(casing); style.addLayer(lines) }
+            installRail(style, below: casing)
             let stations = MLNShapeSource(identifier: "metro-stations", shape: nil, options: nil)
             style.addSource(stations); metroStationsSource = stations
             let dots = MLNCircleStyleLayer(identifier: "metro-station-dots", source: stations)
@@ -630,7 +634,84 @@ struct NativeBusMap: UIViewRepresentable {
             labels.iconPadding = NSExpression(forConstantValue: 3)
             style.addLayer(labels)
         }
+        /// 台鐵 and 高鐵 under the metro: the railway's own striped line, and the high-speed line in orange.
+        private func installRail(_ style: MLNStyle, below: MLNStyleLayer) {
+            let source = MLNShapeSource(identifier: "rail-network", shape: nil, options: nil)
+            style.addSource(source); railSource = source
+            func width(_ values: [Double]) -> NSExpression {
+                NSExpression(mglJSONObject: ["interpolate", ["exponential", 1.5], ["zoom"], 6, values[0], 9, values[1], 12, values[2], 15, values[3], 18, values[4]])
+            }
+            let lines = MLNLineStyleLayer(identifier: "rail-network-lines", source: source)
+            lines.lineColor = NSExpression(mglJSONObject: ["to-color", ["get", "color"]])
+            lines.lineWidth = width([1.1, 1.7, 2.6, 4, 6.5]); lines.lineJoin = NSExpression(forConstantValue: "round")
+            let ties = MLNLineStyleLayer(identifier: "rail-network-ties", source: source)
+            ties.predicate = NSPredicate(format: "fast == NO"); ties.minimumZoomLevel = 9
+            ties.lineColor = NSExpression(forConstantValue: UIColor.white)
+            ties.lineWidth = width([0.5, 0.8, 1.4, 2.4, 4.3]); ties.lineDashPattern = NSExpression(forConstantValue: [4, 4])
+            style.insertLayer(lines, below: below); style.insertLayer(ties, below: below)
+            let stations = MLNShapeSource(identifier: "rail-stations", shape: nil, options: nil)
+            style.addSource(stations); railStationsSource = stations
+            // The stations most trains call at come first; the small ones appear with the towns around them.
+            for (suffix, condition, dotZoom, nameZoom) in [("major", "major == YES", 7.5, 8.5), ("minor", "major == NO", 10.5, 11.5)] {
+                let dots = MLNCircleStyleLayer(identifier: "rail-station-dots-" + suffix, source: stations)
+                dots.predicate = NSPredicate(format: condition); dots.minimumZoomLevel = Float(dotZoom)
+                dots.circleRadius = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 7.5, 2.2, 12, 3.6, 17, 7])
+                dots.circleColor = NSExpression(forConstantValue: UIColor.white)
+                dots.circleStrokeColor = NSExpression(mglJSONObject: ["to-color", ["get", "color"]])
+                dots.circleStrokeWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 7.5, 1.2, 15, 2.4])
+                dots.circlePitchAlignment = NSExpression(forConstantValue: "map")
+                style.addLayer(dots)
+                let names = MLNSymbolStyleLayer(identifier: "rail-station-names-" + suffix, source: stations)
+                names.predicate = NSPredicate(format: condition); names.minimumZoomLevel = Float(nameZoom)
+                names.text = NSExpression(forKeyPath: "name")
+                names.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold", "Noto Sans Regular"])
+                names.textFontSize = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 8.5, 11, 16, 13.5])
+                names.textHaloWidth = NSExpression(forConstantValue: 1.6)
+                names.textVariableAnchor = NSExpression(forConstantValue: ["top", "bottom", "left", "right"])
+                names.textRadialOffset = NSExpression(forConstantValue: 0.95)
+                style.addLayer(names)
+            }
+        }
+        private func updateRail(map: MLNMapView) {
+            let network = model.metadata.rail
+            // Any trip or line in focus stands out against a paler railway, as with the metro.
+            let dimmed = model.planner.selected != nil || model.selectedRoute != nil || model.selectedVehicleID != nil
+            let key = "\(network.stations.count):\(darkMode):\(AppLanguage.current):\(dimmed)"
+            guard key != lastRailKey, let style = map.style, railSource != nil else { return }
+            lastRailKey = key
+            func color(_ fast: Bool) -> String { fast ? RouteTint.mapHex(for: "高鐵 1", dark: darkMode) : darkMode ? "#8D99AB" : "#55647A" }
+            railSource?.shape = MLNShapeCollectionFeature(shapes: network.lines.map { line -> MLNPolylineFeature in
+                var points = line.coordinates.map(\.locationCoordinate)
+                let feature = MLNPolylineFeature(coordinates: &points, count: UInt(points.count))
+                let fast = line.operatorID == "THSR"
+                feature.attributes = ["color": color(fast), "fast": fast]; return feature
+            })
+            // 高鐵 and 台鐵 under one roof share one name.
+            let fast = network.stations.filter(\.isHighSpeed)
+            railStationsSource?.shape = MLNShapeCollectionFeature(shapes: network.stations.map { station -> MLNPointFeature in
+                let feature = MLNPointFeature(); feature.coordinate = station.coordinate.locationCoordinate
+                let shared = !station.isHighSpeed && fast.contains { $0.name == station.name && $0.coordinate.distance(to: station.coordinate) < 500 }
+                feature.attributes = ["stationID": station.id, "name": shared ? "" : station.localizedName, "major": station.isHighSpeed || station.rank <= 1,
+                                      "color": color(station.isHighSpeed)]
+                return feature
+            })
+            let opacity = NSExpression(forConstantValue: dimmed ? 0.3 : 1)
+            for id in ["rail-network-lines", "rail-network-ties"] { (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineOpacity = opacity }
+            (style.layer(withIdentifier: "rail-network-ties") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: darkMode ? UIColor(liveHex: "#1C1D20") : UIColor.white)
+            for suffix in ["major", "minor"] {
+                if let dots = style.layer(withIdentifier: "rail-station-dots-" + suffix) as? MLNCircleStyleLayer {
+                    dots.circleColor = NSExpression(forConstantValue: darkMode ? UIColor(liveHex: "#2A2C30") : UIColor.white)
+                    dots.circleOpacity = opacity; dots.circleStrokeOpacity = opacity
+                }
+                if let names = style.layer(withIdentifier: "rail-station-names-" + suffix) as? MLNSymbolStyleLayer {
+                    names.textColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#E6E8EB" : "#33363B"))
+                    names.textHaloColor = NSExpression(forConstantValue: darkMode ? UIColor(liveHex: "#1C1D20") : UIColor.white)
+                    names.isVisible = !dimmed
+                }
+            }
+        }
         private func updateMetro(map: MLNMapView) {
+            updateRail(map: map)
             let network = model.metadata.metro
             let focusLines = metroFocusLines
             let key = "\(network.generatedAt):\(network.stations.count):\(darkMode):\(AppLanguage.current):\(focusLines.sorted())"
@@ -663,7 +744,7 @@ struct NativeBusMap: UIViewRepresentable {
             }
             let stations = groups.map { group -> MLNPointFeature in
                 let lead = group.stations[0]
-                let stationLines = group.stations.compactMap { station in network.lines.first { station.code.hasPrefix($0.code) } }
+                let stationLines = group.stations.compactMap { station in network.line(of: station) }
                 let lineColors = stationLines.map { RouteTint.mapHex(for: $0.name, dark: darkMode) }
                 let transfer = Set(lineColors).count > 1
                 let feature = MLNPointFeature(); feature.coordinate = lead.coordinate.locationCoordinate
@@ -808,7 +889,7 @@ struct NativeBusMap: UIViewRepresentable {
             guard !tintedTripIcons.contains(name), let style = map?.style else { return name }
             let color = UIColor(liveHex: hex)
             let image = kind == "waypoint" ? journeyStopIcon(color: color)
-                : journeyEndpointIcon(symbol: kind == "alighting" ? "arrow.down" : model.metadata.metro.lines.contains(where: { $0.name == route }) ? "tram.fill" : "bus.fill", color: color)
+                : journeyEndpointIcon(symbol: kind == "alighting" ? "arrow.down" : RouteTint.train(route) != nil ? "train.side.front.car" : model.metadata.metro.lines.contains(where: { $0.name == route }) ? "tram.fill" : "bus.fill", color: color)
             style.setImage(image, forName: name); tintedTripIcons.insert(name)
             return name
         }
@@ -905,6 +986,8 @@ struct NativeBusMap: UIViewRepresentable {
             }
             style.setImage(stationIcon(size: 22), forName: "station-marker")
             style.setImage(stationIcon(size: 22, symbol: "tram.fill"), forName: "metro-station-marker")
+            style.setImage(stationIcon(size: 22, symbol: "train.side.front.car"), forName: "rail-station-marker")
+            style.setImage(pinIcon(symbol: "train.side.front.car", color: markerBlue), forName: "selected-rail-station-marker")
             style.setImage(pinIcon(symbol: "bus.fill", color: markerBlue), forName: "selected-station-marker")
             style.setImage(pinIcon(symbol: "tram.fill", color: markerBlue), forName: "selected-metro-station-marker")
             style.setImage(pinIcon(symbol: "flag.fill", color: UIColor(liveHex: darkMode ? "#FF6961" : "#D93636"), width: 26), forName: "destination-marker")
@@ -980,7 +1063,7 @@ struct NativeBusMap: UIViewRepresentable {
             guard let map else { return }
             if !positionedInitialCamera, map.bounds.width > 0, map.bounds.height > 0 {
                 positionedInitialCamera = true
-                let first = location?.isInServiceArea == true ? location! : Coordinate.serviceCenter
+                let first = location?.isInTaiwan == true ? location! : Coordinate.serviceCenter
                 map.setCamera(MLNMapCamera(lookingAtCenter: first.locationCoordinate,
                                           altitude: 650, pitch: 54, heading: 0), animated: false)
             }
@@ -1103,7 +1186,7 @@ struct NativeBusMap: UIViewRepresentable {
             }
             if lastStationID != model.mapLabelStation?.id {
                 let marker = point(model.mapLabelStation?.coordinate)
-                marker?.attributes = ["icon": model.mapLabelStation?.mode == .bus ? "selected-station-marker" : "selected-metro-station-marker"]
+                marker?.attributes = ["icon": model.mapLabelStation?.mode == .bus ? "selected-station-marker" : model.mapLabelStation?.mode.isTrain == true ? "selected-rail-station-marker" : "selected-metro-station-marker"]
                 stationSource?.shape = marker
                 lastStationID = model.mapLabelStation?.id
                 updateNearbyStations(force: true)
@@ -1226,7 +1309,7 @@ struct NativeBusMap: UIViewRepresentable {
                 let feature = MLNPointFeature()
                 feature.coordinate = station.coordinate.locationCoordinate
                 feature.attributes = ["stationID": station.id, "name": station.id == model.mapLabelStation?.id ? "" : station.bilingualName + (station.mode == .bus ? " · " + station.localizedBearing : ""),
-                    "icon": station.mode == .bus ? "station-marker" : "metro-station-marker"]
+                    "icon": station.mode == .bus ? "station-marker" : station.mode.isTrain ? "rail-station-marker" : "metro-station-marker"]
                 return feature
             }
             nearbySource?.shape = MLNShapeCollectionFeature(shapes: features)
@@ -1512,7 +1595,7 @@ struct NativeBusMap: UIViewRepresentable {
                 // Keeps the way the rider has turned the map: only the position and scale change.
                 showPoint(station.coordinate, altitude: 480, heading: map.direction, pitch: 0, map: map, duration: duration)
             case .userLocation:
-                guard let point = model.location.displayCoordinate, point.isInServiceArea else { return }
+                guard let point = model.location.displayCoordinate, point.isInTaiwan else { return }
                 let heading = model.userMapMode == .heading ? model.location.currentHeading ?? map.direction : 0
                 let walking = model.activeWalkingIndex != nil || model.stationWalk.isActive
                 showPoint(point, altitude: walking ? 350 : 600, heading: heading,
@@ -1707,7 +1790,7 @@ struct NativeBusMap: UIViewRepresentable {
             if now >= followSuspendedUntil { keepSelectedVehicleVisible(map, at: now) }
             guard !cameraMoving else { return }
             if model.userMapMode != .free, now >= followSuspendedUntil,
-               let point = model.location.displayCoordinate, point.isInServiceArea {
+               let point = model.location.displayCoordinate, point.isInTaiwan {
                 let camera = map.camera
                 let center = Coordinate(latitude: camera.centerCoordinate.latitude, longitude: camera.centerCoordinate.longitude)
                 let heading = model.userMapMode == .north ? 0 : model.location.currentHeading ?? camera.heading
@@ -2081,7 +2164,7 @@ struct NativeBusMap: UIViewRepresentable {
                 return
             }
             let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
-            let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-waypoint-dots", "journey-stop-names", "metro-station-dots", "metro-station-names", "metro-exit-labels"]))
+            let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-waypoint-dots", "journey-stop-names", "metro-station-dots", "metro-station-names", "metro-exit-labels", "rail-station-dots-major", "rail-station-dots-minor", "rail-station-names-major", "rail-station-names-minor"]))
             let station = features.compactMap { feature -> Station? in
                 guard let id = feature.attribute(forKey: "stationID") as? String else { return nil }
                 return model.metadata.stations[id]
