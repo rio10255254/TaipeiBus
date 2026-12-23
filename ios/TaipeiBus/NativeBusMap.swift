@@ -1496,7 +1496,7 @@ struct NativeBusMap: UIViewRepresentable {
                 cityCamera = nil
                 let points = model.cityVehicles.map(\.coordinate)
                 let defaults = [Coordinate(latitude: 24.99, longitude: 121.43), Coordinate(latitude: 25.15, longitude: 121.68)]
-                if let camera = fittedCamera(points.isEmpty ? defaults : points, map: map, pitch: 0) {
+                if let camera = fittedCamera(points.isEmpty ? defaults : RouteOverview.core(of: points), map: map, pitch: 0) {
                     cityCamera = savedCamera(camera)
                     moveCamera(camera, map: map, duration: duration)
                 }
@@ -2042,9 +2042,13 @@ struct NativeBusMap: UIViewRepresentable {
                 let y = map.convert(b.coordinate.locationCoordinate, toPointTo: map)
                 return hypot(x.x - point.x, x.y - point.y) < hypot(y.x - point.x, y.y - point.y)
             }
-            if let id = trains?.hitTest(point) { model.selectedTrainID = id; model.metroRevisionForSelection(); return }
+            // Buses run above the metro lines, so both can be under the finger: the nearer one is the one meant.
+            let nearestBus = buses.hitTest(point)
+            if let train = trains?.hitTest(point), train.distance <= nearestBus?.distance ?? .infinity {
+                model.selectedTrainID = train.id; model.metroRevisionForSelection(); return
+            }
             if model.stationBrowsing, let station { model.selectStation(station); return }
-            guard let id = buses.hitTest(point), let bus = model.snapshot.vehicles.first(where: { $0.id == id }) else {
+            guard let id = nearestBus?.id, let bus = model.snapshot.vehicles.first(where: { $0.id == id }) else {
 #if DEBUG
                 model.recordMapTap("map-tap:no-bus")
 #endif

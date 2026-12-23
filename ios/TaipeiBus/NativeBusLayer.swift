@@ -495,9 +495,9 @@ final class NativeBusLayer: MLNCustomStyleLayer {
 #endif
     }
 
-    func hitTest(_ point: CGPoint) -> String? {
-        hitPoints.filter { hypot($0.point.x - point.x, $0.point.y - point.y) <= $0.size }
-            .min { hypot($0.point.x - point.x, $0.point.y - point.y) < hypot($1.point.x - point.x, $1.point.y - point.y) }?.id
+    func hitTest(_ point: CGPoint) -> (id: String, distance: CGFloat)? {
+        hitPoints.map { (id: $0.id, distance: hypot($0.point.x - point.x, $0.point.y - point.y), reach: $0.size) }
+            .filter { $0.distance <= $0.reach }.min { $0.distance < $1.distance }.map { ($0.id, $0.distance) }
     }
 #if DEBUG
     func testMotionPose() -> VehiclePose? {
