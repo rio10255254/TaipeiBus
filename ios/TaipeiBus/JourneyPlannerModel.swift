@@ -692,6 +692,11 @@ final class JourneyPlannerModel: ObservableObject {
         }
         return labels
     }
+    /// Nothing is recommended before every route has been compared: the first one found, often a slower
+    /// bus, leads the list for a few seconds until the metro has been checked too.
+    func shownLabel(_ option: JourneyOption) -> String? {
+        optionLabels[option.id].map { $0 == "推薦" && checkingWalks ? "比較中" : $0 }
+    }
     private func publishRecommendations() {
         // The screen stalled up to a second while planning; work on the main thread that takes long is
         // recorded with how long, so the next diagnostics show which step it was.

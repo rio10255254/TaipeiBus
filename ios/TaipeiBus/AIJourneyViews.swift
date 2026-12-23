@@ -1164,7 +1164,7 @@ struct TripConditionsBar: View {
             guard let timing = model.journeyDuration(option, at: Date()) else { return nil }
             let name = option.walkingOnly ? AppText.text("全程步行") : option.bikeOnly ? AppText.text("全程 YouBike")
                 : option.rides.map(\.route.localizedName).joined(separator: "→")
-            let label = planner.optionLabels[option.id].map { "（\($0)）" } ?? ""
+            let label = planner.shownLabel(option).map { "（\($0)）" } ?? ""
             let walk = Int(max(0, timing.walkingSeconds - timing.cyclingSeconds) / 60)
             // Unknown waits (no timetable at that hour) are said as unknown, never as minutes.
             let total = timing.unknownWaits > 0 ? "總時間不明（候車時間無法確認，可能沒有班次）" : "共 \(Int(timing.totalSeconds / 60)) 分，候車 \(Int(timing.waitingSeconds / 60)) 分，\(timing.expectedArrivalLabel)"

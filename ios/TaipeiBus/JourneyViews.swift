@@ -1441,7 +1441,7 @@ struct JourneyOptionsView: View {
                 HStack(spacing: 4) {
                     if option.cycles { Image(systemName: "bicycle") }
                     Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
-                    if let label = planner.optionLabels[option.id] { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
+                    if let label = planner.shownLabel(option) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
                 }.liveFont(.footnote).lineLimit(spacious ? nil : 1)
             }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 5)
@@ -1473,8 +1473,8 @@ struct JourneyOptionsView: View {
                     .monospacedDigit().fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     .accessibilityIdentifier("journey-preview-duration-" + option.id)
                     .liveNumericText(timing?.conciseLabel, countsDown: true)
-                if let label = planner.optionLabels[option.id] {
-                    Text(live.text(label == "推薦" && planner.checkingWalks ? "比較中" : label)).liveFont(.caption2, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
+                if let label = planner.shownLabel(option) {
+                    Text(live.text(label)).liveFont(.caption2, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -2277,6 +2277,12 @@ private struct WaitingBannerContent: View {
 private struct BannerTitle: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let text: String
+    /// The part in brackets tells stops of one name apart (「捷運國父紀念館站(忠孝)」), so a name too
+    /// long for one line moves it to the next instead of cutting it off.
+    private static func signLines(_ name: String) -> [String] {
+        guard let bracket = name.firstIndex(where: { $0 == "(" || $0 == "（" }), bracket != name.startIndex else { return [name] }
+        return [String(name[..<bracket]).trimmingCharacters(in: .whitespaces), String(name[bracket...])]
+    }
     var body: some View {
         let parts = text.components(separatedBy: " · ")
         let large = dynamicTypeSize.isAccessibilitySize
@@ -2291,7 +2297,7 @@ private struct BannerTitle: View {
                         ViewThatFits(in: .horizontal) {
                             Text(text).lineLimit(1)
                             ChipFlow(spacing: 5) {
-                                ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) { _, word in
+                                ForEach(Array(text.split(separator: " ").flatMap { Self.signLines(String($0)) }.enumerated()), id: \.offset) { _, word in
                                     Text(word).lineLimit(1).minimumScaleFactor(0.75)
                                 }
                             }
@@ -2313,7 +2319,14 @@ private struct BannerTitle: View {
                     Text(text).lineLimit(1)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                            Text(part).lineLimit(large ? 3 : 1).minimumScaleFactor(0.75)
+                            ViewThatFits(in: .horizontal) {
+                                Text(part).lineLimit(1)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ForEach(Array(Self.signLines(part).enumerated()), id: \.offset) { _, line in
+                                        Text(line).lineLimit(large ? 3 : 1).minimumScaleFactor(0.75)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

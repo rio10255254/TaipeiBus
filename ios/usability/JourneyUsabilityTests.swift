@@ -1280,7 +1280,8 @@ final class EnglishModeUsabilityTests: JourneyUsabilityTestBase {
     }
     func testEnglishRealNeihuOptionsFitAndShowTravelWaitAndArrival() {
         launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
-        XCTAssertTrue(firstOption.waitForExistence(timeout: 60))
+        // Planning begins after the first live poll, which took over a minute on a busy machine.
+        XCTAssertTrue(firstOption.waitForExistence(timeout: 150))
         waitForConfirmedChoices()
         // The planning sheet previews one route; "All routes" opens the full list.
         if button("journey-all-options").exists { button("journey-all-options").tap() }
