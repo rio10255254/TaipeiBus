@@ -64,6 +64,17 @@ Deno.test('a replayed turn is checked like the eval, with no web lookup left', (
   assertEquals(expectation(report).english, false);
 });
 
+Deno.test('a trip being planned names no line from memory and claims no result', () => {
+  const trip = { state: '畫面：地圖', utterance: '從忠孝復興到淡水怎麼搭最便宜' };
+  const planning = (say: string, preference = 'balanced') =>
+    readReply({ say, actions: [{ ...none, type: 'plan_trip', destination: '淡水', preference }], confirm: none, choices: [], followUp: false })!;
+  assertEquals(check(trip, planning('搭淡水信義線直達最省事。')), ['規劃前就憑記憶說「淡水信義線」']);
+  assertEquals(check({ ...trip, utterance: '搭板南線去淡水' }, planning('好，搭板南線去淡水。')), []);
+  assertEquals(check(trip, planning('好，幫你找直達的走法。', 'fewerTransfers')), []);
+  assertEquals(check(trip, planning('我幫你比較車資，規劃好了畫面會告訴你。')), []);
+  assertEquals(check(trip, planning('規劃好了，第一個最便宜。')), ['規劃前就說有結果']);
+});
+
 Deno.test('check keeps the eval’s own wording', () => {
   assertEquals(check({ state: '', utterance: '307 多久' }, replyOf('307 再 5 分鐘到，您別急。')), ['自己寫了數字「5」', '用「您」而不是「你」']);
 });
