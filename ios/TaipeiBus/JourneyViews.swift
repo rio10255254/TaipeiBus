@@ -1137,6 +1137,12 @@ private struct JourneyRouteChain: View {
     private func walks(_ index: Int) -> Bool { !ridesOnly && (option.walks[index].duration ?? 0) >= 30 }
     var body: some View {
         JourneyChainLayout {
+            // A walk still being measured already says that it is a walk.
+            if option.walkingOnly, option.walks.allSatisfy({ $0.duration == nil }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "figure.walk"); Text(AppText.text("步行即可"))
+                }.liveFont(.subheadline, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
+            }
             ForEach(option.walks.indices, id: \.self) { index in
                 if option.rides.indices.contains(index) || walks(index) {
                 HStack(spacing: 5) {
@@ -1197,7 +1203,11 @@ struct JourneyOptionsView: View {
     var showSteps: () -> Void = {}
     var go: (JourneyOption) -> Void = { _ in }
     private var spacious: Bool { dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 }
-    private var comparisons: [JourneyOption] { Array(planner.options.filter { $0.id != planner.selectedID }.prefix(2)) }
+    /// Until a route is confirmed nothing is selected and the first one fills the card: it is not listed again below.
+    private var comparisons: [JourneyOption] {
+        let shown = planner.selectedID ?? planner.featuredOptions.first?.id
+        return Array(planner.options.filter { $0.id != shown }.prefix(2))
+    }
     /// When the current search began, so a long wait can be explained instead of only spinning.
     @State private var searchStarted = Date()
     /// Late at night most lines have stopped: planning for the first morning service is one tap away.
