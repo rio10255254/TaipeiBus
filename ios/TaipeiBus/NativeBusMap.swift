@@ -1404,6 +1404,7 @@ struct NativeBusMap: UIViewRepresentable {
                 state["selectedBikeStation"] = model.selectedBikeStationID ?? ""
                 state["selectedBikeReturning"] = model.selectedBikeStationReturning
                 var seenBikePins = Set<String>()
+                state["exitSignsShown"] = mapView.visibleFeatures(in: mapView.bounds, styleLayerIdentifiers: Set(["journey-entrance-signs"])).count
                 state["visibleBikePins"] = mapView.visibleFeatures(in: mapView.bounds, styleLayerIdentifiers: Set(["bike-station-dots", "bike-station-counts"]))
                     .compactMap { feature -> [String: Any]? in
                         guard let id = feature.attribute(forKey: "bikeStationID") as? String,

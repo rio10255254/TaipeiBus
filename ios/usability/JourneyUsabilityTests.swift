@@ -1509,6 +1509,12 @@ final class NoLocationUsabilityTests: JourneyUsabilityTestBase {
 
 
 final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
+    func camera() -> [String: Any] {
+        let probe = app.staticTexts["map-camera-state"]
+        guard probe.exists, let bytes = probe.label.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return [:] }
+        return value
+    }
     func openSelectedSteps() {
         let id = app.staticTexts["journey-selected-state"].label
         let steps = button("journey-steps-" + id)
@@ -1588,6 +1594,11 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         selectOptionAndStart(firstOption)
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
+        let sign = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (self.camera()["exitSignsShown"] as? Int ?? 0) > 0
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [sign], timeout: 20), .completed, "The exit to enter by stands on the map while walking to the station")
+        sleep(1)
         capture("clear-real-start-walking-on-map")
         button("journey-options").tap()
         XCTAssertTrue(app.staticTexts["journey-destination-title"].waitForExistence(timeout: 10))
