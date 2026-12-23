@@ -119,6 +119,25 @@ import XCTest
         XCTAssertEqual(model.rideActivityState(at: later)?.phase, .walking)
         XCTAssertEqual(model.rideActivityState(at: later)?.headline, "站0")
     }
+    func testOnlyATripThatStartsNearbyIsSetOutOn() {
+        let date = Date(), model = TransitAppModel(), (metadata, option) = fixture()
+        defer { model.finishJourney() }
+        model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
+        model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: point(-800)),
+            to: TravelPlace(name: "終點", address: "", coordinate: point(2000)))
+        func stand(_ meters: Double, accuracy: Double = 5, age: Double = 0) {
+            model.location.auditLocation(LocationSample(coordinate: point(meters), accuracy: accuracy, timestamp: Date().addingTimeInterval(-age)))
+        }
+        stand(500); XCTAssertFalse(model.tripStartsElsewhere, "A walk to the start is still a start")
+        stand(5_000); XCTAssertTrue(model.tripStartsElsewhere)
+        stand(5_000, age: 600); XCTAssertTrue(model.tripStartsElsewhere, "Standing still without a new fix does not swap the buttons")
+        stand(5_000, age: 3_600); XCTAssertFalse(model.tripStartsElsewhere, "An old position says nothing about now")
+        stand(1_000, accuracy: 1_000); XCTAssertFalse(model.tripStartsElsewhere, "A rough fix is not proof of being far away")
+        model.location.auditLocation(LocationSample(coordinate: Coordinate(latitude: 22.63, longitude: 120.30), accuracy: 5, timestamp: Date()))
+        XCTAssertFalse(model.tripStartsElsewhere, "Nothing can be planned from outside the service area")
+        stand(5_000); model.planner.begin()
+        XCTAssertFalse(model.tripStartsElsewhere, "A trip under way keeps its navigation")
+    }
     func testLiveActivityCarriesTheExitSignInsteadOfASentence() throws {
         let date = Date(), model = TransitAppModel()
         defer { model.finishJourney() }

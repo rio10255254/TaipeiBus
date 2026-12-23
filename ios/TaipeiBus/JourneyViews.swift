@@ -59,6 +59,12 @@ struct JourneyPlanningView: View {
         Text(text).liveFont(.footnote, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
             .padding(.top, (Metrics.section - Metrics.gap) * scale).padding(.horizontal, Metrics.inset)
     }
+    /// Plans the same destination again from where the rider is, and shows the new routes on the map.
+    private func startFromHere() {
+        Haptics.selection()
+        model.clearWalkingMap(); showingItinerary = false; collapse()
+        planner.useLocation(location.usableCoordinate, metadata: model.metadata); location.request()
+    }
     private var searchContext: Coordinate? {
         planner.usingLocation ? location.usableCoordinate ?? location.displayCoordinate : planner.origin?.coordinate
     }
@@ -91,7 +97,7 @@ struct JourneyPlanningView: View {
                                 guard planner.started else { return }
                                 if case .walk(let index) = planner.currentStep { model.showWalkOnMap(index) }
                                 dismiss()
-                            })
+                            }, away: model.tripStartsElsewhere, startHere: startFromHere)
                         }
                     }
                 }.padding(.horizontal, 16 * CGFloat(live.appearance.spacingScale)).padding(.vertical, 12 * CGFloat(live.appearance.spacingScale))
@@ -113,16 +119,23 @@ struct JourneyPlanningView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .bottomActionBar(!searchingPlaces && showingItinerary && !planner.started && planner.selected != nil && planner.scheduledDeparture == nil) {
-                Button {
-                    planner.begin()
-                    guard planner.started else { return }
-                    if case .walk(let index) = planner.currentStep { model.showWalkOnMap(index) }
-                    dismiss()
-                } label: {
-                    Label(AppText.text("出發"), systemImage: "location.fill")
-                        .liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 52)
-                }.buttonStyle(MapActionStyle(prominent: true, tint: MapChrome.go)).accessibilityIdentifier("journey-start-navigation")
-                    .disabled(planner.selected.map { !planner.canUse($0) } ?? true)
+                if model.tripStartsElsewhere {
+                    Button(action: startFromHere) {
+                        Label(AppText.text("從目前位置出發"), systemImage: "location.fill")
+                            .liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 52)
+                    }.buttonStyle(MapActionStyle(prominent: true)).accessibilityIdentifier("journey-start-here")
+                } else {
+                    Button {
+                        planner.begin()
+                        guard planner.started else { return }
+                        if case .walk(let index) = planner.currentStep { model.showWalkOnMap(index) }
+                        dismiss()
+                    } label: {
+                        Label(AppText.text("出發"), systemImage: "location.fill")
+                            .liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 52)
+                    }.buttonStyle(MapActionStyle(prominent: true, tint: MapChrome.go)).accessibilityIdentifier("journey-start-navigation")
+                        .disabled(planner.selected.map { !planner.canUse($0) } ?? true)
+                }
             }
             .navigationTitle(editingOrigin ? AppText.text("出發地") : searchingPlaces ? AppText.text("目的地") : planner.started || showingItinerary ? AppText.text("行程") : AppText.text("路線"))
             .navigationBarTitleDisplayMode(.inline)
@@ -1202,6 +1215,9 @@ struct JourneyOptionsView: View {
     var expand: () -> Void = {}
     var showSteps: () -> Void = {}
     var go: (JourneyOption) -> Void = { _ in }
+    /// The trip starts across town: it is previewed or planned again from here, not set out on.
+    var away = false
+    var startHere: () -> Void = {}
     private var spacious: Bool { dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 }
     /// Until a route is confirmed nothing is selected and the first one fills the card: it is not listed again below.
     private var comparisons: [JourneyOption] {
@@ -1278,8 +1294,13 @@ struct JourneyOptionsView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         summary(option, at: date, compact: true)
                         HStack(spacing: 12) {
-                            stepsButton(option).frame(maxWidth: .infinity)
-                            goButton(option).frame(maxWidth: .infinity)
+                            if away {
+                                startHereButton(option).frame(maxWidth: .infinity)
+                                previewButton(option).frame(maxWidth: .infinity)
+                            } else {
+                                stepsButton(option).frame(maxWidth: .infinity)
+                                goButton(option).frame(maxWidth: .infinity)
+                            }
                         }
                     }.padding(16).background(Color(uiColor: .tertiarySystemFill), in: live.shape(.panel))
                 } else {
@@ -1405,9 +1426,37 @@ struct JourneyOptionsView: View {
     }
     private func compactActions(_ option: JourneyOption) -> some View {
         VStack(spacing: 6) {
-            goButton(option).frame(width: 66, height: 62)
-            stepsButton(option).frame(width: 66, height: 48)
+            if away {
+                previewButton(option).frame(width: 66, height: 46)
+                startHereButton(option).frame(width: 66, height: 64)
+            } else {
+                goButton(option).frame(width: 66, height: 62)
+                stepsButton(option).frame(width: 66, height: 48)
+            }
         }.frame(width: 66)
+    }
+    /// The same steps page as 步驟, as the main action.
+    private func previewButton(_ option: JourneyOption) -> some View {
+        Button { planner.select(option); showSteps() } label: {
+            Text(AppText.text("預覽")).liveFont(.body, weight: .bold).lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 46)
+                .foregroundStyle(.white).background(Color(liveHex: live.appearance.accentColor), in: live.shape(.row))
+                .contentShape(live.shape(.row))
+        }.buttonStyle(PhonePressStyle())
+            .disabled(!option.verified).opacity(option.verified ? 1 : 0.42)
+            .accessibilityLabel(AppText.text("預覽此路線"))
+            .accessibilityIdentifier("journey-steps-" + option.id)
+    }
+    private func startHereButton(_ option: JourneyOption) -> some View {
+        Button(action: startHere) {
+            VStack(spacing: 2) {
+                Image(systemName: "location.fill").liveFont(.footnote, weight: .semibold)
+                Text(AppText.text("從目前\n位置出發")).liveFont(.caption, weight: .semibold)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+            }.padding(.horizontal, 3)
+        }.buttonStyle(MapTileStyle())
+            .accessibilityLabel(AppText.text("從目前位置出發"))
+            .accessibilityIdentifier("journey-start-here-" + option.id)
     }
     private func goButton(_ option: JourneyOption) -> some View {
         Button { go(option) } label: {

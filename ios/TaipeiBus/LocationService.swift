@@ -108,6 +108,12 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
 #if DEBUG
     private var auditLocationEnabled = false
+    private var pinned: Coordinate?
+    /// Every later fix keeps its time and accuracy but reports this place.
+    func pinForTest(_ place: Coordinate) {
+        pinned = place
+        accept(LocationSample(coordinate: place, accuracy: 5, timestamp: Date()))
+    }
     func auditLocation(_ value: LocationSample, notify: Bool = false) {
         auditLocationEnabled = true; sample = value
         coordinate = value.coordinate; accuracy = value.accuracy; updatedAt = value.timestamp; revision += 1
@@ -257,7 +263,12 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         LocationSample(coordinate: Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude),
                        accuracy: location.horizontalAccuracy, timestamp: location.timestamp)
     }
-    private func accept(_ value: LocationSample) {
+    private func accept(_ received: LocationSample) {
+#if DEBUG
+        let value = pinned.map { LocationSample(coordinate: $0, accuracy: received.accuracy, timestamp: received.timestamp) } ?? received
+#else
+        let value = received
+#endif
         guard authorized, value.shouldReplace(sample, at: Date()) else { return }
         guard value != sample else { return }
         sample = value; coordinate = value.coordinate; accuracy = value.accuracy; updatedAt = value.timestamp

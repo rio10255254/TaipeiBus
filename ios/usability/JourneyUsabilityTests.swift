@@ -1120,7 +1120,7 @@ final class NavigationOptimizationUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for: [test], timeout: 150), .completed)
     }
     func testRealNeihuOptionsHaveVerifiedWalkingSeparateWaitsAndArrivalClocks() {
-        launch(["--test-journey-selection", "--test-map-controls", "--preview-neihu-planning"])
+        launch(["--test-journey-selection", "--test-map-controls", "--preview-neihu-planning", "--test-stand-at-origin"])
         waitTiming { ($0["checking"] as? Bool) == false && ($0["options"] as? [[String: Any]] ?? []).count > 0 }
         // Before a trip starts the route pages carry their own full-list button; the trip
         // button only appears once a route is chosen (see MixedRouteMenuUsabilityTests).
@@ -1313,7 +1313,7 @@ final class EnglishModeUsabilityTests: JourneyUsabilityTestBase {
         capture("english-no-selected-bus-still-has-chinese-alighting-sign")
     }
     func testEnglishRealNeihuOptionsFitAndShowTravelWaitAndArrival() {
-        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
+        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning", "--test-stand-at-origin"])
         // Planning begins after the first live poll, which took over a minute on a busy machine.
         XCTAssertTrue(firstOption.waitForExistence(timeout: 150))
         waitForConfirmedChoices()
@@ -1533,7 +1533,7 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 160), .completed)
     }
     func testRealRouteChoicesOpenStepsAndReturnBeforeStarting() {
-        launch(["--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
+        launch(["--test-map-controls", "--test-journey-selection", "--preview-neihu-planning", "--test-stand-at-origin"])
         XCTAssertTrue(button("journey-all-options").waitForExistence(timeout: 90)); waitForChoices()
         button("journey-all-options").tap()
         let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-option-"))
@@ -1594,15 +1594,14 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         selectOptionAndStart(firstOption)
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
-        // The phone stands across town from this trip's origin. Once its position is confirmed the walk is
-        // measured from there and the map shows all of it, too far out for the sign.
-        let sign = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let state = self.camera(), shown = (state["exitSignsShown"] as? Int ?? 0) > 0
-            let street = (state["zoom"] as? Double ?? 0) >= 15
-            return street ? shown : !shown && (state["walkingRemainingMeters"] as? Double ?? 0) > 1_500
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [sign], timeout: 20), .completed,
-                       "At street scale the exit to enter by stands on the map: " + String(describing: camera()))
+        // At some hours a bus from the street is the better trip; only a station has exits.
+        if (camera()["selectedJourney"] as? String ?? "").hasPrefix("metro:") {
+            let sign = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (self.camera()["exitSignsShown"] as? Int ?? 0) > 0
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [sign], timeout: 20), .completed,
+                           "The exit to enter by stands on the map: " + String(describing: camera()))
+        }
         sleep(1)
         capture("clear-real-start-walking-on-map")
         button("journey-options").tap()
@@ -1610,8 +1609,36 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         button("journey-back").tap()
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
     }
+    /// The phone stands across town from the trip's start: nothing sets out on it, and one tap plans it from here.
+    private func startsAcrossTown(english: Bool) {
+        launch((english ? ["--test-language", "en"] : []) + ["--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
+        let language = english ? "en" : "zh"
+        XCTAssertTrue(button("journey-all-options").waitForExistence(timeout: 90)); waitForChoices()
+        let here = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-start-here-")).firstMatch
+        let go = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-go-")).firstMatch
+        XCTAssertTrue(here.waitForExistence(timeout: 15)); XCTAssertTrue(here.isHittable)
+        XCTAssertGreaterThanOrEqual(here.frame.height, 44)
+        XCTAssertFalse(go.exists, "A trip that starts across town is not set out on")
+        capture("clear-away-\(language)-card")
+        openSelectedSteps()
+        XCTAssertTrue(button("journey-start-here").waitForExistence(timeout: 10))
+        XCTAssertFalse(button("journey-start-navigation").exists)
+        XCTAssertEqual(ready()["started"] as? Bool, false, "A preview does not start navigation")
+        capture("clear-away-\(language)-steps")
+        button("journey-start-here").tap()
+        XCTAssertTrue(go.waitForExistence(timeout: 120), "Planned from here, the trip can be set out on")
+        XCTAssertFalse(here.exists)
+        XCTAssertEqual(ready()["started"] as? Bool, false, "Planning again leaves the choice of route to the rider")
+        waitForChoices()
+        capture("clear-away-\(language)-planned-from-here")
+        go.tap()
+        XCTAssertTrue(button("journey-end").waitForExistence(timeout: 15))
+        XCTAssertEqual(ready()["started"] as? Bool, true)
+    }
+    func testTripAcrossTownIsPreviewedOrPlannedFromHere() { startsAcrossTown(english: false) }
+    func testEnglishTripAcrossTownIsPreviewedOrPlannedFromHere() { startsAcrossTown(english: true) }
     func testEnglishChoicesAndStepsRetainChineseSignNames() {
-        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
+        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning", "--test-stand-at-origin"])
         XCTAssertTrue(button("journey-all-options").waitForExistence(timeout: 90)); waitForChoices()
         button("journey-all-options").tap()
         XCTAssertTrue(firstOption.waitForExistence(timeout: 10)); XCTAssertTrue(firstOption.isHittable)

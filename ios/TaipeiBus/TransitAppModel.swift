@@ -1387,6 +1387,19 @@ final class TransitAppModel: ObservableObject {
         }
         return nil
     }
+    /// The shown trip starts too far from the rider to be set out on now: it was looked up for later or for
+    /// someone else. It can be previewed, or planned again from here. Without a recent position, or outside
+    /// the service area where nothing can be planned from here, Go stays.
+    var tripStartsElsewhere: Bool {
+#if DEBUG
+        // Fixed interface scenarios stand in for a rider who is already at their start.
+        if previewNotice != nil { return false }
+#endif
+        guard !planner.started, !planner.usingLocation, planner.scheduledDeparture == nil,
+              let start = planner.origin?.coordinate, let here = location.coordinate, here.isInServiceArea,
+              let updated = location.updatedAt, Date().timeIntervalSince(updated) < 15 * 60 else { return false }
+        return here.distance(to: start) - (location.accuracy ?? 0) > 1_500
+    }
     func updateWalkingLocation() {
         if stationWalk.isActive {
             location.setWalkingNavigation(true)
@@ -2399,6 +2412,7 @@ final class TransitAppModel: ObservableObject {
             return
         } else if arguments.contains("--preview-neihu-planning") {
             guard let station = metadata.stationSearch.search("內湖站", near: Coordinate(latitude: 25.0837, longitude: 121.5947)).first else { return }
+            if arguments.contains("--test-stand-at-origin") { location.pinForTest(station.coordinate) }
             planner.setOrigin(TravelPlace(name: station.name, address: station.bearingLabel, coordinate: station.coordinate, englishName: station.englishName), metadata: metadata)
             let target = Coordinate(latitude: 25.0416, longitude: 121.5438)
             let english = metadata.stationSearch.search("捷運忠孝復興站", near: target).first?.englishName
