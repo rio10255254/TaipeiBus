@@ -376,10 +376,18 @@ struct NativeBusMap: UIViewRepresentable {
             style.addSource(tripStops); tripStopsSource = tripStops
             installMarkerImages(style)
             let tripDots = MLNSymbolStyleLayer(identifier: "journey-stop-dots", source: tripStops)
-            tripDots.predicate = NSPredicate(format: "waypoint != 1")
+            tripDots.predicate = NSPredicate(format: "waypoint != 1 AND waypoint != 3")
             tripDots.iconImageName = NSExpression(forKeyPath: "icon")
             tripDots.iconAllowsOverlap = NSExpression(forConstantValue: true)
             style.addLayer(tripDots)
+            // The exit to use matters on the street. Farther out its sign lies under the station's own
+            // marker, with only yellow edges showing.
+            let entranceSigns = MLNSymbolStyleLayer(identifier: "journey-entrance-signs", source: tripStops)
+            entranceSigns.predicate = NSPredicate(format: "waypoint == 3")
+            entranceSigns.minimumZoomLevel = 15
+            entranceSigns.iconImageName = NSExpression(forKeyPath: "icon")
+            entranceSigns.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            style.addLayer(entranceSigns)
             // Boarding, transfer and alighting stops always show. Intermediate stops appear once
             // the street is close enough and only where they do not crowd each other or an endpoint.
             let waypointDots = MLNSymbolStyleLayer(identifier: "journey-waypoint-dots", source: tripStops)
@@ -1139,6 +1147,7 @@ struct NativeBusMap: UIViewRepresentable {
                     // The sign alone: the station's own label is right beside it.
                     add(access.entering ? leg.to : leg.from, id: id, title: "")
                     features[id]?.attributes["icon"] = exitSign(access.exit, entering: access.entering)
+                    features[id]?.attributes["waypoint"] = 3
                 } else if let instruction = leg.stationInstruction {
                     let endpoint = option.rides.indices.contains(index) ? leg.to : leg.from
                     let id = "entrance:\(index)"
