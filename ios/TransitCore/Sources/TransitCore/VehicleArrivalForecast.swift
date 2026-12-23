@@ -291,11 +291,30 @@ public struct VehicleArrivalForecast: Sendable {
         let route = metadata.route(bus.routeID) ?? BusRoute(id: bus.routeID, parentID: bus.parentRouteID, name: "", variantName: "", departure: "", destination: "")
         let inService = movingHistory || (bus.hasSpeed && bus.speed >= 5) || along > firstAlong + 150
         let live = TravelTimeModel.liveEstimates(estimates, at: date)
+        /// What a time to a stop `distance` metres ahead rests on, when each segment is timed by the shared rule
+        /// and this bus's own pace.
+        func ownEvidence(seconds: Double, distance: Double, learned: Int, profiled: Int, estimated: Int,
+                         fallback: Int) -> VehicleArrivalPrediction.Evidence {
+            // A short movement sample cannot describe distant traffic or extrapolate a terminal dwell over the whole route.
+            let withinObservedHorizon = seconds <= 900 && distance <= max(1_200, observedDistance * 4 + 40)
+            // One fresh moving GPS report can provide a short-range estimate before
+            // history matures. Never extend a terminal layover or a 50-minute crawl
+            // across the route, and never use a straight-line distance to the stop.
+            let localGPS = age <= 30 && inService && bus.hasSpeed && (5...80).contains(bus.speed) &&
+                seconds <= 600 && distance <= 2_500
+            return age > 30 ? .limited :
+                fallback == 0 && profiled + estimated > 0 ? (estimated > profiled ? .officialEstimates : .officialProfile) :
+                learned > 0 && fallback == 0 ? .roadHistory : matureHistory && withinObservedHorizon ? .recentMovement :
+                localGPS ? .routeProgress : .limited
+        }
         // One walk along the remaining segments by the shared rule. Segments without crossings, an official
         // profile or official estimates take this bus's own pace, or with `cityPace` the city's pace for the hour.
         func walk(cityPace: Bool) -> (seconds: Double, variance: Double, learned: Int, profiled: Int, estimated: Int,
-                                      fallback: Int, paced: Double)? {
+                                      fallback: Int, paced: Double, reached: Double)? {
             var seconds = 0.0, variance = 0.0, learned = 0, profiled = 0, estimated = 0, fallback = 0, paced = 0.0
+            // The time to the last stop before the target that this bus's own evidence still describes.
+            var reached = 0.0
+            let leads = along < firstAlong
             for index in journey.anchors.indices.dropFirst().prefix(target) {
                 let start = journey.anchors[index - 1].match.along * Double(journey.direction)
                 let end = journey.anchors[index].match.along * Double(journey.direction)
@@ -337,30 +356,30 @@ public struct VehicleArrivalForecast: Sendable {
                 case .cityPace: fallback += 1; paced += segment.seconds
                 }
                 seconds += segment.seconds; variance += segment.margin * segment.margin
+                if !cityPace, index < target, ownEvidence(seconds: seconds, distance: end - along, learned: learned, profiled: profiled,
+                                                          estimated: estimated, fallback: fallback + (leads ? 1 : 0)) != .limited {
+                    reached = seconds
+                }
             }
             if target == 0 || along < firstAlong {
                 guard let pace = speed ?? (allowTypicalWhenStopped || cityPace ? tuning.typicalSpeed : nil) else { return nil }
                 let leading = (target == 0 ? progress.distance : firstAlong - along) * tuning.paceFactor(at: date.addingTimeInterval(seconds))
                 seconds += leading / pace; variance += pow(leading / pace * speedVariation, 2); fallback += 1
+                if reached > 0 { reached += leading / pace }
             }
-            return seconds > 0 ? (seconds, variance, learned, profiled, estimated, fallback, paced) : nil
+            return seconds > 0 ? (seconds, variance, learned, profiled, estimated, fallback, paced, reached) : nil
         }
         guard var timed = walk(cityPace: false) else { return nil }
-        // A short movement sample cannot describe distant traffic or extrapolate a terminal dwell over the whole route.
-        let withinObservedHorizon = timed.seconds <= 900 && progress.distance <= max(1_200, observedDistance * 4 + 40)
-        // One fresh moving GPS report can provide a short-range estimate before
-        // history matures. Never extend a terminal layover or a 50-minute crawl
-        // across the route, and never use a straight-line distance to the stop.
-        let localGPS = age <= 30 && inService && bus.hasSpeed && (5...80).contains(bus.speed) &&
-            timed.seconds <= 600 && progress.distance <= 2_500
-        var evidence: VehicleArrivalPrediction.Evidence = age > 30 ? .limited :
-            timed.fallback == 0 && timed.profiled + timed.estimated > 0 ? (timed.estimated > timed.profiled ? .officialEstimates : .officialProfile) :
-            timed.learned > 0 && timed.fallback == 0 ? .roadHistory : matureHistory && withinObservedHorizon ? .recentMovement :
-            localGPS ? .routeProgress : .limited
+        var evidence = ownEvidence(seconds: timed.seconds, distance: progress.distance, learned: timed.learned,
+            profiled: timed.profiled, estimated: timed.estimated, fallback: timed.fallback)
         if evidence == .limited, isUnderWay(bus, journey: journey, at: date), let city = walk(cityPace: true) {
             // This bus's own pace would be extrapolated past what it describes (a bus held at a light made
             // distant stops 5–12 minutes late): the segments without evidence take the city's pace instead.
+            // A bus slower than the city would then reach this stop before a nearer one timed by its own pace,
+            // so the change of rule never goes back behind that stop.
+            let reached = timed.reached
             timed = city; evidence = .cityPace
+            timed.seconds = max(city.seconds, reached)
         }
         // Do not count down a stopped bus, or manufacture an arrival after GPS updates cease.
         let elapsed = bus.hasSpeed && bus.speed >= 5 ? min(age, 15, timed.seconds * 0.1) : 0

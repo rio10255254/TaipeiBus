@@ -80,6 +80,21 @@ final class ArrivalIntegrityTests: XCTestCase {
         return VehicleTracker.accept(raw, previous: nil, metadata: metadata, now: date)
     }
 
+    func testASlowBusNeverReachesAFartherStopFirst() throws {
+        // Crawling at 6 km/h: its own pace times the near stops, the city's faster one those beyond ten minutes.
+        let (metadata, _) = source(count: 32, boarding: 20)
+        let slow = bus(along: 420, speed: 6, metadata: metadata)
+        var forecast = VehicleArrivalForecast(); forecast.ingest([slow], metadata: metadata, at: now)
+        let journey = try XCTUnwrap(metadata.journey(routeID: "operator-a", direction: "0"))
+        var previous = -1.0, evidence = Set<VehicleArrivalPrediction.Evidence>()
+        for stop in journey.upcoming(vehicle: slow, at: now) {
+            guard let value = forecast.prediction(slow, stopID: stop.stop.id, metadata: metadata, at: now) else { continue }
+            XCTAssertGreaterThanOrEqual(value.seconds, previous, stop.stop.name)
+            previous = value.seconds; evidence.insert(value.evidence)
+        }
+        XCTAssertTrue(evidence.isSuperset(of: [.routeProgress, .cityPace]), "Both rules must be exercised: \(evidence)")
+    }
+
     func testEveryBusUnderWayGetsATimeAndTheNextOneTheOfficialEstimate() throws {
         // About four kilometres and twenty stops from the boarding stop: too far for this bus's own short pace.
         let (metadata, ride) = source(count: 32, boarding: 20)
