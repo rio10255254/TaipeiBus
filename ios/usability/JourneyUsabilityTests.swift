@@ -1045,6 +1045,10 @@ final class CityFleetUsabilityTests: JourneyUsabilityTestBase {
         wait("Actual city fleet retains gray bus bodies") {
             ($0["cityMode"] as? Bool) == true && ($0["fleetCompactModels"] as? Int ?? 0) > 0 && ($0["zoom"] as? Double ?? 99) < 15
         }
+        wait("With only the search bar at the bottom, the fleet is framed in the whole map above it") {
+            guard $0["cameraMoving"] as? Bool == false, let open = $0["routeViewport"] as? [String: Any] else { return false }
+            return (open["y"] as? Double ?? 0) + (open["height"] as? Double ?? 0) > self.map.frame.height - 190
+        }
         capture("city-official-live-fleet")
         XCTAssertFalse(app.staticTexts["2500 輛壓力測試資料"].exists)
         let details = XCTAttachment(string: String(describing: camera()))

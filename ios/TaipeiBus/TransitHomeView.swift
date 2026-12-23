@@ -383,7 +383,7 @@ struct TransitHomeView: View {
     private var presentedMap: some View {
         mapContent
         .tint(Color(liveHex: live.appearance.accentColor))
-        .onPreferenceChange(MapBottomControlsHeightKey.self) { bottomControlsHeight = $0 }
+        .onPreferenceChange(MapBottomControlsHeightKey.self) { height in if height > 0, abs(height - bottomControlsHeight) > 0.5 { bottomControlsHeight = height } }
         .onPreferenceChange(InstructionBannerHeightKey.self) { height in if abs(height - bannerHeight) > 0.5 { bannerHeight = height } }
         .onChange(of: purchases.hasPro) { _,_ in model.applyPersonalPreferences() }
         .onChange(of: commutes.preference) { _,_ in model.applyPersonalPreferences() }
@@ -668,7 +668,9 @@ private struct InstructionBannerHeightKey: PreferenceKey {
 }
 
 private struct MapBottomControlsHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 210
+    // Views that report no height count as the default, so anything above zero hides a smaller real height:
+    // the home map was framed as if a 210-point panel covered it.
+    static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
