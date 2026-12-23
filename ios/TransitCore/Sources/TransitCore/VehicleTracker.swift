@@ -33,7 +33,11 @@ public enum VehicleTracker {
         }
         let journey = metadata.journey(routeID: vehicle.routeID, direction: vehicle.direction)
         if let line = metadata.line(vehicle.routeID, direction: vehicle.direction) {
-            let from = old.flatMap { $0.roadMatch ?? ($0.aligned ? line.match($0.coordinate, heading: nil) : nil) }
+            // The route's shape may have been refreshed since the last fix; find the old place on this one.
+            let from = old.flatMap { old in
+                old.roadMatch.flatMap(line.own) ??
+                    (old.aligned ? line.match(old.coordinate, heading: nil, alongRange: journey?.range) : nil)
+            }
             let context = interval <= 60 && !reacquired ? from : nil
             let direction = journey?.direction ?? old?.travelDirection ?? 0
             let travelLimit = interval.isFinite ? 60 + interval * 28 : nil

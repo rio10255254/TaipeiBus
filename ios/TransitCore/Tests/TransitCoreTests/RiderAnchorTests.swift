@@ -34,6 +34,17 @@ final class RiderAnchorTests: XCTestCase {
         XCTAssertEqual(anchored.heading, 90, accuracy: 1)
     }
 
+    func testPlacesFromBeforeTheRouteShapeWasRefreshedAreFoundAgain() throws {
+        // The bus and the last anchor were placed on 30 short segments; the refreshed shape has one.
+        let refreshed = RouteLine(coordinates: [point(0), point(3_000)]), fix = date.addingTimeInterval(20)
+        let anchored = try XCTUnwrap(RiderAnchor.anchor(bus(at: 1_500), rider: point(1_760), accuracy: 10, fixedAt: fix,
+            previous: line.match(point(1_600), heading: nil), line: refreshed, journey: nil, now: fix))
+        XCTAssertEqual(anchored.roadMatch?.segment, 0)
+        XCTAssertEqual(anchored.roadMatch?.along ?? 0, 1_760, accuracy: 2)
+        XCTAssertLessThan(anchored.path.first?.distance(to: point(1_500)) ?? 99, 2)
+        XCTAssertLessThan(anchored.path.last?.distance(to: point(1_760)) ?? 99, 2)
+    }
+
     func testImpreciseStaleOrOlderFixesAreIgnored() {
         XCTAssertNil(anchor(bus(at: 500), rider: 600, accuracy: 120))
         XCTAssertNil(anchor(bus(at: 500, seconds: 30), rider: 600, after: 20), "A fix older than the feed adds nothing")

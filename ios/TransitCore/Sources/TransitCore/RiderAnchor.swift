@@ -17,7 +17,9 @@ public enum RiderAnchor {
               (-2...maximumFixAge).contains(now.timeIntervalSince(fixedAt)),
               fixedAt > bus.observedAt else { return nil }
         let direction = journey?.direction ?? bus.travelDirection
-        let reported = bus.roadMatch ?? line.match(bus.coordinate, heading: nil, travelDirection: direction, alongRange: journey?.range)
+        // Places kept from before the route's shape was refreshed do not count on this one.
+        let previous = previous.flatMap(line.own)
+        let reported = bus.roadMatch.flatMap(line.own) ?? line.match(bus.coordinate, heading: nil, travelDirection: direction, alongRange: journey?.range)
         guard let match = line.match(rider, heading: nil, previous: previous ?? reported,
                                      travelDirection: direction, alongRange: journey?.range),
               match.distance <= maximumRouteDistance else { return nil }
