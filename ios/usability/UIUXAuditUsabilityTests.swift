@@ -562,6 +562,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             settle(1); review("audit-11a-place-card")
             if tap(button("place-card-route"), "route to the place", timeout: 4) {
                 settle(6); review("audit-11b-route-to-place")
+                note("a place around the corner is walked to", button("journey-go-walking").waitForExistence(timeout: 20))
                 if !tap(button("journey-close"), "close the route", timeout: 5) { app.swipeDown(velocity: .fast) }
                 settle(2)
             }

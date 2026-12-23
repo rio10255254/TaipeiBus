@@ -1390,13 +1390,16 @@ final class JourneyPlannerModel: ObservableObject {
             selected += MultimodalPlanner.balanced(ordered.filter { !leading.contains($0.id) },
                                                    limit: max(0, budget.verification - selected.count))
             if !complete { selected = Array(selected.filter { $0.bikeConnections.isEmpty }.prefix(1)) }
-            if selected.isEmpty, !complete { selected = Array(ordered.filter { $0.bikeConnections.count <= 1 }.prefix(1)) }
+            // Around the corner, the first answer is to walk, not a bus one stop down the road.
+            let distance = origin.coordinate.distance(to: destination.coordinate), nearby = distance <= preferences.walkingOnlyMeters
+            if nearby, !complete { selected = [] }
+            else if selected.isEmpty, !complete { selected = Array(ordered.filter { $0.bikeConnections.count <= 1 }.prefix(1)) }
             let building = ProcessInfo.processInfo.systemUptime
             var pending = selected.filter { trip in !verifiedPool.contains { $0.id == trip.id } }
                 .map { option($0, metadata: metadata, origin: origin, destination: destination) }
             Self.recordSlow("options count=\(pending.count)", since: building)
             connectionBases.merge(Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })) { _, new in new }
-            if complete, !verifiedPool.contains(where: { $0.walkingOnly }), origin.coordinate.distance(to: destination.coordinate) <= max(preferences.walkingOnlyMeters, 2_000) {
+            if complete || nearby, !verifiedPool.contains(where: { $0.walkingOnly }), distance <= max(preferences.walkingOnlyMeters, 2_000) {
                 pending.insert(JourneyOption(id: "walking", trip: nil,
                     walks: [WalkingLeg(from: origin.coordinate, to: destination.coordinate)]), at: 0)
             }
