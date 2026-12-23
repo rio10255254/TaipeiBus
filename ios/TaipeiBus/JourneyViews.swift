@@ -59,6 +59,27 @@ struct JourneyPlanningView: View {
         Text(text).liveFont(.footnote, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
             .padding(.top, (Metrics.section - Metrics.gap) * scale).padding(.horizontal, Metrics.inset)
     }
+    /// The steps page shows one route only, so a better one found meanwhile is offered above its action.
+    @ViewBuilder private var betterRouteOffer: some View {
+        if let better = planner.better, let option = planner.options.first(where: { $0.id == better.id }) {
+            Button {
+                model.clearWalkingMap(); planner.select(option); showingItinerary = false; collapse()
+            } label: {
+                HStack(spacing: 8) {
+                    Text(AppText.text("有更好的路線")).liveFont(.subheadline, weight: .semibold)
+                    BetterRouteTag(gain: better.gain)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").liveFont(.caption, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
+                }.padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Color(uiColor: .tertiarySystemFill), in: live.shape(.row))
+                    .modifier(BetterRouteOutline(active: true, corner: .row))
+                    .contentShape(live.shape(.row))
+            }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("journey-better-route")
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
     /// Plans the same destination again from where the rider is, and shows the new routes on the map.
     private func startFromHere() {
         Haptics.selection()
@@ -118,7 +139,10 @@ struct JourneyPlanningView: View {
             }
             }
             .scrollDismissesKeyboard(.interactively)
+            .modifier(BetterRouteAlerts(planner: planner))
             .bottomActionBar(!searchingPlaces && showingItinerary && !planner.started && planner.selected != nil && planner.scheduledDeparture == nil) {
+                VStack(spacing: 10) {
+                betterRouteOffer
                 if model.tripStartsElsewhere {
                     Button(action: startFromHere) {
                         Label(AppText.text("從目前位置出發"), systemImage: "location.fill")
@@ -136,6 +160,7 @@ struct JourneyPlanningView: View {
                     }.buttonStyle(MapActionStyle(prominent: true, tint: MapChrome.go)).accessibilityIdentifier("journey-start-navigation")
                         .disabled(planner.selected.map { !planner.canUse($0) } ?? true)
                 }
+                }.smoothChanges(planner.better)
             }
             .navigationTitle(editingOrigin ? AppText.text("出發地") : searchingPlaces ? AppText.text("目的地") : planner.started || showingItinerary ? AppText.text("行程") : AppText.text("路線"))
             .navigationBarTitleDisplayMode(.inline)
@@ -1203,6 +1228,67 @@ private struct JourneyRouteChain: View {
     }
 }
 
+/// What a better route gains, on the route itself, where its quiet label would otherwise be.
+struct BetterRouteTag: View {
+    @Environment(\.liveSettings) private var live
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    let gain: String
+    @State private var arrived = false
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.up").symbolEffect(.bounce, value: arrived)
+            Text(gain).monospacedDigit()
+        }.liveFont(.caption, weight: .bold).lineLimit(1).fixedSize()
+            // Small letters on the accent read better dark, as on the yellow exit signs.
+            .foregroundStyle(Color.black.opacity(0.88))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Color(liveHex: live.appearance.accentColor), in: Capsule())
+            .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
+            .onAppear { if !InterfaceMotion.reduced(systemReduceMotion) { arrived = true } }
+    }
+}
+/// An outline that draws itself once around a route that has just become the better one.
+private struct BetterRouteOutline: ViewModifier {
+    @Environment(\.liveSettings) private var live
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    let active: Bool
+    let corner: MapChrome.Corner
+    @State private var drawn: CGFloat = 0
+    func body(content: Content) -> some View {
+        content.overlay {
+            live.shape(corner).inset(by: 1).trim(from: 0, to: drawn)
+                .stroke(Color(liveHex: live.appearance.accentColor), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .opacity(drawn > 0 ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .onChange(of: active, initial: true) { _, active in
+            withAnimation(InterfaceMotion.reduced(systemReduceMotion) ? nil : active ? .smooth(duration: 0.8) : InterfaceMotion.content) {
+                drawn = active ? 1 : 0
+            }
+        }
+    }
+}
+/// One light tap and one spoken line when a better route turns up, whichever page of the panel is open.
+private struct BetterRouteAlerts: ViewModifier {
+    @ObservedObject var planner: JourneyPlannerModel
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: planner.better, initial: true) { _, route in
+                guard let route, planner.shouldAlert(route) else { return }
+                Haptics.prompt()
+                UIAccessibility.post(notification: .announcement, argument: AppText.text("有更好的路線：%@", route.gain))
+            }
+            .task(id: planner.promoted) {
+                guard let route = planner.promoted else { return }
+                if planner.shouldAlert(route) {
+                    Haptics.prompt()
+                    UIAccessibility.post(notification: .announcement, argument: AppText.text("已換成更好的路線：%@", route.gain))
+                }
+                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                planner.finishPromotion(route)
+            }
+    }
+}
+
 struct JourneyOptionsView: View {
     @Environment(\.liveSettings) private var live
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -1303,12 +1389,13 @@ struct JourneyOptionsView: View {
                             }
                         }
                     }.padding(16).background(Color(uiColor: .tertiarySystemFill), in: live.shape(.panel))
+                        .modifier(BetterRouteOutline(active: planner.promoted?.id == option.id, corner: .panel))
                 } else {
                 // Keep the actions outside the paging collection. Its gesture handling and
                 // recycled pages must never swallow a Steps/Go tap during a clock update.
                 HStack(spacing: 12) {
                 TabView(selection: Binding(get: { planner.selectedID ?? planner.options.first?.id ?? "" }, set: { id in
-                    if id != planner.selectedID, let option = planner.options.first(where: { $0.id == id }) { planner.select(option) }
+                    if !planner.justPromoted, id != planner.selectedID, let option = planner.options.first(where: { $0.id == id }) { planner.select(option) }
                 })) {
                     ForEach(planner.featuredOptions) { option in compactSummary(option, at: date).tag(option.id) }
                 }
@@ -1321,6 +1408,7 @@ struct JourneyOptionsView: View {
                 .frame(height: previewHeight * CGFloat(max(1, live.appearance.textScale)) + (live.language == .english ? 22 : 0))
                 .padding(14)
                 .background(Color(uiColor: .tertiarySystemFill), in: live.shape(.panel))
+                .modifier(BetterRouteOutline(active: planner.promoted != nil, corner: .panel))
                 .padding(.horizontal, 1)
                 }
                 if !comparisons.isEmpty {
@@ -1358,8 +1446,8 @@ struct JourneyOptionsView: View {
                         .accessibilityLabel(AppText.text("全部路線"))
                         .accessibilityValue("\(planner.options.count)")
                         .accessibilityIdentifier("journey-all-options")
-                    // Return to the first recommendation without replacing the inspected map automatically.
-                    if planner.comparisonChanged, !planner.checkingWalks {
+                    // Return to the recommendation passed over earlier. One found since then lights up itself.
+                    if planner.comparisonChanged, !planner.checkingWalks, planner.better == nil {
                         Button { planner.refreshRecommendations() } label: {
                             Label(AppText.text("查看推薦"), systemImage: "arrow.uturn.backward")
                                 .liveFont(.caption, weight: .semibold).lineLimit(1).padding(.horizontal, 10).frame(minHeight: 32)
@@ -1373,7 +1461,7 @@ struct JourneyOptionsView: View {
 
                 }.padding(.top, 4)
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome,
-                           value: planner.comparisonChanged && !planner.checkingWalks)
+                           value: planner.comparisonChanged && !planner.checkingWalks && planner.better == nil)
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(planner.options) { option in
@@ -1459,7 +1547,7 @@ struct JourneyOptionsView: View {
             .accessibilityIdentifier("journey-start-here-" + option.id)
     }
     private func goButton(_ option: JourneyOption) -> some View {
-        Button { go(option) } label: {
+        Button { if !planner.justPromoted { go(option) } } label: {
             Text(AppText.text("出發")).liveFont(.body, weight: .bold)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 56)
         }.buttonStyle(MapTileStyle(prominent: true, tint: MapChrome.go))
@@ -1500,13 +1588,16 @@ struct JourneyOptionsView: View {
                 HStack(spacing: 4) {
                     if option.cycles { Image(systemName: "bicycle") }
                     Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
-                    if let label = planner.shownLabel(option) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
+                    if let better = planner.better, better.id == option.id { BetterRouteTag(gain: better.gain).layoutPriority(1) }
+                    else if let label = planner.shownLabel(option) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
                 }.liveFont(.footnote).lineLimit(spacious ? nil : 1)
             }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Color(uiColor: .tertiarySystemFill).opacity(0.7), in: live.shape(.row))
+                .modifier(BetterRouteOutline(active: planner.better?.id == option.id, corner: .row))
                 .contentShape(live.shape(.row))
         }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
+            .smoothChanges(planner.better)
             .accessibilityElement(children: .combine)
             .accessibilityHint(AppText.text("預覽此路線"))
             .accessibilityIdentifier("journey-compare-" + option.id)
@@ -1525,6 +1616,8 @@ struct JourneyOptionsView: View {
     }
     private func summary(_ option: JourneyOption, at date: Date, compact: Bool) -> some View {
         let timing = model.journeyDuration(option, at: date)
+        let promoted = planner.promoted.flatMap { $0.id == option.id ? $0 : nil }
+        let news = promoted ?? planner.better.flatMap { $0.id == option.id ? $0 : nil }
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text(timing?.conciseLabel ?? AppText.text("確認接駁中"))
@@ -1532,7 +1625,9 @@ struct JourneyOptionsView: View {
                     .monospacedDigit().fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     .accessibilityIdentifier("journey-preview-duration-" + option.id)
                     .liveNumericText(timing?.conciseLabel, countsDown: true)
-                if let label = planner.shownLabel(option) {
+                if let news {
+                    BetterRouteTag(gain: news.gain)
+                } else if let label = planner.shownLabel(option) {
                     Text(live.text(label)).liveFont(.caption2, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1574,7 +1669,11 @@ struct JourneyOptionsView: View {
                 }
             }.padding(.top, 5)
             // A carousel page has room for one remark; a disruption matters more than the trade-off.
-            if let reason = planner.optionReasons[option.id], !compact || spacious || model.noticeWarning(option) == nil {
+            if promoted != nil, !compact || spacious || model.noticeWarning(option) == nil {
+                Text(AppText.text("已換成更好的路線")).liveFont(.footnote, weight: .semibold)
+                    .foregroundStyle(Color(liveHex: live.appearance.accentColor)).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.85)
+                    .transition(.opacity)
+            } else if let reason = planner.optionReasons[option.id], !compact || spacious || model.noticeWarning(option) == nil {
                 Text(reason).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.85)
                     .accessibilityIdentifier("journey-recommendation-reason")
             }

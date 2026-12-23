@@ -168,12 +168,57 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(state()["selected"] as? String,inspected)
         XCTAssertEqual(state()["started"] as? Bool,false)
         XCTAssertTrue(button("journey-go-"+inspected).isHittable,"Reordering cannot switch the visible card under the reader")
+        waitFor("The better route lights up without taking the card") { self.state()["better"] as? String == recommended }
+        XCTAssertTrue(button("journey-compare-"+recommended).isHittable)
+        XCTAssertFalse(button("journey-refresh-options").exists, "One hint, on the route itself")
         capture("mixed-late-recommendation-keeps-preview")
+        button("journey-steps-"+inspected).tap()
+        XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10))
+        XCTAssertFalse(button("journey-better-route").exists, "Opening the steps with the hint in view is an answer")
+        button("返回路線").tap()
+        XCTAssertTrue(button("journey-page-0").waitForExistence(timeout:10))
+        XCTAssertEqual(state()["better"] as? String,"")
         button("journey-page-0").tap()
         waitFor("First page selects the recommendation") { self.state()["selected"] as? String == recommended }
         XCTAssertTrue(button("journey-go-"+recommended).isHittable)
         XCTAssertEqual(state()["started"] as? Bool,false)
         capture("mixed-late-recommendation-first")
+    }
+    private func checkUntouchedCard(_ language: String) {
+        launch(["--preview-mixed-planning","--preview-late-untouched","--usability-fixture","--test-journey-selection","--test-map-controls","--test-language",language])
+        guard requireRouteMenu() else { return }
+        let first=state()["selected"] as? String ?? ""
+        XCTAssertFalse(first.isEmpty)
+        waitFor("The recommendation takes the card nobody has touched") {
+            let value=self.state(), choices=value["options"] as? [[String:Any]] ?? []
+            guard let recommended=choices.first?["id"] as? String, recommended != first else { return false }
+            return value["selected"] as? String == recommended && value["promoted"] as? String == recommended
+        }
+        capture("mixed-untouched-promoted-"+language)
+        let recommended=state()["selected"] as? String ?? ""
+        waitFor("The announcement settles by itself") { self.state()["promoted"] as? String == "" }
+        XCTAssertEqual(state()["selected"] as? String,recommended)
+        XCTAssertEqual(state()["started"] as? Bool,false)
+        XCTAssertTrue(button("journey-go-"+recommended).isHittable)
+        capture("mixed-untouched-settled-"+language)
+    }
+    func testUntouchedCardMovesToTheRecommendationAndSaysSo() { checkUntouchedCard("zh-Hant") }
+    func testEnglishUntouchedCardMovesToTheRecommendationAndSaysSo() { checkUntouchedCard("en") }
+    func testBetterRouteFoundWhileReadingTheStepsIsOfferedThere() {
+        launch(["--preview-mixed-planning","--preview-late-recommendation","--usability-fixture","--test-journey-selection","--test-map-controls"])
+        guard requireRouteMenu() else { return }
+        let inspected=state()["selected"] as? String ?? ""
+        button("journey-steps-"+inspected).tap()
+        let offer=button("journey-better-route")
+        XCTAssertTrue(offer.waitForExistence(timeout:30))
+        XCTAssertEqual(state()["selected"] as? String,inspected)
+        XCTAssertTrue(button("journey-start-navigation").isHittable)
+        capture("mixed-better-route-on-steps")
+        let recommended=state()["better"] as? String ?? ""
+        offer.tap()
+        waitFor("Only the tap changes the route") { self.state()["selected"] as? String == recommended }
+        XCTAssertEqual(state()["started"] as? Bool,false)
+        capture("mixed-better-route-accepted")
     }
     func testOtherReasonableRoutesRemainAvailableBeyondTheCompactCarousel() {
         launch(["--preview-mixed-planning","--preview-many-options","--usability-fixture","--test-journey-selection"])

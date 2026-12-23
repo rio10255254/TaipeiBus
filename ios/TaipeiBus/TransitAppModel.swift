@@ -2646,7 +2646,8 @@ final class TransitAppModel: ObservableObject {
                 createdAt:Date(),savedSeconds:300)
             return
         }
-        if ProcessInfo.processInfo.arguments.contains("--preview-late-recommendation"),
+        let untouched = ProcessInfo.processInfo.arguments.contains("--preview-late-untouched")
+        if untouched || ProcessInfo.processInfo.arguments.contains("--preview-late-recommendation"),
            var inspected = planner.options.first {
             // Deliberately slow first result, followed by real alternative transit chains.
             // These fixed interface timings do not claim to be current official departures.
@@ -2655,7 +2656,7 @@ final class TransitAppModel: ObservableObject {
             planner.auditLoadChoices([inspected],
                 from:TravelPlace(name:startStation.name,address:"",coordinate:startStation.coordinate),
                 to:TravelPlace(name:endStation.name,address:"",coordinate:endStation.coordinate))
-            planner.select(inspected)
+            if !untouched { planner.select(inspected) }
             planner.auditVerifyAdditionalChoices(later, delay:8)
         }
     }

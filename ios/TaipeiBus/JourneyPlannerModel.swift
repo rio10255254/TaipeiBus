@@ -187,7 +187,9 @@ final class JourneyPlannerModel: ObservableObject {
     @Published private(set) var options: [JourneyOption] = []
     @Published private(set) var selectedID: String?
     @Published private(set) var planning = false
-    @Published private(set) var checkingWalks = false
+    @Published private(set) var checkingWalks = false { didSet { if checkingWalks { awaitingVerdict = true } } }
+    /// A comparison is under way whose result has not been put on the large card yet.
+    private var awaitingVerdict = false
     /// A verified pool can still rank to no usable options (for example after
     /// service ends). Never leave the completed route sheet blank in that case.
     var emptyOptionsMessage: String? {
@@ -322,6 +324,43 @@ final class JourneyPlannerModel: ObservableObject {
     @Published private(set) var optionLabels: [String: String] = [:]
     @Published private(set) var optionReasons: [String: String] = [:]
     @Published private(set) var comparisonChanged = false
+    /// A route found to be better than the one on the large card, with the one thing it gains.
+    struct BetterRoute: Equatable { let id: String, gain: String }
+    /// The rider chose another route before this one was recommended: it is pointed out, never switched to.
+    @Published private(set) var better: BetterRoute?
+    /// Nobody had touched a route yet, so this one has just taken the large card.
+    @Published private(set) var promoted: BetterRoute?
+    private var lastPromotion = Date.distantPast
+    /// A finger already on its way down was aimed at the card that has just left.
+    var justPromoted: Bool { Date().timeIntervalSince(lastPromotion) < 0.6 }
+    /// What was recommended when the rider chose; picking something else then was deliberate.
+    private var seenRecommendation: String?
+    private var alertedRoutes = Set<String>()
+    /// True once for each route, so two close routes trading places do not keep tapping the rider.
+    func shouldAlert(_ route: BetterRoute) -> Bool { alertedRoutes.insert(route.id).inserted }
+    func finishPromotion(_ route: BetterRoute) { if promoted == route { promoted = nil } }
+    private func measured(_ option: JourneyOption, at date: Date) -> JourneyChoice? {
+        guard let timing = duration(option, at: date) else { return nil }
+        return JourneyChoice(id: option.id, group: "", elapsed: timing.totalSeconds,
+            walking: max(0,timing.walkingSeconds-option.cyclingSeconds), waiting: timing.waitingSeconds,
+            transfers: max(0,option.rides.count-1), rentals: option.walks.filter { $0.bike != nil }.count,
+            unknownWaits: timing.unknownWaits)
+    }
+    private func noteBetterRoute(_ best: JourneyOption?, replaced: JourneyOption?, at date: Date) {
+        func news(over current: JourneyOption) -> BetterRoute? {
+            guard let best, best.id != current.id, let now = measured(current, at: date), let next = measured(best, at: date),
+                  let gain = JourneyChoiceRanking.headline(for: next, versus: now) else { return nil }
+            return BetterRoute(id: best.id, gain: gain)
+        }
+        if promoted != nil, promoted?.id != selectedID { promoted = nil }
+        if !started, let replaced, replaced.id != selectedID, selectedID == best?.id {
+            lastPromotion = Date()
+            promoted = news(over: replaced)
+        }
+        var found: BetterRoute?
+        if !started, comparisonChanged, !checkingWalks, best?.id != seenRecommendation, let selected { found = news(over: selected) }
+        if better != found { better = found }
+    }
     @Published private(set) var alternativeTransitSeconds: Double?
     private var alternativeTransitUpdatedAt = Date.distantPast
     var freshAlternativeTransitSeconds: Double? {
@@ -736,11 +775,17 @@ final class JourneyPlannerModel: ObservableObject {
         let ranked = recommendations(at: date)
         // The first usable card is kept steady under the reader's finger, but not at any cost:
         // an 88-minute bus must not stay on top of a 39-minute route found seconds later.
-        // Never while navigating: the active route is the rider's commitment.
-        if !started, selectionConfirmed, !selectionChosen, let current = selected, let best = ranked.first, best.id != current.id,
-           let shown = duration(current, at: date), let better = duration(best, at: date),
-           JourneyRevisionPolicy.shouldOffer(current: shown.totalSeconds, alternative: better.totalSeconds, currentUsable: true) {
-            selectionConfirmed = false
+        // Once everything has been compared, the recommendation takes the card however small its lead,
+        // unless the rider has picked a route. Never while navigating: the active route is their commitment.
+        let settled = awaitingVerdict && !checkingWalks && !planning
+        if settled { awaitingVerdict = false }
+        let retained = !started && selectionConfirmed && !selectionChosen ? selected : nil
+        if let current = retained, let best = ranked.first, best.id != current.id {
+            if settled { selectionConfirmed = false }
+            else if let shown = duration(current, at: date), let faster = duration(best, at: date),
+                    JourneyRevisionPolicy.shouldOffer(current: shown.totalSeconds, alternative: faster.totalSeconds, currentUsable: true) {
+                selectionConfirmed = false
+            }
         }
         // Previewing a result must not cancel discovery of later alternatives. Keep
         // the inspected route available even if it falls outside the new top three.
@@ -750,13 +795,7 @@ final class JourneyPlannerModel: ObservableObject {
         }
         let previousSelection = selectedID
         options = result; optionLabels = labels(for: result, recommendedOption: ranked.first, at: date)
-        let comparisons = result.compactMap { option -> JourneyChoice? in
-            guard let timing = duration(option, at: date) else { return nil }
-            return JourneyChoice(id: option.id, group: "", elapsed: timing.totalSeconds,
-                walking: max(0,timing.walkingSeconds-option.cyclingSeconds), waiting: timing.waitingSeconds,
-                transfers: max(0,option.rides.count-1), rentals: option.walks.filter { $0.bike != nil }.count,
-                unknownWaits: timing.unknownWaits)
-        }
+        let comparisons = result.compactMap { measured($0, at: date) }
         // The recommendation says why it leads; every other route says what it gains and what it
         // costs against the recommendation (「快 2 分，要借還 YouBike」), as a rider would weigh them.
         let lead = comparisons.first { $0.id == ranked.first?.id }
@@ -773,11 +812,14 @@ final class JourneyPlannerModel: ObservableObject {
         comparisonChanged = selectionConfirmed && selectedID != ranked.first?.id
         if !selectionConfirmed { selectedID = result.first?.id }
         if previousSelection != selectedID { mapRevision += 1 }
+        noteBetterRoute(ranked.first, replaced: retained, at: date)
     }
     func refreshRecommendations() {
         guard !started else { return }
         if !checkingWalks, !verifiedPool.isEmpty {
             selectionConfirmed = false; selectionChosen = false; publishRecommendations()
+            // Asking for the recommendation is choosing it: later updates do not swap it again.
+            if let selected { select(selected) }
         } else if let metadata = lastMetadata { plan(metadata: metadata) }
     }
     private func startAlternativeTransit(from: Coordinate, to: Coordinate, token: UUID) {
@@ -1323,6 +1365,7 @@ final class JourneyPlannerModel: ObservableObject {
         defer { onNavigationChange?() }
         durationCache.removeAll(keepingCapacity: true); departuresCache.removeAll(keepingCapacity: true)
         lastMetadata = metadata; selectionConfirmed = false; selectionChosen = false
+        seenRecommendation = nil; alertedRoutes = []
         cancelRequests()
         hadTemporaryStreetFailure = false
         JourneyDiagnostics.shared.record("plan_start")
@@ -1473,6 +1516,8 @@ final class JourneyPlannerModel: ObservableObject {
               current.verified, current.walkIssue == nil, unavailableBoarding(current) == nil else { return }
         if !options.contains(where: { $0.id == current.id }) { options.append(current) }
         selectionConfirmed = true; selectionChosen = true
+        seenRecommendation = checkingWalks ? nil : options.first?.id
+        better = nil; promoted = nil
         comparisonChanged = current.id != options.first?.id
         guard selectedID != current.id else { return }
         endWalkingGuidance()
@@ -1870,7 +1915,8 @@ final class JourneyPlannerModel: ObservableObject {
         walkingRequests.values.forEach { $0.task.cancel() }; walkingRequests = [:]
         unavailableStreets = [:]
         task?.cancel(); task = nil; alternativeTask?.cancel(); alternativeTask = nil; directions.forEach { $0.cancel() }; directions = []
-        generation = UUID(); planning = false; checkingWalks = false
+        generation = UUID(); planning = false; checkingWalks = false; awaitingVerdict = false
+        better = nil; promoted = nil
     }
 
 #if DEBUG

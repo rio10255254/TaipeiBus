@@ -46,9 +46,45 @@ import XCTest
         XCTAssertEqual(p.selectedID,green.id)
         XCTAssertFalse(p.started)
     }
-    func testVisibleFirstChoiceKeepsItsActionWhenALaterRouteIsOnlySlightlyBetter() async {
-        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2050)
+    func testUntouchedCardGivesWayToTheRecommendationOnceEverythingIsCompared() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2020)
         let p = planner([bus]); p.retainVisiblePreview()
+        p.auditVerifyAdditionalChoices([other])
+        XCTAssertEqual(p.selectedID, bus.id, "Nothing moves while routes are still being compared")
+        await waitForChoices(p)
+        XCTAssertEqual(p.selectedID, other.id, "Three minutes are enough when nobody has chosen a route")
+        XCTAssertEqual(p.promoted, JourneyPlannerModel.BetterRoute(id: other.id, gain: "快 3 分"))
+        XCTAssertTrue(p.justPromoted, "A tap aimed at the card that left must not start the new one")
+        XCTAssertNil(p.better); XCTAssertFalse(p.comparisonChanged); XCTAssertFalse(p.started)
+        let shown = p.promoted!
+        XCTAssertTrue(p.shouldAlert(shown)); XCTAssertFalse(p.shouldAlert(shown), "One tap for each route")
+        p.finishPromotion(shown)
+        XCTAssertNil(p.promoted); XCTAssertEqual(p.selectedID, other.id)
+    }
+    func testChosenRouteStaysAndTheBetterOneIsPointedOutUntilLookedAt() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2020)
+        let p = planner([bus]); p.select(bus)
+        p.auditVerifyAdditionalChoices([other])
+        XCTAssertNil(p.better)
+        await waitForChoices(p)
+        XCTAssertEqual(p.selectedID, bus.id)
+        XCTAssertEqual(p.better, JourneyPlannerModel.BetterRoute(id: other.id, gain: "快 3 分")); XCTAssertNil(p.promoted)
+        p.select(bus)
+        XCTAssertNil(p.better, "Choosing again with the recommendation in view is an answer")
+        p.updateSettings(.defaults)
+        XCTAssertNil(p.better, "And it is not asked twice")
+        XCTAssertEqual(p.selectedID, bus.id)
+    }
+    func testARouteThatGainsNothingWorthSayingIsNotAnnounced() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2170)
+        let p = planner([bus]); p.select(bus)
+        p.auditVerifyAdditionalChoices([other])
+        await waitForChoices(p)
+        XCTAssertEqual(p.selectedID, bus.id); XCTAssertNil(p.better)
+    }
+    func testChosenRouteKeepsItsActionWhenALaterRouteIsBetter() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2050)
+        let p = planner([bus]); p.select(bus)
         let revision = p.mapRevision
         p.auditVerifyAdditionalChoices([other])
         await waitForChoices(p)

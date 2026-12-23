@@ -124,6 +124,18 @@ public enum JourneyChoiceRanking {
         guard let cost = costs.first else { return gain }
         return AppText.text("%@，%@", gain, cost)
     }
+    /// The one thing a better route is announced with: the time it saves, otherwise its first gain.
+    /// Nil when the two differ too little to interrupt anyone.
+    public static func headline(for choice: JourneyChoice, versus other: JourneyChoice) -> String? {
+        let saved = other.elapsed - choice.elapsed
+        if saved.isFinite, saved >= 90 { return AppText.text("快 %@ 分", Int((saved / 60).rounded())) }
+        if choice.transfers < other.transfers {
+            return choice.transfers == 0 ? AppText.text("不用轉乘") : AppText.text("少轉乘 %@ 次", other.transfers - choice.transfers)
+        }
+        if choice.rentals == 0, other.rentals > 0 { return AppText.text("不用借還車") }
+        let foot = other.walking - choice.walking
+        return foot >= 120 ? AppText.text("少走 %@ 分", Int((foot / 60).rounded())) : nil
+    }
     /// Preserve meaningful time/effort/reliability tradeoffs across every travel mode.
     public static func recommended(_ choices: [JourneyChoice]) -> [String] {
         let ordered = choices.filter { $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }.sorted {
