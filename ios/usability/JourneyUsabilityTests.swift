@@ -166,6 +166,32 @@ class JourneyUsabilityTestBase: XCTestCase {
     func button(_ id: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@",id,id)).firstMatch
     }
+    /// Taps the middle of a control and waits for what it leads to. A tap is given again only when the touch
+    /// log proves the simulator itself withdrew it: a cancellation stamped before the touch had even reached
+    /// the app. Any touch the app received and did not act on still fails.
+    func tapMiddle(_ id: String, leadsTo next: String, timeout: TimeInterval = 10) -> Bool {
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        button(id).coordinate(withNormalizedOffset: middle).tap()
+        if button(next).waitForExistence(timeout: timeout) { return true }
+        guard touchWithdrawnBeforeArrival() else { return false }
+        print("TAP_WITHDRAWN_BY_SYSTEM \(id)"); capture("withdrawn-tap-" + id)
+        button(id).coordinate(withNormalizedOffset: middle).tap()
+        return button(next).waitForExistence(timeout: timeout)
+    }
+    private func touchWithdrawnBeforeArrival() -> Bool {
+        guard let data = app.staticTexts["touch-log"].label.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = value["entries"] as? [String],
+              let start = entries.lastIndex(where: { $0.contains(" touch") }) else { return false }
+        let touch = entries[start...]
+        guard !touch.contains(where: { $0.contains(" phase3 ") || $0.contains(" action:") }),
+              let cancelled = touch.first(where: { $0.contains(" phase4 ") }) else { return false }
+        // "+82 phase4 lag208ms …": 82 ms after the app received the touch, stamped 208 ms earlier.
+        let words = cancelled.split(separator: " ")
+        guard words.count >= 3, let received = Double(words[0].dropFirst()),
+              let lag = Double(words[2].dropFirst(3).dropLast(2)) else { return false }
+        return lag > received
+    }
     func chooseNeihu() {
         let field = app.textFields["journey-search-field"]
         if !field.waitForExistence(timeout: 10), button("搜尋目的地").isHittable {
@@ -411,15 +437,13 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-board").isHittable)
         // Wait for the initial bottom-dock insertion to finish before touching it.
         Thread.sleep(forTimeInterval: 1)
-        button("journey-board").coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
-        XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 10))
+        XCTAssertTrue(tapMiddle("journey-board", leadsTo: "journey-alight"))
         button("journey-alight").tap()
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 5))
         let secondRoute = app.staticTexts["boarding-route"].label
         XCTAssertNotEqual(firstRoute, secondRoute)
         capture("transfer-second-bus")
-        button("journey-board").coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
-        XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 10))
+        XCTAssertTrue(tapMiddle("journey-board", leadsTo: "journey-alight"))
         button("journey-alight").tap()
         XCTAssertTrue(button("journey-arrive").waitForExistence(timeout: 5))
         button("journey-arrive").tap(); button("完成").tap()
