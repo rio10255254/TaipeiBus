@@ -1579,7 +1579,11 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
             XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 15), .completed)
         }
         button("journey-all-options").tap()
-        XCTAssertEqual((0..<choices.count).map { choices.element(boundBy: $0).identifier }, ids)
+        // Fresh YouBike counts can add a route while the steps are open. It joins below: what the rider
+        // already saw stays, in the same order, and the recommendation stays on top.
+        let after = (0..<choices.count).map { choices.element(boundBy: $0).identifier }
+        XCTAssertEqual(after.filter(ids.contains), ids)
+        XCTAssertEqual(after.first, ids.first)
         XCTAssertFalse(button("journey-start-navigation").exists)
         selectOptionAndStart(firstOption)
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
