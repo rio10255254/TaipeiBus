@@ -2110,6 +2110,11 @@ private struct DataSourcesView: View {
                 Link(AppText.text("捷運資料說明"),destination:URL(string:"https://www.metro.taipei/cp.aspx?n=BDEB860F2BE3E249")!)
             } header: { SectionHeader(title: AppText.text("捷運"), symbol: "tram.fill", color: .red) }
             Section {
+                Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，未含誤點；搭乘前請以車站公告為準。"))
+                Text(AppText.text("高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX。"))
+                Link(AppText.text("台鐵開放資料"), destination: URL(string: "https://ods.railway.gov.tw/tra-ods-web/ods")!)
+            } header: { SectionHeader(title: AppText.text("火車與中南部捷運"), symbol: "train.side.front.car", color: .orange) }
+            Section {
                 Text(AppText.text("YouBike 站點內建於 App，含臺北市與新北市。App 使用期間會預先載入兩市公開的車輛與空位資料，供自行車路線比較，並保留近期報告供再次開啟使用。臺北市資料約每分鐘更新，新北市約每 5 分鐘；實際借還以現場為準。"))
                 Text(AppText.text("路線規劃會在借車站有車、還車站有空位時才提出 YouBike 方案；沒有即時車位資料就不提出。"))
                 Link(AppText.text("YouBike 資料說明"), destination: URL(string: "https://data.taipei/dataset/detail?id=c6bc8aed-557d-41d5-bfb1-8da24f78f2fb")!)

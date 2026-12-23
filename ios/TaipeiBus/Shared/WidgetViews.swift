@@ -65,7 +65,7 @@ struct CommuteLine {
         }
         if ride.metro {
             let minutes = ride.headwaySeconds.map { max(1, Int(($0 / 60).rounded())) }
-            main = minutes.map { AppText.text("每 %@ 分一班", $0, language: language) } ?? AppText.text("捷運", language: language)
+            main = minutes.map { AppText.text("每 %@ 分一班", $0, language: language) } ?? ride.railway ?? AppText.text("捷運", language: language)
             advice = AppText.text("步行 %@ 分", max(1, Int(ceil(ride.walkSeconds / 60))), language: language)
             urgent = false; return
         }

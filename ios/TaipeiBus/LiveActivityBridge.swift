@@ -383,7 +383,8 @@ final class CommuteWidgetBridge {
             routeKey: ride.route.mode == .bus ? ride.route.parentID : "", stopID: ride.boarding.id,
             stopName: ride.boarding.localizedName,
             toward: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)),
-            walkSeconds: max(0, walkSeconds), headwaySeconds: headwaySeconds)
+            walkSeconds: max(0, walkSeconds), headwaySeconds: headwaySeconds,
+            railway: ride.train.map { AppText.text($0.kind == .hsr ? "高鐵" : "台鐵") })
     }
     /// A planned trip: its first ride, or nil when walking is the whole trip.
     func record(_ id: UUID, ride: CommuteWidgetPayload.Ride?, from: Coordinate?) {

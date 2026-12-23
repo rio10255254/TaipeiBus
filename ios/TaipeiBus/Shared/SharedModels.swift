@@ -192,6 +192,8 @@ struct CommuteWidgetPayload: Codable, Sendable {
         var walkSeconds: Double
         /// Typical interval for metro rides, in seconds.
         var headwaySeconds: Double?
+        /// 「高鐵」 or 「台鐵」: a train runs to a timetable the widget does not have, so it names the railway.
+        var railway: String?
     }
     struct Commute: Codable, Hashable, Identifiable, Sendable {
         var id: String
