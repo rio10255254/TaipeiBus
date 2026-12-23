@@ -69,8 +69,8 @@ import MapKit
     func testAnotherOfficialEntranceRescuesAnUnreachableEntrance() async throws {
         let p = JourneyPlannerModel(), next = Coordinate(latitude:a.latitude+0.001,longitude:a.longitude)
         var option = transit()
-        var leg = WalkingLeg(from:a,to:b,stationSeconds:120,stationInstruction:"入口 1")
-        leg.entranceAlternatives = [WalkingEntrance(from:a,to:next,instruction:"入口 2")]
+        var leg = WalkingLeg(from:a,to:b,stationSeconds:120,stationAccess:StationAccess(text:"入口 1"))
+        leg.entranceAlternatives = [WalkingEntrance(from:a,to:next,access:StationAccess(text:"入口 2"))]
         option.walks[0] = leg
         p.testStreet = { input, _ in
             if input.from == input.to { return WalkingLeg(from:input.from,to:input.to,distance:0,duration:0) }
@@ -89,8 +89,8 @@ import MapKit
         let near = Coordinate(latitude:a.latitude+0.0003,longitude:a.longitude)
         var option = transit()
         option.walks[0] = WalkingLeg(from:a,to:near,coordinates:[a,near],distance:500,duration:420,
-            stationSeconds:120,stationInstruction:"入口 1",streetDuration:300)
-        option.walks[0].entranceAlternatives = [WalkingEntrance(from:a,to:next,instruction:"入口 2")]
+            stationSeconds:120,stationAccess:StationAccess(text:"入口 1"),streetDuration:300)
+        option.walks[0].entranceAlternatives = [WalkingEntrance(from:a,to:next,access:StationAccess(text:"入口 2"))]
         let p = planner([option])
         p.testStreet = { input, _ in
             WalkingLeg(from:input.from,to:input.to,coordinates:[input.from,input.to],distance:100,duration:90)

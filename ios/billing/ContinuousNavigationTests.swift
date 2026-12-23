@@ -119,12 +119,28 @@ import XCTest
         XCTAssertEqual(model.rideActivityState(at: later)?.phase, .walking)
         XCTAssertEqual(model.rideActivityState(at: later)?.headline, "站0")
     }
+    func testLiveActivityCarriesTheExitSignInsteadOfASentence() throws {
+        let date = Date(), model = TransitAppModel()
+        defer { model.finishJourney() }
+        var (metadata, option) = fixture()
+        option.walks[0].stationAccess = StationAccess(text: "從 1 號出口進站", exit: "1", entering: true, named: true)
+        option.walks[1].stationAccess = StationAccess(text: "從 2 號出口出站", exit: "2", entering: false, named: true)
+        model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
+        model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: point(-800)),
+            to: TravelPlace(name: "終點", address: "", coordinate: point(2000)))
+        model.planner.begin()
+        let walk = try XCTUnwrap(model.rideActivityState(at: date)?.exit)
+        XCTAssertEqual(walk.number, "1"); XCTAssertTrue(walk.entering); XCTAssertEqual(walk.spoken, "從 1 號出口進站")
+        model.boardCurrentRide(at: date)
+        let ride = try XCTUnwrap(model.rideActivityState(at: date)?.exit)
+        XCTAssertEqual(ride.number, "2"); XCTAssertFalse(ride.entering)
+    }
     func testLiveActivityIndoorTransferIsNotMistakenForWaitingOrCycling() throws {
         let date = Date(), model = TransitAppModel()
         defer { model.finishJourney() }
         var (metadata, option) = fixture()
         option.walks[0].internalTransfer = true
-        option.walks[0].stationInstruction = "前往轉乘月台"
+        option.walks[0].stationAccess = StationAccess(text: "前往轉乘月台")
         model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
         model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: point(-800)),
             to: TravelPlace(name: "終點", address: "", coordinate: point(2000)))

@@ -160,8 +160,8 @@ import XCTest
         let entry=try XCTUnwrap(metadata.metro.nearestExit(stationID:trip.rides[0].boarding.stationID,to:start))
         let exit=try XCTUnwrap(metadata.metro.nearestExit(stationID:trip.rides[0].alighting.stationID,to:end))
         let option=JourneyOption(id:trip.id,trip:trip,walks:[
-            WalkingLeg(from:start,to:entry.coordinate,stationSeconds:trip.rides[0].boardingAccessSeconds,stationInstruction:entry.name),
-            WalkingLeg(from:exit.coordinate,to:end,stationSeconds:trip.rides[0].alightingAccessSeconds,stationInstruction:exit.name)])
+            WalkingLeg(from:start,to:entry.coordinate,stationSeconds:trip.rides[0].boardingAccessSeconds,stationAccess:StationAccess(text:entry.name)),
+            WalkingLeg(from:exit.coordinate,to:end,stationSeconds:trip.rides[0].alightingAccessSeconds,stationAccess:StationAccess(text:exit.name))])
         let p=JourneyPlannerModel(), verified=try await p.auditEnrich(option,metadata:metadata)
         XCTAssertTrue(verified.verified);XCTAssertNil(verified.walkIssue)
         let timing=try XCTUnwrap(p.duration(verified,at:date))
