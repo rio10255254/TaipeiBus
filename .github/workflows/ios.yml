@@ -1294,7 +1294,10 @@ jobs:
             --predicate 'process == "TaipeiBus" OR process == "chronod" OR process == "TaipeiBusWidgets" OR process == "liveactivitiesd" OR subsystem BEGINSWITH "com.apple.WidgetKit"' \
             > "$RUNNER_TEMP/island-system-runtime.log" 2>&1 &
           island_log_pid=$!
-          trap 'kill "$island_log_pid" 2>/dev/null || true' EXIT
+          # Guidance with a background location needs a device that reports where it is.
+          python3 ios/usability/fresh-location.py "$BUS_SIM_DEVICE" > "$RUNNER_TEMP/island-location.log" 2>&1 &
+          island_location_pid=$!
+          trap 'kill "$island_log_pid" "$island_location_pid" 2>/dev/null || true' EXIT
           # The layouts have their own result bundle, so their screenshots survive a system test that hangs.
           layouts='TaipeiBusUsabilityTests/LiveActivityUsabilityTests/testAllIslandSizesShareTheSameMeaningInBothLanguages'
           parts=(layouts system)

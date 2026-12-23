@@ -501,7 +501,7 @@ struct IslandPreviewGallery: View {
         var value = RideActivityAttributes.ContentState(phase: .waiting,
             sign: RouteSign(text: "630", color: "#1F6FD1", darkInk: false),
             headline: english ? "Neihu Station" : "捷運內湖站",
-            detail: english ? "Toward Donghu · Wait at this stop" : "往東湖 · 在本站候車",
+            detail: english ? "To Donghu" : "往 東湖",
             target: now.addingTimeInterval(240), status: AppText.text("官方下一班", language: language),
             stopsLeft: nil, totalStops: nil, updatedAt: now, symbol: "bus.fill", freshUntil: now.addingTimeInterval(120))
         switch name {

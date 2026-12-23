@@ -278,8 +278,13 @@ struct RideActivityBadge: View {
     var body: some View {
         if [.walking, .cycling, .transferring].contains(state.phase) {
             Image(systemName: state.phase == .cycling ? "bicycle" : "figure.walk")
-                .font(.system(size: 24, weight: .semibold)).frame(width: 36, height: 30)
-        } else { RouteSignView(sign: state.sign, size: 14).frame(maxWidth: 108, alignment: .leading) }
+                // A bicycle is much wider than a walker at the same size.
+                .font(.system(size: state.phase == .cycling ? 19 : 24, weight: .semibold)).frame(width: 36, height: 30)
+        } else {
+            // A short number takes only its own width, so the words beside it stay beside it.
+            RouteSignView(sign: state.sign, size: 14).frame(maxWidth: 108, alignment: .leading)
+                .fixedSize(horizontal: state.sign.text.count <= 6, vertical: true)
+        }
     }
 }
 
@@ -431,11 +436,16 @@ struct RideActivityDetails: View {
     let presentation: RideActivityPresentation
     /// The expanded island has a fixed height limit; keep one line each and omit the source.
     var compact = false
-    /// The title says it is a walk, the headline where to, and the sign or symbol what comes next. Only
+    /// The title says how one is moving, the headline where to, and the sign or symbol what comes next. Only
     /// a walk to a bicycle still needs its sentence.
-    private var walkSaysItself: Bool {
-        presentation.state.phase == .walking && presentation.state.next?.symbol != "bicycle"
-            && (presentation.state.exit != nil || presentation.secondaryMetric != nil)
+    private var saysItself: Bool {
+        let state = presentation.state
+        switch state.phase {
+        case .walking: return state.next?.symbol != "bicycle" && (state.exit != nil || presentation.secondaryMetric != nil)
+        case .cycling: return presentation.secondaryMetric != nil
+        case .transferring: return state.next != nil
+        default: return false
+        }
     }
     private func nextStep(_ next: RideActivityAttributes.ContentState.Next) -> some View {
         HStack(spacing: 6) {
@@ -469,11 +479,11 @@ struct RideActivityDetails: View {
                     }
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel(AppText.remainingStops(max(0, left), language: presentation.language))
-                } else {
+                } else if !saysItself || state.exit != nil || presentation.secondaryMetric != nil {
                     HStack(spacing: 6) {
                         if state.phase == .walking, let exit = state.exit { RideExitSign(exit: exit, language: presentation.language) }
                         if let distance = presentation.secondaryMetric { Text(distance).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize() }
-                        if !walkSaysItself { Text(state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                        if !saysItself { Text(state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }
                 if let next = state.next { nextStep(next) }
