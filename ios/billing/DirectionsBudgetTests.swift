@@ -15,17 +15,21 @@ import MapKit
     }
     func testWholeAppWindowAndConcurrencyHoldAcrossSeveralCallers() async throws {
         let gate = DirectionsRequestGate(window:0.15,limits:[4,4,4],concurrency:2,spacing:0.001)
-        var starts: [Double] = [], active = 0, maximum = 0
+        var starts = 0, active = 0, maximum = 0
         let tasks = (0..<12).map { _ in Task {
             try await gate.execute(.firstChoice) {
-                starts.append(ProcessInfo.processInfo.systemUptime); active += 1; maximum = max(maximum,active)
+                starts += 1; active += 1; maximum = max(maximum,active)
                 defer { active -= 1 }
                 try await Task.sleep(for:.milliseconds(8))
             }
         } }
         for task in tasks { try await task.value }
-        XCTAssertEqual(starts.count,12); XCTAssertLessThanOrEqual(maximum,2)
-        for i in 4..<starts.count { XCTAssertGreaterThanOrEqual(starts[i]-starts[i-4],0.13) }
+        XCTAssertEqual(starts,12); XCTAssertLessThanOrEqual(maximum,2)
+        // Measured where the requests are let through: a caller resumes later when the device is busy,
+        // which made two starts look closer together than the budget had allowed.
+        let granted = gate.granted
+        XCTAssertEqual(granted.count,12)
+        for i in granted.indices.dropFirst(4) { XCTAssertGreaterThanOrEqual(granted[i]-granted[i-4],0.15-0.000_001) }
     }
     func testProviderThrottleWaitsAndRetriesInsteadOfRemovingEveryRoute() async throws {
         let gate = DirectionsRequestGate(window:0.12,limits:[4,4,4],concurrency:2,spacing:0)
