@@ -1,0 +1,213 @@
+import Foundation
+
+extension TransitMetadata {
+    /// The street entrances of a metro, TRA or high-speed station.
+    public func exits(stationID: String) -> [MetroExit] { metro.station(stationID)?.exits ?? rail.station(stationID)?.exits ?? [] }
+    public func nearestExit(stationID: String, to point: Coordinate) -> MetroExit? {
+        if let exit = metro.nearestExit(stationID: stationID, to: point) { return exit }
+        return rail.station(stationID)?.exits.min { $0.coordinate.distance(to: point) < $1.coordinate.distance(to: point) }
+    }
+}
+
+extension TransitTrip {
+    /// Where the timetabled trains of the trip are.
+    public var trainIndexes: [Int] { rides.indices.filter { rides[$0].train != nil } }
+    /// The trains as one choice: 高鐵, 對號快車 or 區間車. Nil without a train.
+    public var trainFamily: String? {
+        let kinds = rides.compactMap { $0.train?.kind }
+        return kinds.isEmpty ? nil : kinds.contains(.hsr) ? "hsr" : kinds.allSatisfy(\.isLocal) ? "local" : "express"
+    }
+}
+
+/// Door to door by TRA and high-speed rail: the city's own planner takes the rider to the station and on from
+/// it, the timetable carries them between. Stations are tried with a quick guess of the way there first; only
+/// the ones a good train actually uses get a real route, and the trains are then chosen again with the real
+/// times, until nothing changes. A guess never decides a trip.
+public struct TrainTripPlanner: Sendable {
+    /// The city planner: trips from, to, leaving at; `now` when it leaves right away and may use live arrivals.
+    public typealias City = (_ from: Coordinate, _ to: Coordinate, _ at: Date, _ now: Bool) -> [TransitTrip]
+    /// The way between a door and a station: by local transit, on foot, or by car where there is neither.
+    private struct Way {
+        let trip: TransitTrip?
+        let drives: Bool
+        let distance: Double
+        let seconds: Double
+        /// How much later than expected it may well be: a train does not wait.
+        let margin: Double
+        var effort = 0.0
+    }
+    public let rail: RailPlanner
+    private let metadata: TransitMetadata
+    private let preferences: LiveSettings.Planning
+
+    public init(rail: RailPlanner, metadata: TransitMetadata, preferences: LiveSettings.Planning = .init()) {
+        self.rail = rail; self.metadata = metadata; self.preferences = preferences
+    }
+    /// Walking further than this to a station is offered only when nothing else goes there.
+    static let comfortableWalk = 1_200.0
+    static let longestWalk = 2_000.0
+    public static func driveSeconds(_ distance: Double) -> Double { 300 + distance * 1.35 / 10 }
+    /// A taxi's meter, about: NT$85 to start and NT$25 a kilometre.
+    public static func taxiFare(_ distance: Double) -> Double { 85 + max(0, distance * 1.35 - 1_250) / 40 }
+    static func walkSeconds(_ distance: Double) -> Double { distance * 1.25 / 1.2 }
+    /// Trains are looked at from here on: closer by, the walk to the platform and the wait cost more than they save.
+    public static let shortestTrip = 3_000.0
+
+    /// The best of each kind of train, best first; `later` of each trip holds the trains after it.
+    public func plan(from origin: Coordinate, to destination: Coordinate, at date: Date, deadline: Date? = nil, now: Bool = true,
+                     estimates: EstimateFeed = .init(), city: City) -> [TransitTrip] {
+        guard rail.covers(date), origin.distance(to: destination) >= Self.shortestTrip else { return [] }
+        let starts = RailPlanner.candidates(near: origin, network: rail.network), ends = RailPlanner.candidates(near: destination, network: rail.network)
+        guard !starts.isEmpty, !ends.isEmpty else { return [] }
+        let transit = (from: RegionCatalog.shared.region(at: origin) != nil, to: RegionCatalog.shared.region(at: destination) != nil)
+        var access: [String: Way] = [:], egress: [String: Way] = [:]
+        func ways(_ all: [(station: RailStation, distance: Double)], known: [String: Way], transit: Bool) -> [RailAccess] {
+            all.map { item in
+                known[item.station.id].map { RailAccess(stationID: item.station.id, seconds: $0.seconds + $0.margin, effort: $0.effort) }
+                    ?? RailAccess(stationID: item.station.id, seconds: RailPlanner.estimatedSeconds(distance: item.distance, transit: transit))
+            }
+        }
+        var offers: [RailJourney] = []
+        for round in 0..<6 {
+            guard !Task.isCancelled else { return [] }
+            // The last round keeps to the stations already planned, so no guess is left in the answer.
+            let settled = round == 5
+            offers = rail.offers(from: ways(settled ? starts.filter { access[$0.station.id] != nil } : starts, known: access, transit: transit.from),
+                                 to: ways(settled ? ends.filter { egress[$0.station.id] != nil } : ends, known: egress, transit: transit.to),
+                                 at: date, deadline: deadline)
+            // Two families may use the same station; each is planned once, when its first train arrives there.
+            var changed = false
+            for journey in offers {
+                let from = journey.legs[0].from, to = journey.legs.last!.to
+                if access[from] == nil, let item = starts.first(where: { $0.station.id == from }) {
+                    access[from] = way(from: origin, to: item.station.coordinate, distance: item.distance, at: now ? date : journey.leave,
+                                       now: now, estimates: estimates, transit: transit.from, city: city); changed = true
+                }
+                if egress[to] == nil, let item = ends.first(where: { $0.station.id == to }) {
+                    egress[to] = way(from: item.station.coordinate, to: destination, distance: item.distance, at: journey.legs.last!.arrival,
+                                     now: false, estimates: .init(), transit: transit.to, city: city); changed = true
+                }
+            }
+            if !changed { break }
+        }
+        func trip(_ journey: RailJourney) -> TransitTrip? {
+            guard let a = access[journey.legs[0].from], let b = egress[journey.legs.last!.to] else { return nil }
+            // Driving most of the distance to sit in a train for the rest is a drive.
+            let driven = (a.drives ? a.distance : 0) + (b.drives ? b.distance : 0)
+            guard driven < origin.distance(to: destination) * 0.5 || (offers.count == 1 && driven < origin.distance(to: destination)) else { return nil }
+            return join(a, journey, b)
+        }
+        return offers.compactMap { offer in
+            guard var result = trip(offer), let from = ways(starts.filter { $0.station.id == offer.legs[0].from }, known: access, transit: transit.from).first,
+                  let to = ways(ends.filter { $0.station.id == offer.legs.last!.to }, known: egress, transit: transit.to).first else { return nil }
+            result.later = rail.following(offer, from: from, to: to, at: date, deadline: deadline).compactMap(trip)
+            return result
+        }
+    }
+
+    private func way(from: Coordinate, to: Coordinate, distance: Double, at date: Date, now: Bool, estimates: EstimateFeed,
+                     transit: Bool, city: City) -> Way {
+        // A car only fills in where transit does not go: half an hour is what it takes to prefer one.
+        let walk = Self.walkSeconds(distance), drive = Self.driveSeconds(distance)
+        
+        let byCar = Way(trip: nil, drives: true, distance: distance, seconds: drive, margin: min(600, drive * 0.3), effort: 1_800 + Self.taxiFare(distance) * 6)
+        func cost(_ seconds: Double, walking: Double = 0) -> Double {
+            JourneyPreferenceCost.score(elapsed: seconds, walking: walking, waiting: 0, transfers: 0, rentals: 0, unknownWaits: 0, preferences: preferences)
+        }
+        var best = (way: byCar, cost: byCar.seconds + byCar.effort)
+        if distance <= Self.longestWalk {
+            let value = cost(walk, walking: walk)
+            if distance <= Self.comfortableWalk || value < best.cost {
+                best = (Way(trip: nil, drives: false, distance: distance, seconds: walk, margin: min(300, walk * 0.15), effort: value - walk), value)
+            }
+        }
+        guard transit, distance > 400 else { return best.way }
+        for trip in city(from, to, date, now).prefix(12) where !trip.rides.isEmpty {
+            let timing = TripRanking.assessment(trip, estimates: estimates, at: date, preferences: preferences)
+            guard !timing.unavailable, timing.score < best.cost else { continue }
+            best = (Way(trip: trip, drives: false, distance: distance, seconds: timing.elapsedSeconds,
+                        margin: min(420, max(60, timing.latestSeconds - timing.elapsedSeconds)), effort: max(0, timing.score - timing.elapsedSeconds)), timing.score)
+        }
+        return best.way
+    }
+
+    private func join(_ access: Way, _ journey: RailJourney, _ egress: Way) -> TransitTrip? {
+        let trains = journey.legs.compactMap(ride)
+        guard trains.count == journey.legs.count, let first = trains.first, let last = trains.last else { return nil }
+        let before = access.trip?.rides ?? [], after = egress.trip?.rides ?? []
+        /// Between two rides of a city trip, as that planner timed it; -1 lets the distance decide.
+        func inner(_ trip: TransitTrip?) -> (distances: [Double], seconds: [Double]) {
+            guard let trip, trip.rides.count > 1 else { return ([], []) }
+            let distances = Array(trip.walkingDistances.dropFirst().dropLast())
+            return (distances, distances.indices.map { trip.transferSeconds.indices.contains($0) ? trip.transferSeconds[$0] : -1 })
+        }
+        let start = inner(access.trip), end = inner(egress.trip)
+        var distances = start.distances, seconds = start.seconds
+        if let previous = before.last {
+            distances.append(street(previous.alighting, first.boarding)); seconds.append(-1)
+        }
+        for (a, b) in zip(trains, trains.dropFirst()) {
+            distances.append(0)
+            let station = rail.network.station(a.alighting.stationID)
+            seconds.append(a.alighting.stationID == b.boarding.stationID ? station?.changeSeconds ?? 360
+                : rail.network.walks(from: a.alighting.stationID).first { $0.to == b.boarding.stationID }?.seconds ?? 600)
+        }
+        if let next = after.first { distances.append(street(last.alighting, next.boarding)); seconds.append(-1) }
+        distances += end.distances; seconds += end.seconds
+        var trip = TransitTrip(rides: before + trains + after,
+            accessDistance: access.trip?.accessDistance ?? access.distance, egressDistance: egress.trip?.egressDistance ?? egress.distance,
+            transferDistance: distances.reduce(0, +), score: RailPlanner.cost(journey, from: journey.leave),
+            rideSeconds: (access.trip?.rideSeconds ?? []) + trains.map { $0.train!.seconds } + (egress.trip?.rideSeconds ?? []),
+            transferDistances: distances, transferSeconds: seconds)
+        var bikes = access.trip?.bikeConnections ?? [:]
+        for (index, bike) in egress.trip?.bikeConnections ?? [:] { bikes[index + before.count + trains.count] = bike }
+        if !bikes.isEmpty { trip = trip.withBikeConnections(bikes, supplyRisk: access.trip?.planningSupplyRisk ?? 0) }
+        if access.drives { trip.drives.insert(0) }
+        if egress.drives { trip.drives.insert(trip.rides.count) }
+        return trip
+    }
+    private func street(_ a: BusStop, _ b: BusStop) -> Double {
+        let from = metadata.nearestExit(stationID: a.stationID, to: b.coordinate)?.coordinate ?? a.coordinate
+        let to = metadata.nearestExit(stationID: b.stationID, to: from)?.coordinate ?? b.coordinate
+        return from.distance(to: to)
+    }
+
+    /// One train as a ride, with the stations it calls at on the way and the track between them.
+    private func ride(_ leg: RailJourney.Leg) -> TransitRide? {
+        let network = rail.network, train = leg.train, calls = Array(train.calls[leg.board...leg.alight])
+        guard let first = network.station(calls[0].stationID), let last = network.station(calls.last!.stationID),
+              let start = network.station(train.calls[0].stationID), let terminus = network.station(train.calls.last!.stationID) else { return nil }
+        let id = "rail:" + train.id
+        var route = BusRoute(id: id, parentID: "rail:" + train.operatorID + ":" + (train.kind == .hsr ? "hsr" : train.kind.isLocal ? "local" : "express"),
+            name: train.kind.name + " " + train.shownNumber, variantName: "", departure: start.name, destination: terminus.name)
+        route.englishName = train.kind.englishName + " " + train.shownNumber
+        route.englishDeparture = start.englishName; route.englishDestination = terminus.englishName
+        route.mode = first.mode; route.lineCode = train.shownNumber; route.lineColor = train.kind.color
+        let stops = calls.enumerated().compactMap { index, call -> BusStop? in
+            guard let station = network.station(call.stationID) else { return nil }
+            var stop = BusStop(id: id + "@" + call.stationID, routeID: route.parentID, stationID: call.stationID, name: station.name,
+                               direction: "0", sequence: leg.board + index, coordinate: station.coordinate)
+            stop.englishName = station.englishName; stop.mode = station.mode; stop.serviceID = id
+            return stop
+        }
+        guard stops.count == calls.count, stops.count >= 2 else { return nil }
+        var ride = TransitRide(route: route, direction: "0", stops: stops, coordinates: network.path(through: calls.map(\.stationID)),
+                               boardingAccessSeconds: first.entrySeconds, alightingAccessSeconds: last.exitSeconds)
+        func clock(_ minute: Int) -> Date { leg.midnight.addingTimeInterval(Double(minute) * 60) }
+        ride.train = RailRun(operatorID: train.operatorID, number: train.shownNumber, kind: train.kind, via: train.via, reserved: train.reserved,
+            fare: network.fare(from: leg.from, to: leg.to, kind: train.kind), arrivals: calls.map { clock($0.arrival) }, departures: calls.map { clock($0.departure) })
+        return ride
+    }
+}
+
+extension RailTrainKind {
+    /// The colours riders know them by: high-speed orange, 自強 red, 莒光 amber, 區間車 blue.
+    public var color: String {
+        switch self {
+        case .hsr: "#D9541E"
+        case .taroko, .puyuma, .emu3000, .tzeChiang: "#C8303A"
+        case .chuKuang, .fuHsing: "#B7791F"
+        case .fast, .local, .ordinary: "#1F66B2"
+        }
+    }
+}

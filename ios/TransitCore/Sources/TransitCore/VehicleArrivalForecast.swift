@@ -70,13 +70,14 @@ public struct VehicleArrivalDisplay: Equatable, Sendable {
 /// A whole-ride planning estimate, never the official arrival time of a named bus.
 public struct RidingTimeEstimate: Equatable, Sendable {
     public enum Evidence: String, Sendable {
-        case stationHistory, officialProfile, officialEstimates, railProfile, recentTraffic, typical
+        case stationHistory, officialProfile, officialEstimates, railProfile, railTimetable, recentTraffic, typical
         /// Share of the ride time it may plausibly run early or late, by how the time was obtained.
         /// Calibrated remotely (ForecastTuning) against recorded arrivals.
         public var spreadFraction: Double {
             let tuning = ForecastTuning.current
             switch self {
             case .railProfile: return tuning.railSpread
+            case .railTimetable: return 0
             case .stationHistory: return tuning.stationHistorySpread
             // Official arrival estimates measured as close to actual times as the profiles (TravelTimeModel).
             case .officialProfile, .officialEstimates: return tuning.officialProfileSpread
@@ -94,7 +95,7 @@ public struct RidingTimeEstimate: Equatable, Sendable {
     public var spreadSeconds: Double { seconds * evidence.spreadFraction }
     /// What a whole journey's riding rests on: its weakest ride's evidence.
     public static func weakest(_ estimates: [RidingTimeEstimate]) -> Evidence {
-        let order: [Evidence] = [.typical, .recentTraffic, .officialEstimates, .officialProfile, .railProfile]
+        let order: [Evidence] = [.typical, .recentTraffic, .officialEstimates, .officialProfile, .railProfile, .railTimetable]
         return order.first { kind in estimates.contains { $0.evidence == kind } } ?? .stationHistory
     }
     public var sourceLabel: String {
@@ -103,6 +104,7 @@ public struct RidingTimeEstimate: Equatable, Sendable {
         case .officialProfile: return AppText.text("依官方分時段車程")
         case .officialEstimates: return AppText.text("依官方到站預估")
         case .railProfile: return AppText.text("依官方捷運站間車程")
+        case .railTimetable: return AppText.text("依時刻表")
         case .recentTraffic: return AppText.text("依目前路線車流")
         case .typical: return AppText.text("一般車程估計")
         }
@@ -504,6 +506,10 @@ public struct VehicleArrivalForecast: Sendable {
         let tuning = ForecastTuning.current
         let riderProgress = progress?.rideID == ride.id ? progress : nil
         let targetID = stopID ?? ride.alighting.id
+        if let train = ride.train {
+            let index = stopID.flatMap { id in ride.stops.firstIndex { $0.id == id } } ?? train.arrivals.count - 1
+            return RidingTimeEstimate(seconds: max(0, train.arrivals[index].timeIntervalSince(train.departure)), evidence: .railTimetable, observedVehicles: 0)
+        }
         if ride.route.mode != .bus, let seconds = metadata.metro.ridingSeconds(routeID: ride.route.id, direction: ride.direction,
             from: ride.boarding.stationID, to: ride.alighting.stationID) {
             return RidingTimeEstimate(seconds: seconds, evidence: .railProfile, observedVehicles: 0)

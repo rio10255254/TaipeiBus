@@ -33,16 +33,25 @@ public enum TripRanking {
                               ridingSpreads: [Double] = [],
                               at date: Date = Date(), serviceTimeOfDay: Double? = nil, cyclingSeconds: Double = 0,
                               rentalCount: Int = 0, boardingBuffers: [Double] = [], supplyRisk: Double = 0,
-                              departures: [[BoardingDeparture]] = []) -> TripAssessment {
+                              departures: [[BoardingDeparture]] = [], trains: [Date?] = []) -> TripAssessment {
         precondition(walking.count == riding.count + 1 && arrivals.count == riding.count)
         let walks = walking.map { max(0, $0) }
         var elapsed = 0.0, lower = 0.0, upper = 0.0, waiting = 0.0, unknown = 0, missed = false, spread = 0.0
         var waits: [BoardingWait] = []
         let timeOfDay = serviceTimeOfDay ?? BusServiceWindow.secondsOfDay(at: date)
-        let unavailable = arrivals.contains { value in value.map { [-2, -3, -4].contains($0) } ?? false }
+        var unavailable = arrivals.contains { value in value.map { [-2, -3, -4].contains($0) } ?? false }
         for index in riding.indices {
             elapsed += walks[index]
             lower += walks[index]; upper += walks[index]
+            // A timetabled train leaves when it leaves: the ride is on that one or not at all.
+            if trains.indices.contains(index), let departure = trains[index]?.timeIntervalSince(date) {
+                if elapsed > departure + 30 { unavailable = true; if index == 0 { missed = true } }
+                let ride = max(0, riding[index]), wait = max(0, departure - elapsed)
+                waits.append(BoardingWait(seconds: wait, lowerSeconds: max(0, departure - upper), upperSeconds: max(0, departure - lower),
+                    evidence: .timetable, missedNext: false, departureSeconds: departure))
+                waiting += wait; elapsed = max(elapsed, departure) + ride; lower = elapsed; upper = elapsed; spread = 0
+                continue
+            }
             let arrival = arrivals[index]
             let buffer = boardingBuffers.indices.contains(index) ? max(0, boardingBuffers[index]) :
                 ConnectionTiming.buffer(first: index == 0, walking: walks[index])
@@ -108,7 +117,7 @@ public enum TripRanking {
             return seconds
         }
         let spreads = ridingSpreads ?? zip(trip.rides, ridingDurations ?? trip.rideSeconds).map { ride, seconds in
-            seconds * (ride.route.mode == .bus ? RidingTimeEstimate.Evidence.officialProfile : .railProfile).spreadFraction
+            seconds * (ride.train != nil ? RidingTimeEstimate.Evidence.railTimetable : ride.route.mode == .bus ? .officialProfile : .railProfile).spreadFraction
         }
         return assess(riding: ridingDurations ?? trip.rideSeconds, walking: walking,
             arrivals: trip.rides.map { estimates.value(routeID: $0.route.parentID, stopID: $0.boarding.id, at: date) },
@@ -119,7 +128,7 @@ public enum TripRanking {
             ridingSpreads: spreads, at: date, cyclingSeconds: cyclingSeconds ?? trip.planningCyclingSeconds,
             rentalCount: rentalCount ?? trip.bikeConnections.count,
             boardingBuffers: ConnectionTiming.buffers(for: trip, walking: walking, ridingSpreads: spreads),
-            supplyRisk: supplyRisk ?? trip.planningSupplyRisk, departures: departures)
+            supplyRisk: supplyRisk ?? trip.planningSupplyRisk, departures: departures, trains: trip.rides.map { $0.train?.departure })
     }
 
     /// Keep a reasonable direct alternative alongside meaningful time/walking trade-offs.
@@ -166,6 +175,8 @@ public enum TripRanking {
                 guard other.id != candidate.id else { return false }
                 // Requiring a bike (or two rentals) is a real tradeoff, even if it saves time.
                 guard rentals(other.id) <= rentals(candidate.id) else { return false }
+                // 高鐵 is faster and 台鐵 cheaper; neither replaces the other.
+                guard other.trainFamily == candidate.trainFamily || candidate.trainFamily == nil else { return false }
                 let b = scores[other.id]!
                 let fewerTransfers = other.transfers < candidate.transfers
                 return b.elapsedSeconds <= a.elapsedSeconds + (fewerTransfers ? 60 : 0) &&

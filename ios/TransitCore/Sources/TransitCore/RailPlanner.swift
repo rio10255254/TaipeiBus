@@ -5,7 +5,9 @@ public struct RailAccess: Sendable {
     public let stationID: String
     /// Door to street entrance; the station's own time is added from `RailStation`.
     public let seconds: Double
-    public init(stationID: String, seconds: Double) { self.stationID = stationID; self.seconds = seconds }
+    /// What the way costs beyond its time, in seconds a rider would give to avoid it: walking, changing, a taxi.
+    public let effort: Double
+    public init(stationID: String, seconds: Double, effort: Double = 0) { self.stationID = stationID; self.seconds = seconds; self.effort = effort }
 }
 
 /// One way by train: its rides, and the times that matter at the door.
@@ -29,6 +31,10 @@ public struct RailJourney: Sendable, Identifiable {
     public let arrive: Date
     /// Adult fare of the trains, nil when one of them has none published.
     public let fare: Int?
+    /// `RailAccess.effort` at both ends.
+    public var effort: Double = 0
+    /// Fare and effort on one scale: a minute for every NT$10.
+    var expense: Double { Double(fare ?? 3_000) * 6 + effort }
     public var changes: Int { legs.count - 1 }
     public var usesHighSpeed: Bool { legs.contains { $0.train.kind == .hsr } }
     /// 高鐵, 對號快車 or 區間車: the choice riders make first.
@@ -98,10 +104,12 @@ public struct RailPlanner: Sendable {
         let levels = maximumChanges + 1
         let start = Int32(max(0, earliest.timeIntervalSince(base))), latest = deadline.map { Int32(max(0, min(1e9, $0.timeIntervalSince(base)))) } ?? .max
         let last = Int32(min(1e9, earliest.timeIntervalSince(base) + window)), horizon = Int32(min(1e9, Double(last) + 14 * 3_600))
-        var out = [Int32](repeating: -1, count: stationIDs.count)
+        // Getting off is compared with its effort counted in; the clock at the door leaves it out again.
+        var out = [Int32](repeating: -1, count: stationIDs.count), efforts = [Int32](repeating: 0, count: stationIDs.count)
         for item in egress {
             guard let i = stationIndex[item.stationID], let station = network.station(item.stationID) else { continue }
-            let seconds = Int32(item.seconds + station.exitSeconds); out[i] = out[i] < 0 ? seconds : min(out[i], seconds)
+            let seconds = Int32(item.seconds + station.exitSeconds + item.effort)
+            if out[i] < 0 || seconds < out[i] { out[i] = seconds; efforts[i] = Int32(item.effort) }
         }
         let allowed = trips.map { choice.allows($0.train.kind) }
         let none = (arrival: Int32.max, alight: Int32(-1), next: Next?.none)
@@ -118,7 +126,7 @@ public struct RailPlanner: Sendable {
                 var best = onboard[trip][level]
                 if level == 0, out[Int(c.to)] >= 0 {
                     let arrival = c.arrival + out[Int(c.to)]
-                    if arrival < best.arrival, arrival <= latest { best = (arrival, c.call + 1, nil) }
+                    if arrival < best.arrival, arrival - efforts[Int(c.to)] <= latest { best = (arrival, c.call + 1, nil) }
                 }
                 if level > 0 {
                     for change in changes[Int(c.to)] {
@@ -147,8 +155,9 @@ public struct RailPlanner: Sendable {
                     guard let legs = legs(entry, profile: profile) else { continue }
                     var fare: Int? = 0
                     for leg in legs { fare = fare.flatMap { sum in network.fare(from: leg.from, to: leg.to, kind: leg.train.kind).map { sum + $0 } } }
+                    let after = Double(stationIndex[legs.last!.to].map { efforts[$0] } ?? 0)
                     found.append(RailJourney(legs: legs, leave: base.addingTimeInterval(Double(entry.departure) - before),
-                        arrive: base.addingTimeInterval(Double(entry.arrival)), fare: fare))
+                        arrive: base.addingTimeInterval(Double(entry.arrival) - after), fare: fare, effort: item.effort + after))
                 }
             }
         }
@@ -164,29 +173,38 @@ public struct RailPlanner: Sendable {
         }
         return legs
     }
-    /// Drops a journey when another leaves no earlier, arrives no later, changes no more and costs no more.
+    /// Drops a journey when another leaves no earlier, arrives no later, changes no more and costs no more,
+    /// in money and effort.
     static func undominated(_ journeys: [RailJourney]) -> [RailJourney] {
         var seen = Set<String>(), kept: [RailJourney] = []
         let ordered = journeys.sorted { a, b in
-            a.arrive != b.arrive ? a.arrive < b.arrive : a.leave != b.leave ? a.leave > b.leave : (a.changes, a.fare ?? .max) < (b.changes, b.fare ?? .max)
+            a.arrive != b.arrive ? a.arrive < b.arrive : a.leave != b.leave ? a.leave > b.leave : (Double(a.changes), a.expense) < (Double(b.changes), b.expense)
         }
         for j in ordered where seen.insert(j.id).inserted {
-            if !kept.contains(where: { $0.leave >= j.leave && $0.changes <= j.changes && ($0.fare ?? .max) <= (j.fare ?? .max) }) { kept.append(j) }
+            if !kept.contains(where: { $0.leave >= j.leave && $0.changes <= j.changes && $0.expense <= j.expense }) { kept.append(j) }
         }
         return kept
     }
 
     /// What a rider weighs: the time until arriving, ten minutes for every change, and a minute for every NT$10.
+    /// Between ways that arrive alike, the one with less travelling: not the metro to the next station to save $30.
     public static func cost(_ journey: RailJourney, from reference: Date) -> Double {
-        journey.arrive.timeIntervalSince(reference) + Double(journey.changes) * 600 + Double(journey.fare ?? 0) * 6
+        journey.arrive.timeIntervalSince(reference) + journey.arrive.timeIntervalSince(journey.leave) * 0.4 + Double(journey.changes) * 600 + journey.expense
     }
-    public struct Offer: Sendable {
-        public let journey: RailJourney
-        /// The next trains of the same kind, for missing this one or leaving later.
-        public let later: [RailJourney]
+    /// The next journeys of the same kind between the same two stations, for missing this one or leaving later;
+    /// when arriving by a time, the ones before it.
+    public func following(_ journey: RailJourney, from access: RailAccess, to egress: RailAccess, at date: Date, deadline: Date? = nil, limit: Int = 4) -> [RailJourney] {
+        let all = journeys(from: [access], to: [egress], earliest: deadline == nil ? journey.leave : max(date, journey.leave.addingTimeInterval(-6 * 3_600)), deadline: deadline,
+                           choice: journey.family == "hsr" ? .any : journey.family == "local" ? .localOnly : .noHighSpeed)
+            .filter { $0.family == journey.family && $0.id != journey.id && (deadline == nil ? $0.leave > journey.leave : $0.leave < journey.leave) }
+            .sorted { deadline == nil ? $0.leave < $1.leave : $0.leave > $1.leave }
+        // One journey for each first train: the earliest to arrive.
+        var taken: [Date: RailJourney] = [:]
+        for j in all where j.arrive < taken[j.legs[0].departure]?.arrive ?? .distantFuture { taken[j.legs[0].departure] = j }
+        return Array(all.filter { taken[$0.legs[0].departure]?.id == $0.id }.prefix(limit))
     }
-    /// The journeys worth showing, best first: the best of 高鐵, 對號快車 and 區間車, each with the trains after it.
-    public func offers(from access: [RailAccess], to egress: [RailAccess], at date: Date, deadline: Date? = nil, later: Int = 4) -> [Offer] {
+    /// The journeys worth showing, best first: the best of 高鐵, 對號快車 and 區間車.
+    public func offers(from access: [RailAccess], to egress: [RailAccess], at date: Date, deadline: Date? = nil) -> [RailJourney] {
         let earliest = deadline.map { max(date, $0.addingTimeInterval(-12 * 3_600)) } ?? date
         var all: [RailJourney] = []
         for choice in Choice.allCases {
@@ -196,19 +214,17 @@ public struct RailPlanner: Sendable {
         // Arriving by a time, the later start is the better one; the fare and changes weigh the same.
         func cost(_ j: RailJourney) -> Double {
             guard let deadline else { return Self.cost(j, from: date) }
-            return deadline.timeIntervalSince(j.leave) + Double(j.changes) * 600 + Double(j.fare ?? 0) * 6
+            return deadline.timeIntervalSince(j.leave) + Double(j.changes) * 600 + j.expense
         }
-        let offers = Dictionary(grouping: all, by: \.family).values.compactMap { group -> Offer? in
-            guard let best = group.min(by: { cost($0) < cost($1) }) else { return nil }
-            let next = group.filter { deadline == nil ? $0.leave > best.leave : $0.leave < best.leave }
-                .sorted { deadline == nil ? $0.leave < $1.leave : $0.leave > $1.leave }
-            return Offer(journey: best, later: Array(next.prefix(later)))
-        }.sorted { cost($0.journey) < cost($1.journey) }
-        guard let fastest = offers.map({ $0.journey.arrive.timeIntervalSince($0.journey.leave) }).min() else { return [] }
-        // Hours slower and no cheaper is not an alternative, and neither is a 區間車 the length of the island.
+        let offers = Dictionary(grouping: all, by: \.family).values.compactMap { $0.min { cost($0) < cost($1) } }.sorted { cost($0) < cost($1) }
+        // Slower and no cheaper is not an alternative, and an hour on the way should save its NT$100:
+        // nobody rides 區間車 the length of the island to save the price of a lunch.
+        func behind(_ a: RailJourney, _ b: RailJourney) -> Double { deadline == nil ? a.arrive.timeIntervalSince(b.arrive) : b.leave.timeIntervalSince(a.leave) }
         return offers.filter { offer in
-            let length = offer.journey.arrive.timeIntervalSince(offer.journey.leave)
-            return offer.journey.id == offers[0].journey.id || length <= max(fastest * 3, fastest + 3_600)
+            !offers.contains { other in
+                let extra = behind(offer, other), saving = (other.expense - offer.expense) / 6
+                return other.id != offer.id && extra > 0 && (saving <= 0 || (extra > 2_700 && saving < extra / 36))
+            }
         }
     }
 

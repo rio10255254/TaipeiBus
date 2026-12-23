@@ -1,0 +1,94 @@
+import XCTest
+@testable import TransitCore
+
+final class TrainTripPlannerTests: XCTestCase {
+    private static let shared: (metadata: TransitMetadata, rail: RailPlanner, city: MultimodalPlanner) = {
+        let test = URL(fileURLWithPath: #filePath), app = test.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("TaipeiBus")
+        var metadata = TransitMetadata()
+        try! MetroNetwork(data: Data(contentsOf: app.appendingPathComponent("MetroNetwork.json"))).attach(to: &metadata)
+        RailPlannerTests.network.attach(to: &metadata)
+        return (metadata, RailPlannerTests.planner, MultimodalPlanner(metadata: metadata))
+    }()
+    private let taipei101 = Coordinate(latitude: 25.0340, longitude: 121.5645)
+    private let pier2 = Coordinate(latitude: 22.6203, longitude: 120.2817)          // 駁二, by 鹽埕埔 and the light rail
+    private let taichungPark = Coordinate(latitude: 24.1456, longitude: 120.6838)
+    private let sunMoonLake = Coordinate(latitude: 23.8650, longitude: 120.9116)
+    private func at(_ time: String) -> Date { ISO8601DateFormatter().date(from: "2026-12-25T\(time):00+08:00")! }
+    private func plan(_ from: Coordinate, _ to: Coordinate, _ time: String, deadline: Date? = nil, now: Bool = true, calls: ((Int) -> Void)? = nil) -> [TransitTrip] {
+        let s = Self.shared; var count = 0
+        let trips = TrainTripPlanner(rail: s.rail, metadata: s.metadata).plan(from: from, to: to, at: at(time), deadline: deadline, now: now) { a, b, date, _ in
+            count += 1; return s.city.plan(from: a, to: b, at: date)
+        }
+        calls?(count); return trips
+    }
+
+    func testTheMetroTakesRidersToTheHighSpeedTrainAndOnFromIt() throws {
+        var planned = 0
+        let trips = plan(taipei101, pier2, "09:00") { planned = $0 }
+        let best = try XCTUnwrap(trips.first)
+        XCTAssertEqual(best.trainFamily, "hsr")
+        let index = try XCTUnwrap(best.trainIndexes.first)
+        XCTAssertGreaterThan(index, 0); XCTAssertLessThan(best.trainIndexes.last!, best.rides.count - 1)
+        XCTAssertTrue(best.rides[..<index].allSatisfy { $0.route.mode == .metro })
+        XCTAssertEqual(best.rides[best.trainIndexes.last!].alighting.stationID, "rail:THSR:1070")
+        XCTAssertTrue(best.rides.last!.boarding.stationID.contains("KRTC") || best.rides.last!.boarding.stationID.contains("KLRT"))
+        XCTAssertTrue(best.drives.isEmpty)
+        // 台鐵 is offered beside it, and only the stations good trains use were planned for real.
+        XCTAssertTrue(trips.contains { $0.trainFamily == "express" })
+        XCTAssertLessThanOrEqual(planned, 8)
+        XCTAssertFalse(best.later.isEmpty)
+        for (a, b) in zip([best] + best.later, best.later) { XCTAssertGreaterThan(b.rides[b.trainIndexes[0]].train!.departure, a.rides[a.trainIndexes[0]].train!.departure) }
+    }
+
+    func testEveryPartOfTheTripAddsUp() throws {
+        for (from, to) in [(taipei101, pier2), (pier2, taipei101), (taipei101, taichungPark), (taichungPark, sunMoonLake)] {
+            for trip in plan(from, to, "10:20") {
+                XCTAssertEqual(trip.rideSeconds.count, trip.rides.count)
+                XCTAssertEqual(trip.walkingDistances.count, trip.rides.count + 1)
+                XCTAssertEqual(trip.planningWalkSeconds.count, trip.rides.count + 1)
+                let timing = TripRanking.assessment(trip, estimates: .init(), at: at("10:20"))
+                XCTAssertFalse(timing.unavailable, trip.id)
+                // Arriving is the last train's arrival and the way on from it, never a guess about the train.
+                let last = trip.trainIndexes.last!
+                let arrival = trip.rides[last].train!.arrival.timeIntervalSince(at("10:20"))
+                XCTAssertGreaterThanOrEqual(timing.elapsedSeconds, arrival)
+                for index in trip.trainIndexes { XCTAssertEqual(timing.waits[index].evidence, .timetable); XCTAssertGreaterThanOrEqual(timing.waits[index].seconds, 0) }
+            }
+        }
+    }
+
+    func testAMissedTrainMakesTheTripUnusableRatherThanLate() throws {
+        let trip = try XCTUnwrap(plan(taipei101, pier2, "09:00").first), train = trip.rides[trip.trainIndexes[0]].train!
+        XCTAssertFalse(TripRanking.assessment(trip, estimates: .init(), at: at("09:00")).unavailable)
+        XCTAssertTrue(TripRanking.assessment(trip, estimates: .init(), at: train.departure.addingTimeInterval(-300)).unavailable)
+        XCTAssertFalse(TripRanking.recommended([trip] + trip.later, estimates: .init(), at: train.departure.addingTimeInterval(-300)).contains { $0.id == trip.id })
+    }
+
+    func testWithoutLocalTransitTheStationIsReachedByCar() throws {
+        let trip = try XCTUnwrap(plan(taipei101, sunMoonLake, "09:00").first)
+        XCTAssertEqual(trip.drives, [trip.rides.count])
+        XCTAssertEqual(trip.planningWalkSeconds.last!, TrainTripPlanner.driveSeconds(trip.egressDistance) + trip.rides.last!.alightingAccessSeconds, accuracy: 0.1)
+    }
+
+    func testArrivingByATimeLeavesAsLateAsItCan() throws {
+        let deadline = at("15:00")
+        let trip = try XCTUnwrap(plan(taipei101, pier2, "08:00", deadline: deadline, now: false).first)
+        let arrival = trip.rides[trip.trainIndexes.last!].train!.arrival
+        XCTAssertLessThan(arrival, deadline); XCTAssertGreaterThan(arrival, at("13:30"))
+    }
+
+    func testOutsideTheTimetableNothingIsPromised() {
+        let s = Self.shared
+        XCTAssertTrue(TrainTripPlanner(rail: s.rail, metadata: s.metadata).plan(from: taipei101, to: pier2, at: at("09:00").addingTimeInterval(86_400 * 3)) { _, _, _, _ in [] }.isEmpty)
+    }
+
+    func testRidesShowTheTrainItsStationsAndItsFare() throws {
+        let trip = try XCTUnwrap(plan(taipei101, pier2, "09:00").first), ride = trip.rides[trip.trainIndexes[0]], train = try XCTUnwrap(ride.train)
+        XCTAssertEqual(ride.stops.count, train.arrivals.count)
+        XCTAssertEqual(ride.boarding.name, "台北"); XCTAssertEqual(train.fare, 1490)
+        XCTAssertTrue(ride.route.name.hasPrefix("高鐵 "))
+        let length = zip(ride.coordinates, ride.coordinates.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+        XCTAssertEqual(length, 339_000, accuracy: 8_000)
+        XCTAssertGreaterThanOrEqual(FareTable.shared.estimate(trip.rides, metadata: Self.shared.metadata)?.total ?? 0, 1490)
+    }
+}

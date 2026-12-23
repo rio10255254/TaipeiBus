@@ -126,22 +126,23 @@ final class RailPlannerTests: XCTestCase {
         let from = access([try station("台北"), try station("台北", highSpeed: true)], seconds: 300)
         let to = access([try station("高雄")], seconds: 300) + access([try station("左營", highSpeed: true)], seconds: 1_500)
         let offers = Self.planner.offers(from: from, to: to, at: at("10:00"))
-        XCTAssertEqual(offers.map(\.journey.family), ["hsr", "express"], offers.map { describe($0.journey) }.joined(separator: "\n"))
-        XCTAssertLessThan(offers[1].journey.fare!, offers[0].journey.fare!)
-        XCTAssertGreaterThanOrEqual(offers[0].later.count, 3)
-        XCTAssertTrue(zip(offers[0].later, offers[0].later.dropFirst()).allSatisfy { $0.leave < $1.leave })
+        XCTAssertEqual(offers.map(\.family), ["hsr", "express"], offers.map { describe($0) }.joined(separator: "\n"))
+        XCTAssertLessThan(offers[1].fare!, offers[0].fare!)
+        let later = Self.planner.following(offers[0], from: from[1], to: to[1], at: at("10:00"))
+        XCTAssertGreaterThanOrEqual(later.count, 3)
+        XCTAssertTrue(zip([offers[0]] + later, later).allSatisfy { $0.leave < $1.leave })
     }
     func testArrivingByATimeLeavesAsLateAsPossible() throws {
         let from = access([try station("台北", highSpeed: true)], seconds: 600), to = access([try station("台中", highSpeed: true)], seconds: 600)
         let offer = try XCTUnwrap(Self.planner.offers(from: from, to: to, at: at("08:00"), deadline: at("14:00")).first)
-        XCTAssertLessThanOrEqual(offer.journey.arrive, at("14:00"))
-        XCTAssertGreaterThan(offer.journey.leave, at("12:00"), describe(offer.journey))
-        XCTAssertTrue(offer.later.allSatisfy { $0.leave < offer.journey.leave })
+        XCTAssertLessThanOrEqual(offer.arrive, at("14:00"))
+        XCTAssertGreaterThan(offer.leave, at("12:00"), describe(offer))
+        XCTAssertTrue(Self.planner.following(offer, from: from[0], to: to[0], at: at("08:00"), deadline: at("14:00")).allSatisfy { $0.leave < offer.leave })
     }
     func testShortHopsInTheCapital() throws {
         let offers = Self.planner.offers(from: access([try station("汐止")], seconds: 240), to: access([try station("台北")], seconds: 240), at: at("08:00"))
-        XCTAssertEqual(offers.first?.journey.family, "local"); XCTAssertEqual(offers.first?.journey.legs.count, 1)
-        XCTAssertLessThan(offers[0].journey.arrive.timeIntervalSince(at("08:00")), 50 * 60, describe(offers[0].journey))
+        XCTAssertEqual(offers.first?.family, "local"); XCTAssertEqual(offers.first?.legs.count, 1)
+        XCTAssertLessThan(offers[0].arrive.timeIntervalSince(at("08:00")), 50 * 60, describe(offers[0]))
     }
     func testCandidatesNearAPoint() {
         func names(_ lat: Double, _ lon: Double) -> [String] {

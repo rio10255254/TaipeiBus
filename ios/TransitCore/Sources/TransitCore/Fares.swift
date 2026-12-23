@@ -154,6 +154,11 @@ public struct FareTable: Sendable {
                     units.append((.metro, fare, true, index, last))
                 }
                 index = last + 1
+            } else if let train = ride.train {
+                // Children, seniors and disabled riders pay half on both railways. The pass covers some TRA
+                // stretches by its own list, so with it a train's price stays open.
+                let half = [.child, .elderly, .disabled].contains(fareClass)
+                units.append((.other, pass && train.kind.isLocal ? nil : train.fare.map { half ? ($0 + 1) / 2 : $0 }, true, index, index)); index += 1
             } else if ride.route.mode == .bus, let fare = busFare(ride, metadata: metadata, fareClass: fareClass) {
                 // Every route in the table is a Taipei or New Taipei city bus, which the pass covers.
                 units.append(pass ? (.bus, 0, true, index, index) : (.bus, fare.price, fare.located, index, index)); index += 1

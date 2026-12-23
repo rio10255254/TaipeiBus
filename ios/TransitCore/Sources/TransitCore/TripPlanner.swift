@@ -30,10 +30,10 @@ public struct TransitTrip: Identifiable, Sendable {
     /// instead of walking. The family stays the same, so only the better one is offered.
     public var variant: String = ""
     public var id: String { rides.map(\.id).joined(separator: "|") + (variant.isEmpty ? "" : "#" + variant) }
-    public let rides: [TransitRide]
+    public private(set) var rides: [TransitRide]
     /// Straight-line access distance for candidate ranking, not a verified walking route.
-    public let accessDistance: Double
-    public let egressDistance: Double
+    public private(set) var accessDistance: Double
+    public private(set) var egressDistance: Double
     public let transferDistance: Double
     public let score: Double
     public let rideSeconds: [Double]
@@ -43,6 +43,10 @@ public struct TransitTrip: Identifiable, Sendable {
     /// walkingDistances (access = 0, egress = rides.count).
     public var bikeConnections: [Int: BikeConnection] = [:]
     public var planningSupplyRisk: Double = 0
+    /// Walks (indexed like walkingDistances) that are driven instead: no local transit reaches that station.
+    public var drives: Set<Int> = []
+    /// The same journey on the next trains, for missing this one or leaving later.
+    public var later: [TransitTrip] = []
     public var planningCyclingSeconds: Double { bikeConnections.values.reduce(0) { $0 + $1.rideSeconds + $1.handlingSeconds } }
     public func withBikeConnections(_ connections: [Int: BikeConnection], supplyRisk: Double = 0) -> TransitTrip {
         var result = self; result.bikeConnections = connections; result.planningSupplyRisk = supplyRisk
@@ -56,7 +60,7 @@ public struct TransitTrip: Identifiable, Sendable {
             Array(repeating: transferDistance / Double(rides.count - 1), count: rides.count - 1)) : []) + [egressDistance]
     }
     public var planningWalkSeconds: [Double] {
-        var result = walkingDistances.map { $0 * 1.25 / 1.2 }
+        var result = walkingDistances.enumerated().map { drives.contains($0.offset) ? TrainTripPlanner.driveSeconds($0.element) : $0.element * 1.25 / 1.2 }
         guard !rides.isEmpty else { return result }
         result[0] += rides[0].boardingAccessSeconds
         result[result.count - 1] += rides.last!.alightingAccessSeconds
@@ -78,21 +82,13 @@ public struct TransitTrip: Identifiable, Sendable {
         var result = self; result.variant = name; return result
     }
     public func withEndpointDistances(access: Double, egress: Double) -> TransitTrip {
-        var result = TransitTrip(rides: rides, accessDistance: max(0, access), egressDistance: max(0, egress),
-            transferDistance: transferDistance, score: score, rideSeconds: rideSeconds,
-            transferDistances: transferDistances, transferSeconds: transferSeconds)
-        result.variant = variant
-        result.bikeConnections = bikeConnections
-        result.planningSupplyRisk = planningSupplyRisk
+        var result = self
+        result.accessDistance = max(0, access); result.egressDistance = max(0, egress)
         return result
     }
     public func replacingRides(_ rides: [TransitRide]) -> TransitTrip {
         guard rides.count == self.rides.count else { return self }
-        var result = TransitTrip(rides: rides, accessDistance: accessDistance, egressDistance: egressDistance,
-            transferDistance: transferDistance, score: score, rideSeconds: rideSeconds,
-            transferDistances: transferDistances, transferSeconds: transferSeconds)
-        result.variant = variant; result.bikeConnections = bikeConnections; result.planningSupplyRisk = planningSupplyRisk
-        return result
+        var result = self; result.rides = rides; return result
     }
     public var familyID: String { rides.map { "\($0.route.parentID):\($0.direction)" }.joined(separator: "|") }
 }
