@@ -19,11 +19,12 @@ final class MetroIntegrationTests: XCTestCase {
     }
     func testActualOfficialNetworkIsCompleteAndSearchable() throws {
         let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
-        XCTAssertEqual(metro.lines.count, 7); XCTAssertEqual(metro.stations.count, 148)
-        XCTAssertEqual(metro.stations.flatMap(\.exits).count, 486)
+        let taipei = metro.stations.filter { ["TRTC", "NTMC"].contains($0.operatorID) }
+        XCTAssertEqual(metro.lines.count, 11); XCTAssertEqual(metro.stations.count, 243)
+        XCTAssertEqual(taipei.count, 148); XCTAssertEqual(taipei.flatMap(\.exits).count, 486)
         XCTAssertTrue(metadata.stationSearch.search("BR19", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
         XCTAssertTrue(metadata.stationSearch.search("Neihu", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
-        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,7)
+        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,11)
         XCTAssertEqual(metadata.routeCatalog.search("Brown Line").first?.route.lineCode,"BR")
         XCTAssertEqual(metadata.routeCatalog.search("紅線").first?.route.lineCode,"R")
         for pattern in metro.patterns {
@@ -246,7 +247,7 @@ final class MetroIntegrationTests: XCTestCase {
             XCTAssertEqual(Set(metro.station(station.id)!.exits.map(\.id)),Set(owner.exits.map(\.id)))
             XCTAssertNotNil(metro.nearestExit(stationID:station.id,to:station.coordinate))
         }
-        XCTAssertEqual(metro.stations.flatMap(\.exits).count,486,"Physical entrances must not be duplicated on the map")
+        XCTAssertEqual(metro.stations.filter { ["TRTC","NTMC"].contains($0.operatorID) }.flatMap(\.exits).count,486,"Physical entrances must not be duplicated on the map")
         var raw=try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(metro)) as? [String:Any])
         var transfers=try XCTUnwrap(raw["transfers"] as? [[String:Any]])
         for i in transfers.indices where transfers[i]["from"] as? String == "metro:TRTC:G12" { transfers[i]["external"]=true }

@@ -46,6 +46,27 @@ public struct MetroPattern: Codable, Identifiable, Sendable {
     public let headwaySeconds: Double
     public let periods: [MetroServicePeriod]
     public let stationWindows: [MetroStationWindow]
+    /// The way round a circle line runs (「順行」), which has no terminal to name.
+    public var headsign: String? = nil
+    public var englishHeadsign: String? = nil
+}
+/// Every departure of a station in one direction, where the operator publishes them (Kaohsiung).
+public struct MetroTimetable: Codable, Sendable {
+    public struct Day: Codable, Sendable {
+        public let weekdays: [Int]
+        public let holiday: Bool
+        /// 「360 8 6 6」: the first departure in minutes after midnight, then the gaps. Trains after
+        /// midnight belong to the evening they continue, so they run past 1440.
+        public let departures: String
+        var minutes: [Int] {
+            var total = 0
+            return departures.split(separator: " ").compactMap { Int($0) }.map { total += $0; return total }
+        }
+    }
+    public let stationID: String
+    public let lineID: String
+    public let direction: String
+    public let days: [Day]
 }
 public struct MetroStationWindow: Codable, Sendable {
     public let stationID: String
@@ -75,13 +96,16 @@ public struct MetroNetwork: Codable, Sendable {
     public let stations: [MetroStation]
     public let patterns: [MetroPattern]
     public let transfers: [MetroTransfer]
+    private var timetables: [MetroTimetable]? = nil
+    /// Departures by station and direction, unpacked once: the days they run and their minutes.
+    private var departures: [String: [(weekdays: Set<Int>, holiday: Bool, minutes: [Int])]] = [:]
     /// Track heights, attached from MetroLevels after decoding.
     public internal(set) var heightProfiles: [String: MetroHeightProfile] = [:]
     /// Some providers assign a shared station's entrances only to one line code.
     /// Keep the raw catalog unchanged for map deduplication; station lookup resolves
     /// missing exits through explicitly documented indoor interchanges.
     private var sharedStationExits: [String: [MetroExit]] = [:]
-    private enum CodingKeys: String, CodingKey { case schema, generatedAt, source, lines, stations, patterns, transfers }
+    private enum CodingKeys: String, CodingKey { case schema, generatedAt, source, lines, stations, patterns, transfers, timetables }
     public static let empty = MetroNetwork(schema: 1, generatedAt: "", source: "", lines: [], stations: [], patterns: [], transfers: [])
     public init(data: Data) throws {
         self = try JSONDecoder().decode(Self.self, from: data)
@@ -96,6 +120,10 @@ public struct MetroNetwork: Codable, Sendable {
                   $0.seconds.count == $0.stationIDs.count - 1 && $0.seconds.allSatisfy({ $0.isFinite && $0 > 0 && $0 < 1800 }) }) else {
             throw FeedError.invalid("Metro network topology")
         }
+        for table in timetables ?? [] {
+            departures[table.stationID + "|" + table.direction] = table.days.map { (Set($0.weekdays), $0.holiday, $0.minutes) }
+        }
+        timetables = nil
         let lookup = Dictionary(uniqueKeysWithValues: stations.map { ($0.id, $0) })
         let links = Dictionary(grouping: transfers.filter { !$0.external && $0.from != $0.to }, by: \.from)
         for origin in stations where origin.exits.isEmpty {
@@ -118,6 +146,24 @@ public struct MetroNetwork: Codable, Sendable {
         self.stations = stations; self.patterns = patterns; self.transfers = transfers
     }
     public func line(_ id: String) -> MetroLine? { lines.first { $0.id == id } }
+    /// The line a station's code names (「R10」 → R). Codes repeat between cities: R10 is 台北車站 and 美麗島.
+    public func line(of station: MetroStation) -> MetroLine? {
+        lines.first { $0.operatorID == station.operatorID && station.code.hasPrefix($0.code) }
+    }
+    public func hasTimetable(stationID: String, direction: String) -> Bool { departures[stationID + "|" + direction] != nil }
+    /// The departures published for a station around `date`, in minutes from that day's midnight: last
+    /// night's trains still running are below their own time by a day, tomorrow's first are above 1440.
+    public func departures(stationID: String, direction: String, at date: Date) -> [Int] {
+        guard let days = departures[stationID + "|" + direction] else { return [] }
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        func minutes(_ offset: Int) -> [Int] {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: date) else { return [] }
+            let weekday = calendar.component(.weekday, from: day) - 1, holiday = TransitServiceCalendar.isHoliday(day) && !(weekday == 0 || weekday == 6)
+            let table = (holiday ? days.first { $0.holiday } : nil) ?? days.first { $0.weekdays.contains(weekday) }
+            return (table?.minutes ?? []).map { $0 + offset * 1440 }
+        }
+        return minutes(-1).filter { $0 >= 0 } + minutes(0) + minutes(1).prefix(12)
+    }
     public func station(_ id: String) -> MetroStation? {
         guard let station = stations.first(where: { $0.id == id }) else { return nil }
         guard station.exits.isEmpty, let exits = sharedStationExits[id] else { return station }
@@ -186,6 +232,11 @@ public struct MetroNetwork: Codable, Sendable {
             lowerRate += 1 / headway.lower; upperRate += 1 / headway.upper
         }
         let window = BusServiceWindow(first: base.firstDeparture, last: base.lastDeparture)
+        // Published departures say when the trains leave, which beats how often they do.
+        if hasTimetable(stationID: from, direction: direction) {
+            let headway = activeHeadway(base, at: date).map { BusHeadway(lowerSeconds: $0.lower, upperSeconds: $0.upper) }
+            return BusDayService(window: window, headway: headway, departures: departures(stationID: from, direction: direction, at: date))
+        }
         guard lowerRate > 0, upperRate > 0 else { return BusDayService(window: window, headway: nil) }
         return BusDayService(window: window, headway: BusHeadway(lowerSeconds: 1 / lowerRate, upperSeconds: 1 / upperRate))
     }
@@ -210,17 +261,22 @@ public struct MetroNetwork: Codable, Sendable {
     public func isOperating(routeID: String, direction: String, stationID: String, at date: Date) -> Bool {
         guard let window = boardingWindow(routeID: routeID, direction: direction, stationID: stationID) else { return false }
         let t = BusServiceWindow.secondsOfDay(at: date), first = Double(window.firstMinute * 60), last = Double(window.lastMinute * 60)
-        return first <= last ? t >= first && t <= last : t >= first || t <= last
+        guard first <= last ? t >= first && t <= last : t >= first || t <= last else { return false }
+        guard hasTimetable(stationID: stationID, direction: direction) else { return true }
+        return departures(stationID: stationID, direction: direction, at: date).contains { (t...(t + 5_400)).contains(Double($0 * 60)) }
     }
+    /// How riders tell the other cities' lines from Taipei's of the same colour: 「高捷紅線」, 「中捷綠線」.
+    private static let cityNames = ["KRTC": "高捷", "KLRT": "高雄", "TMRT": "中捷"]
     public func attach(to metadata: inout TransitMetadata) {
         metadata.metro = self
         let lookup = Dictionary(uniqueKeysWithValues: stations.map { ($0.id, $0) })
         for station in stations {
-            let lineName = lines.first { station.code.hasPrefix($0.code) }?.name ?? ""
+            let lineName = line(of: station)?.name ?? ""
             var value = Station(id: station.id, name: station.name, coordinate: station.coordinate,
                 address: station.code + " · " + lineName, bearing: station.code, stopIDs: [])
             value.englishName = station.englishName; value.mode = .metro
             value.searchNames = [station.code, "捷運" + station.name, station.englishName]
+            if let city = Self.cityNames[station.operatorID] { value.searchNames += [city + station.name] }
             metadata.stations[value.id] = value
         }
         for pattern in patterns {
@@ -236,7 +292,15 @@ public struct MetroNetwork: Codable, Sendable {
                     englishDeparture: first.englishName, englishDestination: last.englishName,
                     mode: line.mode, lineCode: line.code, lineColor: line.color)
             }
-            route.aliasName = ["BR":"棕線","R":"紅線","G":"綠線","O":"橘線","BL":"藍線","Y":"黃線"][line.code] ?? ""
+            if let headsign = pattern.headsign {
+                route = BusRoute(id: pattern.id, parentID: line.id, name: line.name, variantName: line.name,
+                    departure: "逆行", destination: "順行", englishName: line.englishName, englishVariantName: line.englishName,
+                    englishDeparture: "Counterclockwise", englishDestination: "Clockwise",
+                    mode: line.mode, lineCode: line.code, lineColor: line.color)
+                assert(route.destination(direction: pattern.direction) == headsign)
+            }
+            let color = ["BR":"棕線","R":"紅線","G":"綠線","O":"橘線","BL":"藍線","Y":"黃線","C":"輕軌"][line.code] ?? ""
+            route.aliasName = (Self.cityNames[line.operatorID] ?? "") + color
             metadata.routes[route.id] = route
             if metadata.parents[route.parentID] == nil { metadata.parents[route.parentID] = route }
             var references = metadata.paths[route.id] ?? []
@@ -248,7 +312,10 @@ public struct MetroNetwork: Codable, Sendable {
                 stop.englishName = station.englishName; stop.mode = line.mode
                 stop.serviceID = pattern.id
                 metadata.stops[stop.id] = stop
-                metadata.stations[id]?.stopIDs.append(stop.id)
+                // A circle's two halves are the same trains: one row per direction, and never the end of a half.
+                let known = pattern.headsign != nil && (index == pattern.stationIDs.count - 1 ||
+                    metadata.stations[id]?.stopIDs.contains { metadata.stops[$0].map { $0.routeID == line.id && $0.direction == pattern.direction } ?? false } == true)
+                if !known { metadata.stations[id]?.stopIDs.append(stop.id) }
                 references.append(StopReference(stopID: stop.id, sequence: index))
             }
             metadata.paths[route.id] = references

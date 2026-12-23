@@ -113,6 +113,7 @@ def archive_checks(archive, bundle_id, version, build_number, minimum_sdk):
     require(info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName") == "AppIcon", "Compiled app icon missing.")
     if tuple(map(int, version.split("."))) >= (1,3,0):
         require((app / "MetroNetwork.json").is_file(), "Metro metadata missing from signed archive")
+        require((app / "RailNetwork.json").is_file(), "Rail network missing from signed archive")
         for name in ["GetRoute","GetStop","GetPathDetail","GetProvider","GetBusShape"]:
             require((app / "BusMetadata" / (name + ".gz")).is_file(), "Static bus fallback missing from signed archive: " + name)
             require((app / "BusMetadata/ntpc" / (name + ".gz")).is_file(), "New Taipei bus fallback missing from signed archive: " + name)

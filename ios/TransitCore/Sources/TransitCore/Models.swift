@@ -1,6 +1,12 @@
 import Foundation
 
-public enum TransportMode: String, Codable, Sendable { case bus, metro, lightRail }
+public enum TransportMode: String, Codable, Sendable {
+    case bus, metro, lightRail, train, highSpeed
+    /// 捷運 and 輕軌: a frequent service one simply walks onto.
+    public var isMetro: Bool { self == .metro || self == .lightRail }
+    /// 台鐵 and 高鐵: one particular train of the timetable.
+    public var isTrain: Bool { self == .train || self == .highSpeed }
+}
 
 public struct BusRoute: Identifiable, Sendable {
     public let id: String
@@ -145,6 +151,7 @@ public struct StopReference: Sendable {
 
 public struct TransitMetadata: Sendable {
     public var metro = MetroNetwork.empty
+    public var rail = RailNetwork.empty
     public var officialTravelTimes = OfficialTravelTimes()
     public let revision = UUID()
     public var routes: [String: BusRoute] = [:]

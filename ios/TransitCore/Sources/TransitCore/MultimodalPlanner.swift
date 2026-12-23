@@ -191,7 +191,7 @@ public struct MultimodalPlanner: Sendable {
                      preferences: LiveSettings.Planning = .init(), estimates: EstimateFeed = .init(), at date: Date = Date(),
                      bikeNetwork: BikeNetwork = .empty, bikeAvailability: BikeAvailability? = nil,
                      onPreliminary: (@Sendable ([TransitTrip]) -> Void)? = nil) -> [TransitTrip] {
-        guard origin.isInServiceArea, destination.isInServiceArea, maximumWalk > 0, limit > 0 else { return [] }
+        guard RegionCatalog.shared.sharedRegion(origin, destination) != nil, maximumWalk > 0, limit > 0 else { return [] }
         let profile = ProcessInfo.processInfo.environment["BUS_PLANNING_PROFILE"] == "1"
         let began = ProcessInfo.processInfo.systemUptime
         let cycling = preferences.bikeRouting && !bikeNetwork.stations.isEmpty && bikeAvailability != nil

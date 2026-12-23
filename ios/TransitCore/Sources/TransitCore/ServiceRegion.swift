@@ -124,6 +124,8 @@ public struct RegionCatalog: Sendable {
     }
 
     public func region(at point: Coordinate) -> ServiceRegion? { regions.first { $0.contains(point) } }
+    /// Both points in one region, so its local transit can carry the whole trip.
+    public func sharedRegion(_ a: Coordinate, _ b: Coordinate) -> ServiceRegion? { regions.first { $0.contains(a) && $0.contains(b) } }
     public func contains(_ point: Coordinate) -> Bool { regions.contains { $0.contains(point) } }
     /// The first source of a kind a region lists; the home region's when none is given.
     public func source(_ kind: TransitSource.Kind, in region: ServiceRegion? = nil) -> TransitSource? {
@@ -136,8 +138,13 @@ public struct RegionCatalog: Sendable {
 }
 
 extension Coordinate {
-    /// Inside a region the app serves.
+    /// Inside a region whose local transit (metro, buses where there is a source) the app plans.
     public var isInServiceArea: Bool { RegionCatalog.shared.contains(self) }
+    /// On the main island, which the railways circle: places, searches and journeys between cities.
+    public var isInTaiwan: Bool { latitude.isFinite && longitude.isFinite && Self.mainIsland.contains { $0.contains(self) } }
+    /// Cut to the coastline's slant, so the Matsu, Kinmen and Penghu islands stay out.
+    private static let mainIsland = [GeoBounds(south: 21.85, west: 120.05, north: 23.3, east: 121.45), GeoBounds(south: 23.3, west: 119.98, north: 24.3, east: 121.75),
+                                     GeoBounds(south: 24.3, west: 120.35, north: 25.35, east: 122.05)]
     /// Where to start without a usable location: the home region's center.
     public static var serviceCenter: Coordinate { RegionCatalog.shared.home.center }
 }

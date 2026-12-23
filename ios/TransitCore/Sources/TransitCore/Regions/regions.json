@@ -31,6 +31,28 @@
         [24.98, 121.75, 25.08, 121.95]
       ],
       "sources": ["tpe", "ntpc", "bike-tpe", "bike-ntpc"]
+    },
+    {
+      "id": "taichung",
+      "name": "台中",
+      "englishName": "Taichung",
+      "center": [24.1620, 120.6480],
+      "bounds": [
+        [24.05, 120.56, 24.22, 120.76],
+        [24.2, 120.5, 24.38, 120.78]
+      ],
+      "sources": []
+    },
+    {
+      "id": "kaohsiung",
+      "name": "高雄",
+      "englishName": "Kaohsiung",
+      "center": [22.6313, 120.3020],
+      "bounds": [
+        [22.48, 120.24, 22.7, 120.44],
+        [22.65, 120.2, 22.84, 120.4]
+      ],
+      "sources": []
     }
   ],
   "sources": [

@@ -9,6 +9,7 @@ final class MetroLevelsTests: XCTestCase {
         let levels = try MetroLevels(data: Data(contentsOf: root.appendingPathComponent("MetroLevels.json")))
         return metro.withLevels(levels)
     }
+    private static func surveyed(_ pattern: MetroPattern) -> Bool { pattern.id.contains(":TRTC:") || pattern.id.contains(":NTMC:") }
     private func height(_ metro: MetroNetwork, pattern id: String, station name: String) throws -> Double {
         let pattern = try XCTUnwrap(metro.patterns.first { $0.id == id && $0.direction == "0" })
         let index = try XCTUnwrap(pattern.stationIDs.firstIndex { metro.station($0)?.name == name })
@@ -18,7 +19,8 @@ final class MetroLevelsTests: XCTestCase {
 
     func testEveryPatternHasAProfileForThisNetworkSnapshot() throws {
         let metro = try network()
-        for pattern in metro.patterns { XCTAssertNotNil(metro.heightProfile(pattern), MetroLevels.key(pattern)) }
+        // Track heights are surveyed for Taipei only; elsewhere trains and tracks are drawn on the ground.
+        for pattern in metro.patterns where Self.surveyed(pattern) { XCTAssertNotNil(metro.heightProfile(pattern), MetroLevels.key(pattern)) }
     }
 
     func testKnownStructuresAndInterchangeLayering() throws {
@@ -39,7 +41,7 @@ final class MetroLevelsTests: XCTestCase {
 
     func testTrainsClimbAndDescendGraduallyAtPortals() throws {
         let metro = try network()
-        for pattern in metro.patterns {
+        for pattern in metro.patterns where Self.surveyed(pattern) {
             let profile = try XCTUnwrap(metro.heightProfile(pattern))
             let length = RouteLine(coordinates: pattern.coordinates).length
             var previous = profile.height(at: 0)

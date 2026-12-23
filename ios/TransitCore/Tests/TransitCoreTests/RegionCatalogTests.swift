@@ -39,6 +39,17 @@ final class RegionCatalogTests: XCTestCase {
         }
         XCTAssertEqual(Coordinate.serviceCenter, Coordinate.taipei)
     }
+    func testOtherCitiesHaveTheirOwnRegionAndTheRestOfTheIslandIsForTrains() {
+        let kaohsiung = Coordinate(latitude: 22.6397, longitude: 120.3022), taichung = Coordinate(latitude: 24.1370, longitude: 120.6869)
+        XCTAssertEqual(RegionCatalog.shared.region(at: kaohsiung)?.id, "kaohsiung")
+        XCTAssertEqual(RegionCatalog.shared.region(at: taichung)?.id, "taichung")
+        XCTAssertNil(RegionCatalog.shared.sharedRegion(kaohsiung, taichung), "local transit never joins two cities")
+        let hualien = Coordinate(latitude: 23.9930, longitude: 121.6010)
+        XCTAssertTrue(hualien.isInTaiwan); XCTAssertFalse(hualien.isInServiceArea)
+        for (latitude, longitude) in [(23.57, 119.57), (24.44, 118.32), (26.15, 119.95), (22.67, 121.50), (22.3, 114.2)] {
+            XCTAssertFalse(Coordinate(latitude: latitude, longitude: longitude).isInTaiwan, "\(latitude), \(longitude)")
+        }
+    }
     func testRegionsAreAUnionOfBoxesAndKnowTheirSources() throws {
         let value = try catalog(#"""
         {"home":"a","regions":[

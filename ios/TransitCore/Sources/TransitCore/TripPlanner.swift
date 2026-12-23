@@ -9,6 +9,8 @@ public struct TransitRide: Identifiable, Sendable {
     public var fullRouteSeconds: Double = 0
     public var boardingOffsetSeconds: Double = 0
     public var railService: BusDayService? = nil
+    /// The one train of the timetable a TRA or high-speed ride is on.
+    public var train: RailRun? = nil
     public var boardingAccessSeconds: Double = 0
     public var alightingAccessSeconds: Double = 0
     public init(route: BusRoute, direction: String, stops: [BusStop], coordinates: [Coordinate],
@@ -213,7 +215,7 @@ public struct TripPlanner: Sendable {
                      estimates: EstimateFeed? = nil, at date: Date = Date(), preservePlatforms: Bool = false,
                      accessConnections: [String: BikeConnection] = [:], egressConnections: [String: BikeConnection] = [:],
                      bikeAvailability: BikeAvailability? = nil) -> [TransitTrip] {
-        guard origin.isInServiceArea, destination.isInServiceArea, maximumWalk > 0, limit > 0 else { return [] }
+        guard RegionCatalog.shared.sharedRegion(origin, destination) != nil, maximumWalk > 0, limit > 0 else { return [] }
         // The search's helpers read these, not the whole planner, which every call used to retain and release.
         let patterns = self.patterns, occurrences = self.occurrences, transferStations = self.transferStations
         func nearby(_ point: Coordinate, connections: [String: BikeConnection]) -> [(id: String, distance: Double)] {

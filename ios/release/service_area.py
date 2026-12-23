@@ -6,9 +6,10 @@ from pathlib import Path
 FILE = Path(__file__).resolve().parents[1] / 'TransitCore/Sources/TransitCore/Regions/regions.json'
 
 def boxes():
-    """Every region's boxes as (south, west, north, east)."""
+    """The boxes of every region with its own sources, as (south, west, north, east). A region that only
+    has metro and trains (Taichung, Kaohsiung) has nothing for the bus and YouBike collectors to cover."""
     document = json.loads(FILE.read_text(encoding='utf-8'))
-    return [tuple(box) for region in document['regions'] for box in region['bounds']]
+    return [tuple(box) for region in document['regions'] if region['sources'] for box in region['bounds']]
 
 def contains(lat, lon):
     return any(south <= lat <= north and west <= lon <= east for south, west, north, east in boxes())
