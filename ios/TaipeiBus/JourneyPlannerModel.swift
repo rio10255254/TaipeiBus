@@ -1525,8 +1525,12 @@ final class JourneyPlannerModel: ObservableObject {
               current.verified, current.walkIssue == nil, unavailableBoarding(current) == nil else { return }
         if !options.contains(where: { $0.id == current.id }) { options.append(current) }
         selectionConfirmed = true; selectionChosen = true
-        seenRecommendation = checkingWalks ? nil : options.first?.id
-        better = nil; promoted = nil
+        // Opening the steps of the route already on the card is not turning the better one down.
+        if better == nil || selectedID != current.id {
+            seenRecommendation = checkingWalks ? nil : options.first?.id
+            better = nil
+        }
+        promoted = nil
         comparisonChanged = current.id != options.first?.id
         guard selectedID != current.id else { return }
         endWalkingGuidance()
