@@ -320,8 +320,11 @@ struct NativeBusMap: UIViewRepresentable {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
                         self?.model.mapWasMoved = true; self?.model.stopUserTracking()
                         self?.map?.setCenter(CLLocationCoordinate2D(latitude: view[0], longitude: view[1]), zoomLevel: view[2], direction: 0, animated: false)
-                        // A fourth and fifth number tilt and turn the view.
-                        if view.count == 5, let camera = self?.map?.camera { camera.pitch = view[3]; camera.heading = view[4]; self?.map?.setCamera(camera, animated: false) }
+                        // A fourth and fifth number tilt and turn the view at the same zoom.
+                        guard view.count == 5, let map = self?.map else { return }
+                        let height = MLNAltitudeForZoomLevel(view[2], CGFloat(view[3]), view[0], map.bounds.size)
+                        map.setCamera(MLNMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: view[0], longitude: view[1]),
+                                                   altitude: height, pitch: CGFloat(view[3]), heading: view[4]), animated: false)
                     }
                 }
             }
