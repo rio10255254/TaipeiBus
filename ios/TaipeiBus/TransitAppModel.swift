@@ -2611,6 +2611,7 @@ final class TransitAppModel: ObservableObject {
             previewSelectionApplied = false; return
         }
         let date = ISO8601DateFormatter().date(from:"2026-10-09T04:00:00Z")!
+        planner.fixtureClock = date
         let trips = await Task.detached(priority:.userInitiated) {
             MultimodalPlanner(metadata:source).plan(from:startStation.coordinate,to:endStation.coordinate,maximumWalk:800,limit:36,at:date)
         }.value

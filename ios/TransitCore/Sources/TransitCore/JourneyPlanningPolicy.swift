@@ -69,14 +69,20 @@ public struct JourneyChoice: Sendable {
 }
 
 public enum JourneyChoiceRanking {
+    /// How many more minutes `choice` shows than `other`: the difference between the two times as the
+    /// cards print them, so a rider who subtracts one from the other gets the same number.
+    static func shownDifference(_ choice: JourneyChoice, _ other: JourneyChoice) -> Int {
+        guard choice.elapsed.isFinite, other.elapsed.isFinite else { return 0 }
+        return Int(ceil(max(0, choice.elapsed) / 60)) - Int(ceil(max(0, other.elapsed) / 60))
+    }
     public static func reason(for choice: JourneyChoice, comparedTo other: JourneyChoice) -> String? {
         let extra = choice.elapsed - other.elapsed
         if choice.transfers < other.transfers {
             if extra > 90, extra <= 300 {
                 if AppLanguage.current == .english, other.transfers-choice.transfers == 1 {
-                    return AppText.text("多花 %@ 分，少一次轉乘", Int(ceil(extra/60)))
+                    return AppText.text("多花 %@ 分，少一次轉乘", shownDifference(choice, other))
                 }
-                return AppText.text("多花 %@ 分，少轉乘 %@ 次", Int(ceil(extra / 60)), other.transfers - choice.transfers)
+                return AppText.text("多花 %@ 分，少轉乘 %@ 次", shownDifference(choice, other), other.transfers - choice.transfers)
             }
             if AppLanguage.current == .english, other.transfers-choice.transfers == 1 { return AppText.text("少一次轉乘") }
             return AppText.text("少轉乘 %@ 次", other.transfers - choice.transfers)
@@ -85,7 +91,7 @@ public enum JourneyChoiceRanking {
         if choice.rentals == 0, other.rentals > 0 { return AppText.text("不用借還車") }
         let foot = other.walking - choice.walking
         if foot >= 120 { return AppText.text("少走 %@ 分", Int((foot / 60).rounded())) }
-        if extra <= -120 { return AppText.text("快約 %@ 分", Int((-extra / 60).rounded())) }
+        if extra <= -120 { return AppText.text("快約 %@ 分", -shownDifference(choice, other)) }
         return nil
     }
     /// The least time a bike rental must save to be recommended over a route without one.
@@ -99,7 +105,7 @@ public enum JourneyChoiceRanking {
     /// rider weighs them: 「快 2 分，要借還 YouBike」「少走 12 分，慢 3 分」. Nil when nothing differs enough.
     public static func tradeoff(for choice: JourneyChoice, versus recommended: JourneyChoice) -> String? {
         func minutes(_ seconds: Double) -> Int { seconds.isFinite ? Int((seconds / 60).rounded()) : 0 }
-        let faster = minutes(recommended.elapsed - choice.elapsed)
+        let faster = shownDifference(recommended, choice)
         let lessWalk = minutes(recommended.walking - choice.walking)
         var gains: [String] = [], costs: [String] = []
         // A transfer or a rental is named first.
@@ -127,8 +133,8 @@ public enum JourneyChoiceRanking {
     /// The one thing a better route is announced with: the time it saves, otherwise its first gain.
     /// Nil when the two differ too little to interrupt anyone.
     public static func headline(for choice: JourneyChoice, versus other: JourneyChoice) -> String? {
-        let saved = other.elapsed - choice.elapsed
-        if saved.isFinite, saved >= 90 { return AppText.text("快 %@ 分", Int((saved / 60).rounded())) }
+        let saved = shownDifference(other, choice)
+        if saved >= 2 { return AppText.text("快 %@ 分", saved) }
         if choice.transfers < other.transfers {
             return choice.transfers == 0 ? AppText.text("不用轉乘") : AppText.text("少轉乘 %@ 次", other.transfers - choice.transfers)
         }

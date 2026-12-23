@@ -113,12 +113,12 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(dismiss.waitForExistence(timeout:120))
         let initial = readySuggestionState(), selected = initial["selected"] as? String
         XCTAssertEqual(initial["route_panel_open"] as? Bool,false)
-        // One sample can land just before the next fix under a loaded runner; the fixture is
-        // healthy when a fix younger than 12 s shows up within a few seconds (the app's own
-        // suggestion gate is 20 s).
+        // One sample can land just before the next fix under a loaded runner, where the newest
+        // fix has been over 20 s old; the fixture is healthy when one younger than 12 s shows
+        // up (the app's own suggestion gate is 20 s).
         let fresh = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
             (self.camera()["userFixAge"] as? Double ?? .infinity) < 12 }, object:nil)
-        XCTAssertEqual(XCTWaiter.wait(for:[fresh],timeout:8),.completed,
+        XCTAssertEqual(XCTWaiter.wait(for:[fresh],timeout:30),.completed,
                        "The stationary sensor fixture must keep sending fresh fixes (last age \(camera()["userFixAge"] ?? "none"))")
         XCTAssertGreaterThanOrEqual(dismiss.frame.width,44);XCTAssertGreaterThanOrEqual(dismiss.frame.height,44)
         capture("journey-alternative-optional")
@@ -169,6 +169,10 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(state()["started"] as? Bool,false)
         XCTAssertTrue(button("journey-go-"+inspected).isHittable,"Reordering cannot switch the visible card under the reader")
         waitFor("The better route lights up without taking the card") { self.state()["better"] as? String == recommended }
+        let totals = Dictionary(uniqueKeysWithValues:choices.map { ($0["id"] as? String ?? "",$0["total"] as? Double ?? 0) })
+        let saved = Int(ceil((totals[inspected] ?? 0)/60)) - Int(ceil((totals[recommended] ?? 0)/60))
+        XCTAssertTrue(button("journey-compare-"+recommended).label.contains("快 \(saved) 分"),
+                      "The gain equals the difference between the two times shown: \(button("journey-compare-"+recommended).label)")
         XCTAssertTrue(button("journey-compare-"+recommended).isHittable)
         XCTAssertFalse(button("journey-refresh-options").exists, "One hint, on the route itself")
         capture("mixed-late-recommendation-keeps-preview")

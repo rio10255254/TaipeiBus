@@ -214,7 +214,16 @@ final class JourneyPlannerModel: ObservableObject {
     /// Set for 「明天下午三點出發」: the same planning, ranked on that day's timetables and headways.
     @Published private(set) var scheduledDeparture: Date?
     /// The time every timing in this plan is measured from.
-    func clock(_ date: Date) -> Date { scheduledDeparture ?? date }
+    func clock(_ date: Date) -> Date {
+#if DEBUG
+        if let fixtureClock { return fixtureClock }
+#endif
+        return scheduledDeparture ?? date
+    }
+#if DEBUG
+    /// A fixed scenario is compared at the same moment as its cards are timed.
+    var fixtureClock: Date?
+#endif
     /// 「三點前到台大」: the departure is moved until the recommended route arrives a few minutes early.
     @Published private(set) var arrivalDeadline: Date?
     func schedule(_ departure: Date?, arriveBy deadline: Date? = nil) {
