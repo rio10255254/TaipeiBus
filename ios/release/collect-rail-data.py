@@ -1,35 +1,34 @@
-"""Bounded official snapshot for the rail design: THSR, TRA, Kaohsiung and Taichung metro, and how large
-those two cities' live bus feeds are
-(--part live, worth running only while buses are). Uses about 60 calls of the account's monthly quota. Credentials never enter output."""
+"""Bounded official snapshot for the rail design: THSR, TRA, Kaohsiung and Taichung metro (--part static, about 50
+calls of the account's monthly quota), and what those cities' buses and bikes offer for free (--part checks, 8 calls).
+Credentials never enter output."""
 import argparse, datetime, gzip, json, os, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 BASE = 'https://tdx.transportdata.tw'
 LIMIT = 100 * 1024 * 1024
 METRO = ['Line', 'Route', 'Station', 'StationOfRoute', 'StationExit', 'LineTransfer', 'Shape', 'S2STravelTime',
-         'Frequency', 'FirstLastTimetable', 'StationTimeTable', 'ODFare', 'LiveBoard']
+         'Frequency', 'FirstLastTimetable', 'StationTimeTable', 'ODFare']
 MISSING = {('KLRT', 'StationExit'), ('KLRT', 'LineTransfer'), ('KLRT', 'Frequency'),
-           ('TMRT', 'LineTransfer'), ('TMRT', 'StationTimeTable'), ('TMRT', 'LiveBoard')}
+           ('TMRT', 'LineTransfer'), ('TMRT', 'StationTimeTable')}
 
 def requests_for(day):
-    top = '&$top=40'
     yield from ((f'THSR/{n}', f'v2/Rail/THSR/{n}', '') for n in
-                ['Station', 'StationExit', 'StationOfLine', 'ODFare', 'Shape', 'GeneralTimetable', 'AlertInfo'])
+                ['Station', 'StationExit', 'StationOfLine', 'ODFare', 'Shape', 'GeneralTimetable'])
     yield 'THSR/Dates', 'v2/Rail/THSR/DailyTimetable/TrainDates', ''
     yield 'THSR/Daily', f'v2/Rail/THSR/DailyTimetable/TrainDate/{day}', ''
     yield 'THSR/FreeSeating', f'v2/Rail/THSR/DailyFreeSeatingCar/TrainDate/{day}', ''
-    yield from ((f'TRA/{n}', f'v2/Rail/TRA/{n}', '') for n in ['Station', 'Line', 'StationOfLine', 'TrainType', 'Shape', 'LiveTrainDelay'])
+    yield from ((f'TRA/{n}', f'v2/Rail/TRA/{n}', '') for n in ['Station', 'Line', 'StationOfLine', 'TrainType', 'Shape'])
     yield 'TRA/FareFromTaipei', 'v2/Rail/TRA/ODFare', "&$filter=OriginStationID eq '1000'"
     for operator in ['KRTC', 'KLRT', 'TMRT']:
         yield from ((f'{operator}/{n}', f'v2/Rail/Metro/{n}/{operator}', '') for n in METRO if (operator, n) not in MISSING)
-    yield 'KLRT/LivePosition', 'v2/Rail/Metro/LivePosition/KLRT', ''
-    for city in ['Kaohsiung', 'Taichung']:
-        yield f'Bus/{city}/Arrivals', f'v2/Bus/EstimatedTimeOfArrival/City/{city}', ''
-        yield f'Bus/{city}/Positions', f'v2/Bus/RealTimeByFrequency/City/{city}', ''
-        yield f'Bus/{city}/ScheduleSample', f'v2/Bus/Schedule/City/{city}', top
+    for city in ['Kaohsiung', 'Taichung']: yield f'Bus/{city}/ScheduleSample', f'v2/Bus/Schedule/City/{city}', '&$top=40'
 
-LIVE = ['THSR/AlertInfo', 'TRA/LiveTrainDelay', 'KRTC/LiveBoard', 'KLRT/LiveBoard', 'KLRT/LivePosition',
-        'Bus/Kaohsiung/Arrivals', 'Bus/Kaohsiung/Positions', 'Bus/Taichung/Arrivals', 'Bus/Taichung/Positions']
+# What a free timetable-only version of the two cities' buses could show, and whether their official
+# YouBike files answer without a key.
+CHECKS = [(f'Bus/{city}/{name}', f'v2/Bus/{name}/City/{city}', '&$top=40') for city in ['Kaohsiung', 'Taichung']
+          for name in ['Route', 'FirstLastTripInfo', 'DailyTimeTable', 'DailyStopTimeTable']]
+KEYLESS = {'YouBike/Taichung': 'https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=bf0fee92-9980-418c-a095-2eacf2eb49f6',
+           'YouBike/Kaohsiung': 'https://openapi.kcg.gov.tw/Api/Service/Get/b4dd9c40-9027-4125-8666-06bef1756092'}
 
 def read(url, headers=None, data=None):
     with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers or {}), timeout=60) as response:
@@ -39,7 +38,7 @@ def read(url, headers=None, data=None):
 
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--part', choices=['static', 'live'], required=True)
+    parser.add_argument('--part', choices=['static', 'checks'], required=True)
     args = parser.parse_args(); args.out.mkdir(parents=True, exist_ok=True)
     cid, secret = os.environ['TDX_CLIENT_ID'], os.environ['TDX_CLIENT_SECRET']
     payload = urllib.parse.urlencode({'grant_type': 'client_credentials', 'client_id': cid, 'client_secret': secret}).encode()
@@ -52,7 +51,13 @@ def main():
     report = {'schema': 1, 'generatedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'serviceDay': day,
               'source': 'MOTC TDX', 'license': 'Open Government Data License 1.0', 'sizes': {}, 'data': {}}
     decoded = 0
-    for index, (name, path, query) in enumerate(r for r in requests_for(day) if (r[0] in LIVE) == (args.part == 'live')):
+    for name, url in KEYLESS.items() if args.part == 'checks' else ():
+        try:
+            wire, raw = read(url, {'Accept-Encoding': 'gzip'})
+            report['sizes'][name] = {'wire': wire, 'decoded': len(raw)}; report['data'][name] = raw[:4000].decode('utf-8', 'replace')
+        except Exception as error: report['sizes'][name] = {'error': type(error).__name__ + ' ' + str(error)[:120]}
+        print(name, report['sizes'][name], flush=True)
+    for index, (name, path, query) in enumerate(CHECKS if args.part == 'checks' else requests_for(day)):
         if index: time.sleep(12.2)  # five calls a minute on the free plan
         url = f'{BASE}/api/basic/{path}?$format=JSON' + urllib.parse.quote(query, safe="&$=")
         try:
