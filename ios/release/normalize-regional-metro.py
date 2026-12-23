@@ -14,7 +14,7 @@ DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 # TDX gives no colour for the Kaohsiung lines; these are the operator's line colours.
 COLORS = {('KRTC', 'R'): '#E20B65', ('KRTC', 'O'): '#FAA73F', ('KLRT', 'C'): '#5BA83B'}
 NAMES = {('KRTC', 'R'): ('紅線', 'Red Line'), ('KRTC', 'O'): ('橘線', 'Orange Line'),
-         ('KLRT', 'C'): ('環狀輕軌', 'Circular Light Rail'), ('TMRT', 'G'): ('烏日文心北屯線', 'Wuri-Wenxin-Beitun Line')}
+         ('KLRT', 'C'): ('環狀輕軌', 'Circular Light Rail'), ('TMRT', 'G'): ('綠線', 'Green Line')}
 # Stations of two systems this close together are a walk outside the gates.
 WALK_METRES = 450
 
