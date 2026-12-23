@@ -80,6 +80,7 @@ import XCTest
         XCTAssertEqual(walk.phase, .walking)
         XCTAssertEqual(try XCTUnwrap(walk.target).timeIntervalSince(date), 600, accuracy: 1)
         XCTAssertEqual(walk.headline, "站0")
+        XCTAssertNotNil(walk.next?.sign, "The bus to take next is its sign, not a sentence")
         model.planner.updateWalking(index: 0, coordinate: point(-10), accuracy: 5, timestamp: date, now: date)
         XCTAssertEqual(model.rideActivityState(at: date)?.phase, .waiting)
         model.boardCurrentRide(at: date)
@@ -87,6 +88,7 @@ import XCTest
         XCTAssertNotNil(model.rideActivityState(at: date)?.stopsLeft)
         XCTAssertNotNil(model.rideActivityState(at: date)?.stepIdentifier)
         XCTAssertNotNil(model.rideActivityState(at: date)?.nextInstruction)
+        XCTAssertEqual(model.rideActivityState(at: date)?.next?.symbol, "figure.walk")
     }
     func testLiveActivityTracksAllThreeBikeConnectorPhasesBeforeTransit() throws {
         let date = Date(), model = TransitAppModel()
@@ -107,6 +109,7 @@ import XCTest
         model.planner.begin()
         XCTAssertEqual(model.rideActivityState(at: date)?.phase, .walking)
         XCTAssertEqual(model.rideActivityState(at: date)?.headline, "借車站")
+        XCTAssertEqual(model.rideActivityState(at: date)?.next?.symbol, "bicycle")
         model.planner.updateWalking(index: 0, coordinate: point(-400), accuracy: 5, timestamp: date, now: date)
         let riding = try XCTUnwrap(model.rideActivityState(at: date))
         XCTAssertEqual(riding.phase, .cycling); XCTAssertEqual(riding.headline, "還車站")

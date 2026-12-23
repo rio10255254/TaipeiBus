@@ -46,6 +46,20 @@ struct RideActivityAttributes: ActivityAttributes {
         var rideIdentifier: String? = nil
         var nextInstruction: String? = nil
         var remainingMeters: Double? = nil
+        /// The metro exit of this step, shown as its yellow sign: walked through now, or after alighting.
+        var exit: Exit? = nil
+        /// What follows this step, as its route sign or a symbol instead of a sentence.
+        var next: Next? = nil
+        struct Exit: Codable, Hashable, Sendable {
+            var number: String?
+            var entering: Bool
+            var spoken: String
+        }
+        struct Next: Codable, Hashable, Sendable {
+            var sign: RouteSign? = nil
+            var symbol: String? = nil
+            var place: String
+        }
         var stepKey: String { stepIdentifier ?? [phase.rawValue, sign.text, headline].joined(separator: ":") }
         /// ActivityKit asks the extension to redraw at this deadline. No view-local
         /// periodic schedule is needed to stop an expired countdown.

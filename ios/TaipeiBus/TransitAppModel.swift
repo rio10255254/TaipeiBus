@@ -256,8 +256,21 @@ final class TransitAppModel: ObservableObject {
         let ride = option.rides.indices.contains(index) ? option.rides[index] : nil
         state.rideIdentifier = ride?.id
         state.stepIdentifier = "\(index):\(state.phase.rawValue):" + (ride?.id ?? "final")
+        typealias Next = RideActivityAttributes.ContentState.Next
+        func boarding(_ ride: TransitRide) -> Next {
+            Next(sign: RouteSign(ride.route), place: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)))
+        }
+        func exitSign(_ access: StationAccess?) -> RideActivityAttributes.ContentState.Exit? {
+            access.flatMap { $0.named ? .init(number: $0.exit, entering: $0.entering, spoken: $0.text) : nil }
+        }
         if case .walk = step, option.walks.indices.contains(index) {
             let leg = option.walks[index]
+            // With a bicycle in between, the exit belongs to the end of the walk that is under way.
+            let access = leg.stationAccess, cyclingPhase = planner.cyclingPhase(at: index) ?? .toPickup
+            if state.phase == .walking, leg.bike == nil || cyclingPhase == (access?.entering == true ? .fromDropoff : .toPickup) {
+                state.exit = exitSign(access)
+            }
+            if state.phase == .walking || state.phase == .transferring { state.next = ride.map(boarding) }
             var meters = planner.walkingLegIndex == index ? planner.walkingProgress?.remainingDistance : nil
             meters = meters ?? leg.distance
             if let bike = leg.bike {
@@ -267,10 +280,13 @@ final class TransitAppModel: ObservableObject {
                     state.stepIdentifier! += ":pickup"
                     meters = max(0, current - bike.rideMeters - bike.fromDropoffMeters)
                     state.nextInstruction = AppText.text("借車後，騎至 %@ 還車", bike.dropoff.localizedName)
+                    state.next = Next(symbol: "bicycle", place: bike.dropoff.localizedName)
                 case .riding:
                     meters = max(0, current - bike.fromDropoffMeters)
                     state.nextInstruction = ride.map { AppText.text("還車後，前往 %@", $0.boarding.localizedName) }
                         ?? AppText.text("還車後，步行前往目的地")
+                    state.next = ride.map { Next(sign: RouteSign($0.route), place: $0.boarding.localizedName) }
+                        ?? Next(symbol: "figure.walk", place: planner.destination?.localizedName ?? "")
                 case .fromDropoff:
                     state.stepIdentifier! += ":dropoff"
                     state.nextInstruction = ride.map { AppText.text("接著搭乘 %@", $0.route.localizedName) }
@@ -284,13 +300,18 @@ final class TransitAppModel: ObservableObject {
                 state.detail = AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction))
             }
         } else if case .ride = step {
+            // The exit to leave by is worth knowing before the doors open.
+            if option.walks.indices.contains(index + 1), let access = option.walks[index + 1].stationAccess, !access.entering { state.exit = exitSign(access) }
             if option.rides.indices.contains(index + 1) {
                 let next = option.rides[index + 1]
                 state.nextInstruction = AppText.text("下車後轉乘 %@，往 %@", next.route.localizedName, next.route.localizedDestination(direction: next.direction))
+                state.next = boarding(next)
             } else if option.walks.indices.contains(index + 1), let bike = option.walks[index + 1].bike {
                 state.nextInstruction = AppText.text("下車後，前往 %@ 借車", bike.pickup.localizedName)
+                state.next = Next(symbol: "bicycle", place: bike.pickup.localizedName)
             } else {
                 state.nextInstruction = AppText.text("下車後步行至 %@", planner.destination?.localizedName ?? "")
+                state.next = Next(symbol: "figure.walk", place: planner.destination?.localizedName ?? "")
             }
         }
         return state

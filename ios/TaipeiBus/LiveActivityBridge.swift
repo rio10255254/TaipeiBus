@@ -346,7 +346,7 @@ struct RideIslandNoticePolicy {
            (before <= new.updatedAt) != (after <= new.updatedAt) { return true }
         if old.phase != new.phase || old.sign != new.sign || old.headline != new.headline || old.detail != new.detail ||
             old.status != new.status || old.stopsLeft != new.stopsLeft || old.totalStops != new.totalStops || old.symbol != new.symbol || old.stepIdentifier != new.stepIdentifier ||
-            old.nextInstruction != new.nextInstruction || (old.remainingMeters == nil) != (new.remainingMeters == nil) ||
+            old.nextInstruction != new.nextInstruction || old.exit != new.exit || old.next != new.next || (old.remainingMeters == nil) != (new.remainingMeters == nil) ||
             (old.target == nil) != (new.target == nil) { return true }
         if let a = old.remainingMeters, let b = new.remainingMeters, abs(a-b) >= 20 { return true }
         guard let a = old.target, let b = new.target else { return false }
@@ -523,7 +523,17 @@ struct IslandPreviewGallery: View {
         default: break
         }
         value.stepIdentifier = "preview:" + name
-        if value.phase == .riding { value.nextInstruction = english ? "Then walk to your destination" : "下車後步行至目的地" }
+        let taipei = english ? "Taipei Main Station" : "臺北車站"
+        if value.phase == .riding {
+            value.nextInstruction = english ? "Then walk to your destination" : "下車後步行至目的地"
+            value.exit = .init(number: "2", entering: false, spoken: english ? "Leave by Exit 2" : "從 2 號出口出站")
+            value.next = .init(symbol: "figure.walk", place: taipei)
+        }
+        if value.phase == .walking || value.phase == .transferring {
+            if value.phase == .walking { value.exit = .init(number: "1", entering: true, spoken: english ? "Enter by Exit 1" : "從 1 號出口進站") }
+            value.next = .init(sign: RouteSign(text: "BR", color: "#C48C31", darkInk: false), place: english ? "To Taipei Zoo" : "往 動物園")
+        }
+        if value.phase == .cycling { value.next = .init(symbol: "figure.walk", place: taipei) }
         if value.phase == .walking || value.phase == .cycling { value.remainingMeters = 450 }
         return value
     }
