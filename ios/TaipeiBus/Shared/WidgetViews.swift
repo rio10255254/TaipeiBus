@@ -408,7 +408,8 @@ struct RideCountdownRing: View {
     /// The expanded island names the countdown in its title, keeping the region short.
     var showsCaption = true
     var body: some View {
-        VStack(spacing: 4) {
+        // The ring is drawn on the edge of its frame, half its line outside.
+        VStack(spacing: 5 + diameter / 14) {
             ZStack {
                 RideGlowRing(presentation: presentation, lineWidth: diameter / 14)
                 if let target = presentation.target {
