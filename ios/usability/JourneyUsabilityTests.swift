@@ -61,7 +61,7 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         capture("metro-03-train-map")
         XCTAssertLessThan(camera()["trainEncodeMs"] as? Double ?? .infinity, 16)
         nativeMap.pinch(withScale: 0.3, velocity: -1)
-        waitCamera("Can return from train zoom") { ($0["metroLines"] as? Int ?? 0) == 7 }
+        waitCamera("Can return from train zoom") { ($0["metroLines"] as? Int ?? 0) == 11 }
         capture("metro-04-overview")
     }
     func testStationExitsAreTheirSignsOnTheMapAndInTheList() {
