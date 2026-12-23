@@ -54,6 +54,25 @@ final class TapReliabilityUsabilityTests: JourneyUsabilityTestBase {
         }
         finish("follow")
     }
+    /// The moment thousands of buses arrive, which is when a tap on the city button was once lost.
+    private func tapAsTheFleetArrives(_ name: String, _ arguments: [String], buses: Int) {
+        for index in 0..<6 {
+            launch(arguments)
+            let toggle = app.buttons["city-fleet-toggle"], state = app.staticTexts["map-camera-state"]
+            let arrived = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard state.exists, let data = state.label.data(using: .utf8),
+                      let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+                return (value["fleetInput"] as? Int ?? 0) >= buses
+            }, object: nil)
+            guard XCTWaiter.wait(for: [arrived], timeout: 100) == .completed else { XCTFail("No fleet arrived"); break }
+            tap(toggle, "\(name)-\(index)")
+        }
+        finish(name)
+    }
+    func testCityToggleAsTheFixtureFleetArrives() { tapAsTheFleetArrives("arriving", city, buses: 2_500) }
+    func testCityToggleAsTheRealFleetArrives() {
+        tapAsTheFleetArrives("arriving-live", ["--test-tap-log", "--test-map-controls"], buses: 300)
+    }
     /// The first touch lands while the app is still settling in.
     func testFirstTapAfterLaunch() {
         for index in 0..<5 {

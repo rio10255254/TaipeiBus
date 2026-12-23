@@ -150,6 +150,9 @@ class JourneyUsabilityTestBase: XCTestCase {
         let english = args.firstIndex(of: "--test-language").map { args.indices.contains($0 + 1) && args[$0 + 1] == "en" } ?? false
         let language = args.contains("--test-language") || args.contains("--persist-language-preference") ? [] : ["--test-language", "zh-Hant"]
         app.launchArguments = ["-AppleLanguages", english ? "(en)" : "(zh-Hant)", "-AppleLocale", english ? "en_TW" : "zh_TW"] + language + args
+        // A tap that lights a control and does nothing is rare; keeping every touch means the next one can
+        // be explained from the final state. Not while measuring motion, which the log would add to.
+        if !(self is MotionPerformanceUsabilityTests), !args.contains("--test-tap-log") { app.launchArguments.append("--test-tap-log") }
         app.launch()
     }
     func capture(_ name: String) {
