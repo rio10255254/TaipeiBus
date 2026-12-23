@@ -311,6 +311,7 @@ import MapKit
             return model
         }
         let quiet = offered(at:a)
+        XCTAssertNotNil(quiet.visibleJourneySuggestion,"The offer stays put while the location is quiet")
         quiet.acceptJourneySuggestion()
         XCTAssertEqual(quiet.planner.selectedID,"youbike");XCTAssertTrue(quiet.planner.started)
         XCTAssertNil(quiet.journeySuggestion);XCTAssertNil(quiet.lapsedOffer);quiet.planner.finish()
