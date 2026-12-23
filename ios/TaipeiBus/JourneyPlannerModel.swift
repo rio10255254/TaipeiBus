@@ -151,8 +151,10 @@ struct JourneyOption: Identifiable, Sendable {
     /// What the seats and any car on the way cost, on the planner's scale (RailPlanner.cost). 區間車 is a
     /// city fare like the metro's, which nothing else here is charged for.
     var expense: Double {
-        rides.compactMap(\.train).filter { !$0.kind.isLocal }.reduce(0) { $0 + Double($1.fare ?? 0) * 6 } +
-            walks.filter(\.drives).reduce(0) { $0 + 1_800 + TrainTripPlanner.taxiFare($1.from.distance(to: $1.to)) * 6 }
+        var total: Double = 0
+        for run in rides.compactMap(\.train) where !run.kind.isLocal { total += Double(run.fare ?? 0) * 6 }
+        for leg in walks where leg.drives { total += 1_800 + TrainTripPlanner.taxiFare(leg.from.distance(to: leg.to)) * 6 }
+        return total
     }
     var cycles: Bool { walks.contains { $0.bike != nil } }
     var cyclingSeconds: Double { walks.reduce(0) { $0 + $1.cyclingSeconds } }
@@ -223,6 +225,14 @@ final class JourneyPlannerModel: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var started = false
     @Published private(set) var stepIndex = 0
+    /// When a trip by train has to leave the door: the train's time less the way there, seven minutes for
+    /// each earlier wait and five on the platform.
+    nonisolated private static func setsOut(_ trip: TransitTrip) -> Date? {
+        guard let index = trip.trainIndexes.first, let run = trip.rides[index].train else { return nil }
+        let walking: Double = trip.planningWalkSeconds.prefix(index + 1).reduce(0, +)
+        let riding: Double = trip.rideSeconds.prefix(index).reduce(0, +)
+        return run.departure.addingTimeInterval(-(walking + riding + Double(index) * 420 + 300))
+    }
     /// A complete navigation transition, delivered after all of its state has changed.
     var onNavigationChange: (() -> Void)?
     @Published private(set) var mapRevision = 0
@@ -1449,22 +1459,26 @@ final class JourneyPlannerModel: ObservableObject {
             guard let self, !Task.isCancelled, token == generation else { return }
             let observation = latestSnapshot.estimates, departure = clock(Date())
             let deadline = arrivalDeadline, scheduled = scheduledDeparture != nil
+            // Within a city a train saves time only over some distance; between cities it is the way.
+            let byTrain = !local || origin.coordinate.distance(to: destination.coordinate) >= 5_000
+            let earliest = deadline == nil ? departure : max(Date().addingTimeInterval(360), departure.addingTimeInterval(-10 * 3_600))
+            let from = origin.coordinate, to = destination.coordinate, network = self.network
             let stream = AsyncStream<([TransitTrip], Bool)> { continuation in
-                let search = Task { [network] in
+                let search = Task {
                     if local {
-                    let trips = await network.options(metadata: metadata, from: origin.coordinate, to: destination.coordinate,
-                        preferences: preferences, estimates: observation, at: departure, bikeNetwork: bikes, bikeAvailability: supply,
-                        onPreliminary: { continuation.yield(($0, false)) })
-                    if !Task.isCancelled { continuation.yield((trips, true)) }
-                    }
-                    // Within a city a train saves time only over some distance; between cities it is the way.
-                    if !Task.isCancelled, !local || origin.coordinate.distance(to: destination.coordinate) >= 5_000,
-                       let rail = await RailTimetableStore.shared.planner(network: metadata.rail, at: departure), !Task.isCancelled {
-                        let trips = await network.trains(rail, metadata: metadata, from: origin.coordinate, to: destination.coordinate,
-                            preferences: preferences, estimates: observation, at: deadline == nil ? departure : max(Date().addingTimeInterval(360), departure.addingTimeInterval(-10 * 3_600)),
-                            deadline: deadline, now: !scheduled)
+                        let trips = await network.options(metadata: metadata, from: from, to: to,
+                            preferences: preferences, estimates: observation, at: departure, bikeNetwork: bikes, bikeAvailability: supply,
+                            onPreliminary: { continuation.yield(($0, false)) })
                         if !Task.isCancelled { continuation.yield((trips, true)) }
-                    } else if !local, !Task.isCancelled { continuation.yield(([], true)) }
+                    }
+                    if byTrain, !Task.isCancelled {
+                        var trips: [TransitTrip]?
+                        if let rail = await RailTimetableStore.shared.planner(network: metadata.rail, at: departure), !Task.isCancelled {
+                            trips = await network.trains(rail, metadata: metadata, from: from, to: to, preferences: preferences,
+                                estimates: observation, at: earliest, deadline: deadline, now: !scheduled)
+                        }
+                        if !Task.isCancelled, trips != nil || !local { continuation.yield((trips ?? [], true)) }
+                    }
                     continuation.finish()
                 }
                 continuation.onTermination = { _ in search.cancel() }
@@ -1475,11 +1489,7 @@ final class JourneyPlannerModel: ObservableObject {
             mark(complete ? "planner_ms" : "preliminary_ms")
             integratedSearchHasSupply = supply != nil; lastIntegratedBikeSearch = Date(); lastIntegratedSupplyAt = supply?.receivedAt ?? .distantPast
             // Trains found for a time to arrive by decide when to set out.
-            if deadline != nil, let leave = trips.compactMap({ trip in
-                trip.trainIndexes.first.map { index in
-                    trip.rides[index].train!.departure.addingTimeInterval(-trip.planningWalkSeconds[0...index].reduce(0, +) - trip.rideSeconds[0..<index].reduce(0, +) - Double(index) * 420 - 300)
-                }
-            }).min() {
+            if deadline != nil, let leave = trips.compactMap(Self.setsOut).min() {
                 // City trips already share the set time; a train only moves it earlier.
                 scheduledDeparture = max(Date().addingTimeInterval(360), local ? min(leave, scheduledDeparture ?? leave) : leave)
                 durationCache.removeAll(keepingCapacity: true); departuresCache.removeAll(keepingCapacity: true)
