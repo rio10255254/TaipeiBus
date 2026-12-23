@@ -78,9 +78,23 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("rail-station-board")
         app.terminate()
         launch(["--test-map-controls"])
-        sleep(8)
-        for _ in 0..<3 { app.windows.firstMatch.pinch(withScale: 0.12, velocity: -3); sleep(1) }
-        sleep(5); capture("rail-map-taiwan")
+        zoomOut(to: 8); capture("rail-map-taiwan")
+        app.terminate()
+        launch(["--test-map-controls", "--preview-station", "metro:KRTC:R10"])
+        XCTAssertTrue(app.buttons["map-station-expand"].waitForExistence(timeout: 120)); sleep(3)
+        zoomOut(to: 12.5); capture("rail-map-kaohsiung-metro")
+    }
+    /// Pinches until the map is as far out as asked; the first pinches may meet a map still finding its place.
+    private func zoomOut(to zoom: Double) {
+        func now() -> Double {
+            guard let data = app.staticTexts["map-camera-state"].label.data(using: .utf8),
+                  let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return 99 }
+            return value["zoom"] as? Double ?? 99
+        }
+        XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60)); sleep(8)
+        let map = app.descendants(matching: .any).matching(identifier: "native-map").firstMatch
+        for _ in 0..<12 where now() > zoom { map.pinch(withScale: now() - zoom > 3 ? 0.12 : 0.45, velocity: -2); sleep(2) }
+        XCTAssertLessThanOrEqual(now(), zoom); sleep(6)
     }
     private func openSteps() {
         let steps = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch

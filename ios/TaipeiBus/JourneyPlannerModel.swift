@@ -99,6 +99,8 @@ struct WalkingLeg: Sendable {
     var stationAccess: StationAccess? = nil
     var stationInstruction: String? { stationAccess?.text }
     var internalTransfer = false
+    /// Both ends belong to one train station. Street directions do not know its concourse and may lead around the tracks.
+    var throughStation = false
     /// Driven, not walked: no local transit goes between this door and the station.
     var drives = false
     var minimumDuration: Double = 0
@@ -1403,6 +1405,12 @@ final class JourneyPlannerModel: ObservableObject {
         let lastExit = metadata.nearestExit(stationID: last.alighting.stationID, to: destination.coordinate)
         walks.append(WalkingLeg(from: entrance(last.alighting, toward: destination.coordinate), to: destination.coordinate,
             stationSeconds: last.alightingAccessSeconds, stationAccess: lastExit.map(StationAccess.leaving)))
+        for index in Set([0, walks.count - 1]) where walks[index].from.distance(to: walks[index].to) < 300 {
+            let leg = walks[index]
+            walks[index].throughStation = metadata.rail.stations.contains {
+                $0.coordinate.distance(to: leg.from) < 220 && $0.coordinate.distance(to: leg.to) < 220
+            }
+        }
         func exits(_ stop: BusStop, toward point: Coordinate) -> [(Coordinate, MetroExit?)] {
             let values = metadata.exits(stationID: stop.stationID).sorted {
                 $0.coordinate.distance(to: point) < $1.coordinate.distance(to: point)
@@ -1693,8 +1701,14 @@ final class JourneyPlannerModel: ObservableObject {
             var result = path
             result.stationSeconds = requested.stationSeconds; result.stationAccess = requested.stationAccess
             result.minimumDuration = requested.minimumDuration; result.entranceAlternatives = requested.entranceAlternatives
-            result.streetDuration = path.duration
-            if let seconds = path.duration { result.duration = max(requested.minimumDuration, seconds + requested.stationSeconds) }
+            result.throughStation = requested.throughStation
+            let straight = requested.from.distance(to: requested.to)
+            if requested.throughStation, let walked = path.distance, walked > max(600, straight * 3) {
+                result.coordinates = [requested.from, requested.to]; result.road = nil; result.instructions = []
+                result.distance = straight * 1.3; result.duration = straight * 1.3 / 1.1
+            }
+            result.streetDuration = result.duration
+            if let seconds = result.duration { result.duration = max(requested.minimumDuration, seconds + requested.stationSeconds) }
             return result
         }
         if leg.drives {

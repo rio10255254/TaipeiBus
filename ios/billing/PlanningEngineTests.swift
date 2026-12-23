@@ -228,6 +228,18 @@ import MapKit
         XCTAssertLessThan(try XCTUnwrap(p.duration(p.options[0],at:Date())).totalSeconds,1150)
         p.finish()
     }
+    func testAStationIsCrossedInsideWhenTheStreetsLeadAroundItsTracks() async throws {
+        let p = JourneyPlannerModel(), here = Coordinate(latitude:22.687391,longitude:120.307487), exit = Coordinate(latitude:22.68762,longitude:120.30863)
+        p.testStreet = { input,_ in
+            var result = input;result.coordinates = [input.from,input.to];result.distance = 3273;result.duration = 2700;return result
+        }
+        var leg = WalkingLeg(from:here,to:exit,stationSeconds:60)
+        let around = try await p.checkedWalk(leg);XCTAssertEqual(around.distance,3273,"Two places on a street keep its real length")
+        leg.throughStation = true
+        let inside = try await p.checkedWalk(leg)
+        XCTAssertLessThan(inside.distance ?? .infinity,200);XCTAssertLessThan(inside.duration ?? .infinity,300)
+        XCTAssertGreaterThan(inside.duration ?? 0,120,"The way to the platform still counts")
+    }
     func testVerifiedLongAccessCannotCatchAMissedLastTrainOnAnyRailLine() async throws {
         let service = TransitService(), loaded = await service.offlineMetroMetadata()
         let metadata = try XCTUnwrap(loaded)
