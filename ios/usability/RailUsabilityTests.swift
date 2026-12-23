@@ -77,24 +77,19 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(row.waitForExistence(timeout: 40), "The station lists its next trains")
         capture("rail-station-board")
         app.terminate()
-        launch(["--test-map-controls"])
-        zoomOut(to: 8); capture("rail-map-taiwan")
-        app.terminate()
-        launch(["--test-map-controls", "--preview-station", "metro:KRTC:R10"])
-        XCTAssertTrue(app.buttons["map-station-expand"].waitForExistence(timeout: 120)); sleep(3)
-        zoomOut(to: 12.5); capture("rail-map-kaohsiung-metro")
-    }
-    /// Pinches until the map is as far out as asked; the first pinches may meet a map still finding its place.
-    private func zoomOut(to zoom: Double) {
-        func now() -> Double {
-            guard let data = app.staticTexts["map-camera-state"].label.data(using: .utf8),
-                  let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return 99 }
-            return value["zoom"] as? Double ?? 99
+        for (name, view) in [("taiwan", "23.75,120.95,6.9"), ("kaohsiung-metro", "22.655,120.32,11.2"), ("taichung-metro", "24.15,120.655,11.6")] {
+            launch(["--test-map-controls", "--preview-camera", view])
+            let zoom = Double(view.split(separator: ",")[2])!
+            let placed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let data = self.app.staticTexts["map-camera-state"].label.data(using: .utf8),
+                      let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+                return abs((value["zoom"] as? Double ?? 0) - zoom) < 0.3
+            }, object: nil)
+            XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60))
+            XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 60), .completed, "The map shows " + name)
+            sleep(8); capture("rail-map-" + name)
+            app.terminate()
         }
-        XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60)); sleep(8)
-        let map = app.descendants(matching: .any).matching(identifier: "native-map").firstMatch
-        for _ in 0..<12 where now() > zoom { map.pinch(withScale: now() - zoom > 3 ? 0.12 : 0.45, velocity: -2); sleep(2) }
-        XCTAssertLessThanOrEqual(now(), zoom); sleep(6)
     }
     private func openSteps() {
         let steps = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch

@@ -304,9 +304,26 @@ struct NativeBusMap: UIViewRepresentable {
         }
         deinit { displayLink?.invalidate() }
 
+#if DEBUG
+        private var previewCameraSet = false
+#endif
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installMetro(style)
             places.install(map: mapView, style: style)
+#if DEBUG
+            // A fixed view for the usability pictures: 「--preview-camera 23.7,120.9,7」.
+            let arguments = ProcessInfo.processInfo.arguments
+            if let at = arguments.firstIndex(of: "--preview-camera"), arguments.indices.contains(at + 1), !previewCameraSet {
+                let view = arguments[at + 1].split(separator: ",").compactMap { Double($0) }
+                previewCameraSet = view.count == 3
+                if previewCameraSet {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                        self?.model.mapWasMoved = true; self?.model.stopUserTracking()
+                        self?.map?.setCenter(CLLocationCoordinate2D(latitude: view[0], longitude: view[1]), zoomLevel: view[2], direction: 0, animated: false)
+                    }
+                }
+            }
+#endif
             lastAppearance = nil; lastDarkMode = nil
             installRelief(style)
             captureDayPalette(style)
@@ -1231,6 +1248,12 @@ struct NativeBusMap: UIViewRepresentable {
                 }
                 add(ride.boarding.coordinate, id: ride.boarding.stationID, title: AppText.text(index == 0 ? "上車" : "轉乘") + " · " + ride.boarding.bilingualName)
                 features[ride.boarding.stationID]?.attributes["icon"] = tripIcon("boarding", route: route)
+                // Two lines each number their platforms at one station; its name is read once.
+                if index > 0, let before = option.rides[index - 1].train == nil && ride.train == nil ? option.rides[index - 1].alighting : nil,
+                   before.stationID != ride.boarding.stationID, before.name == ride.boarding.name,
+                   before.coordinate.distance(to: ride.boarding.coordinate) < 300 {
+                    features[before.stationID]?.attributes["name"] = ""
+                }
                 add(ride.alighting.coordinate, id: ride.alighting.stationID,
                     title: AppText.text(index == option.rides.count - 1 ? "下車" : "轉乘") + " · " + ride.alighting.bilingualName)
                 features[ride.alighting.stationID]?.attributes["icon"] = tripIcon("alighting", route: route)
