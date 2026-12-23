@@ -1594,10 +1594,15 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         selectOptionAndStart(firstOption)
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
+        // The phone stands across town from this trip's origin. Once its position is confirmed the walk is
+        // measured from there and the map shows all of it, too far out for the sign.
         let sign = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            (self.camera()["exitSignsShown"] as? Int ?? 0) > 0
+            let state = self.camera(), shown = (state["exitSignsShown"] as? Int ?? 0) > 0
+            let street = (state["zoom"] as? Double ?? 0) >= 15
+            return street ? shown : !shown && (state["walkingRemainingMeters"] as? Double ?? 0) > 1_500
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [sign], timeout: 20), .completed, "The exit to enter by stands on the map while walking to the station")
+        XCTAssertEqual(XCTWaiter.wait(for: [sign], timeout: 20), .completed,
+                       "At street scale the exit to enter by stands on the map: " + String(describing: camera()))
         sleep(1)
         capture("clear-real-start-walking-on-map")
         button("journey-options").tap()
