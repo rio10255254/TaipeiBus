@@ -684,12 +684,22 @@ private struct PhoneGlassBackground<S: Shape>: ViewModifier {
     let shape: S
     /// Interactive glass reacts to touches itself, so it is only used on a single
     /// control. Groups of buttons keep plain glass and let each button take its tap.
-    var interactive = true
+    private let reactsToTouch: Bool
     /// Glass with an id flows out of, and back into, its neighbours in the same glass
     /// container as controls appear, leave or change size, instead of fading on its own.
-    var glassID: String? = nil
-    var namespace: Namespace.ID? = nil
+    private let glassID: String?
+    private let namespace: Namespace.ID?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var interactive: Bool {
+#if DEBUG
+        // Tap checks compare the same control with and without glass that answers touches itself.
+        if ProcessInfo.processInfo.arguments.contains("--test-static-glass") { return false }
+#endif
+        return reactsToTouch
+    }
+    init(shape: S, interactive: Bool = true, glassID: String? = nil, namespace: Namespace.ID? = nil) {
+        self.shape = shape; reactsToTouch = interactive; self.glassID = glassID; self.namespace = namespace
+    }
     @ViewBuilder func body(content: Content) -> some View {
         if reduceTransparency || live.appearance.solidSurfaces {
             content.background(Color(uiColor: .systemBackground), in: shape)

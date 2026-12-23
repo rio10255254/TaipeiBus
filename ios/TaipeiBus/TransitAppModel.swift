@@ -1508,6 +1508,9 @@ final class TransitAppModel: ObservableObject {
         Haptics.selection()
     }
     func toggleCityFleet() {
+#if DEBUG
+        TouchLog.action("city")
+#endif
         if cityFleetMode {
             cityFleetMode = false; clearSelection(); focusMap(.leaveCity)
         } else {
@@ -2234,6 +2237,7 @@ final class TransitAppModel: ObservableObject {
         routeOverviewReturn = nil; routeBoardingStopID = nil
 #if DEBUG
         debugActions.append("track:" + vehicle.plate)
+        TouchLog.action("track")
 #endif
         walkingMapIndex = nil
         selectedVehicleID = vehicle.id; selectedRouteID = vehicle.routeID; allRouteVariants = false
