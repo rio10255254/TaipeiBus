@@ -2,9 +2,44 @@ import SwiftUI
 import MapKit
 import TransitCore
 
+/// How high the transit sheet stands.
+@MainActor final class SheetHeight: ObservableObject { @Published var detent: PresentationDetent = .height(330) }
+
+/// The heights a sheet can stand at, on their own. Written out with the rest of the screen they were set again
+/// with every arrival that came in, and with them the height SwiftUI last knew of: a sheet just pulled up
+/// was seen to fall back by itself. Everything here should compare equal from one update of the screen to the next.
+private struct TransitSheetHeights: ViewModifier {
+    enum Showing { case selection, stops, search }
+    let showing: Showing
+    @ObservedObject var height: SheetHeight
+    private var heights: Set<PresentationDetent> {
+        switch showing {
+        case .selection: [.height(330), .height(520), .large]
+        case .stops: [.height(390), .large]
+        case .search: [.large]
+        }
+    }
+    func body(content: Content) -> some View {
+        content.presentationDetents(heights, selection: $height.detent)
+    }
+}
+private struct JourneySheetHeights: ViewModifier {
+    /// nil while the sheet only stands at full height.
+    let preview: PresentationDetent?
+    @Binding var detent: PresentationDetent
+    private var heights: Set<PresentationDetent> {
+        guard let preview else { return [.large] }
+        return [preview, .height(560), .large]
+    }
+    func body(content: Content) -> some View {
+        content.presentationDetents(heights, selection: $detent)
+    }
+}
+
 struct TransitHomeView: View {
     @Environment(\.liveSettings) private var live
     @ObservedObject var model: TransitAppModel
+    @ObservedObject private var sheetHeight: SheetHeight
     @ObservedObject private var location: LocationService
     @ObservedObject private var planner: JourneyPlannerModel
     @ObservedObject private var purchases: ProPurchases
@@ -45,6 +80,7 @@ struct TransitHomeView: View {
 
     init(model: TransitAppModel) {
         self.model = model
+        sheetHeight = model.sheetHeight
         location = model.location
         planner = model.planner
         purchases = model.purchases; commutes = model.commutes
@@ -80,7 +116,7 @@ struct TransitHomeView: View {
             else if journeyDetent == .height(560) { panel = 560 }
             else { panel = min(journeyPanelHeight, geometry.size.height) }
         }
-        else if showDetails || pendingJourneyDetail || (showSearch && hasTransitSelection) { panel = model.sheetDetent == .height(520) ? 520 : 330 }
+        else if showDetails || pendingJourneyDetail || (showSearch && hasTransitSelection) { panel = sheetHeight.detent == .height(520) ? 520 : 330 }
         else if showSearch { panel = 390 }
         else { panel = bottomControlsHeight }
         return panel + geometry.safeAreaInsets.bottom + 24
@@ -396,7 +432,7 @@ struct TransitHomeView: View {
         .sheet(isPresented: $showSearch, onDismiss: { model.stationBrowsing = false; restoreJourneyMap() }) {
             TransitPanel(model: model, location: location, showInformation: $showInformation, browseOnly: !hasTransitSelection)
                 .sheet(isPresented: $model.showingProPlans) { ProPurchaseView(purchases: model.purchases) }
-                .presentationDetents(hasTransitSelection ? [.height(330), .height(520), .large] : model.mode == .stops ? [.height(390), .large] : [.large], selection: $model.sheetDetent)
+                .modifier(TransitSheetHeights(showing: hasTransitSelection ? .selection : model.mode == .stops ? .stops : .search, height: sheetHeight))
                 .presentationBackgroundInteraction(.enabled(upThrough: .height(390)))
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(30)
@@ -404,7 +440,7 @@ struct TransitHomeView: View {
         .sheet(isPresented: $showDetails, onDismiss: restoreJourneyMap) {
             TransitPanel(model: model, location: location, showInformation: $showInformation)
                 .sheet(isPresented: $model.showingProPlans) { ProPurchaseView(purchases: model.purchases) }
-                .presentationDetents([.height(330), .height(520), .large], selection: $model.sheetDetent)
+                .modifier(TransitSheetHeights(showing: .selection, height: sheetHeight))
                 .presentationBackgroundInteraction(.enabled(upThrough: .height(520)))
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(30)
@@ -420,7 +456,7 @@ struct TransitHomeView: View {
                                 shortScreen: viewportHeight > 0 && viewportHeight < 760)
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
                 .sheet(isPresented: $model.showingProPlans) { ProPurchaseView(purchases: model.purchases) }
-                .presentationDetents(planner.destination == nil || planner.started ? [.large] : [journeyPreviewDetent, .height(560), .large], selection: $journeyDetent)
+                .modifier(JourneySheetHeights(preview: planner.destination == nil || planner.started ? nil : journeyPreviewDetent, detent: $journeyDetent))
                 .presentationBackgroundInteraction(.enabled(upThrough: .height(560)))
                 .presentationContentInteraction(.scrolls)
                 .presentationDragIndicator(.visible).presentationCornerRadius(30).modifier(TripSheetBackground())

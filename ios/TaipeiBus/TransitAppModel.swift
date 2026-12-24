@@ -1051,7 +1051,11 @@ final class TransitAppModel: ObservableObject {
     @Published var following = false
     @Published private(set) var cityFleetMode = false
     @Published var highlightVehicle = true
-    @Published var sheetDetent: PresentationDetent = .height(330)
+    let sheetHeight = SheetHeight()
+    var sheetDetent: PresentationDetent {
+        get { sheetHeight.detent }
+        set { if sheetHeight.detent != newValue { sheetHeight.detent = newValue } }
+    }
     /// The arriving-bus list is presented from the root view, so rebuilding the
     /// waiting card while it settles cannot drop the request.
     @Published var showingArrivingVehicles = false
