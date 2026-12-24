@@ -136,9 +136,13 @@ private actor PartialFeedRecorder {
         for offset in 0..<7 { XCTAssertEqual(week.filter { $0 == "rail-\(RailTimetable.day(Date(), offset: offset)).json.gz" }.count, 1) }
         await store.refresh()
         let idle = await server.requests.count; XCTAssertEqual(idle, week.count, "A whole week that was just checked is left alone")
-        await server.add(day: today)
-        await store.refresh(at: Date().addingTimeInterval(7 * 3_600))
-        let newer = await store.tables(at: noon), revision = await store.revision
+        // Seven hours on it may be the next day: the day that is current then is the one to be replaced.
+        let later = Date().addingTimeInterval(7 * 3_600), day = RailTimetable.day(later)
+        let laterNoon = try XCTUnwrap(RailTimetable.midnight(day)).addingTimeInterval(43_200)
+        let kept = await store.tables(at: laterNoon); XCTAssertEqual(kept.first?.trains.count, 1)
+        await server.add(day: day)
+        await store.refresh(at: later)
+        let newer = await store.tables(at: laterNoon), revision = await store.revision
         XCTAssertEqual(newer.first?.trains.count, 2); XCTAssertEqual(revision, 1)
     }
 }
