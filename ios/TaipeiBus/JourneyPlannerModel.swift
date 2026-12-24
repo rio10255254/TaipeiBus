@@ -615,17 +615,26 @@ final class JourneyPlannerModel: ObservableObject {
     func ridingEstimates(_ option: JourneyOption, at suppliedDate: Date) -> [RidingTimeEstimate] {
         let date = clock(suppliedDate)
         if let trip = contextualTrip(option, at: date), let metadata = lastMetadata {
-            return forecast.plannedRidingEstimates(trip, metadata: metadata, estimates: latestSnapshot.estimates,
-                walkingDurations: option.walks.map(\.duration), preferences: preferences, at: date,
-                departures: boardingDepartures(trip.rides, at: date))
+            let held = heldSeconds(option, at: date)
+            return forecast.plannedRidingEstimates(trip, metadata: metadata, estimates: held > 0 ? scheduledSnapshot.estimates : latestSnapshot.estimates,
+                walkingDurations: option.walks.map(\.duration), preferences: preferences, at: date.addingTimeInterval(held),
+                departures: boardingDepartures(trip.rides, at: date, held: held))
         }
         return option.rides.enumerated().map { index, _ in
             RidingTimeEstimate(seconds: option.trip?.rideSeconds[index] ?? 0, evidence: .typical, observedVehicles: 0)
         }
     }
-    private func boardingDepartures(_ rides: [TransitRide], at date: Date) -> [[BoardingDeparture]] {
+    /// How long the rider stays before setting out for a train that leaves much later. The way to it is timed from
+    /// then, on timetables alone: what is on the road now says nothing about tomorrow morning.
+    private func heldSeconds(_ option: JourneyOption, at date: Date, riding: [Double]? = nil) -> Double {
+        guard let trip = option.trip, option.walks.count == trip.rides.count + 1 else { return 0 }
+        return TripRanking.heldSeconds(trip, at: date, walkingDurations: option.walks.map(\.duration), ridingDurations: riding)
+    }
+    /// Counted from when the rider sets out, `held` seconds after `date`.
+    private func boardingDepartures(_ rides: [TransitRide], at asked: Date, held: Double = 0) -> [[BoardingDeparture]] {
         guard let metadata = lastMetadata else { return [] }
-        let second = Int(date.timeIntervalSince1970), scheduled = scheduledDeparture == nil ? "now" : "planned"
+        let date = asked.addingTimeInterval(held), latestSnapshot = held > 0 ? scheduledSnapshot : self.latestSnapshot
+        let second = Int(date.timeIntervalSince1970), scheduled = scheduledDeparture == nil && held == 0 ? "now" : "planned"
         return rides.map { ride in
             guard ride.route.mode == .bus else { return [] }
             let key = "\(ride.id)|\(second)|\(scheduled)"
@@ -641,11 +650,11 @@ final class JourneyPlannerModel: ObservableObject {
         guard option.walks.count == trip.rides.count + 1 else { return trip }
         return trip.replacingRides(contextualRides(trip.rides,
             walking: option.walks.enumerated().map { $0.element.duration ?? trip.planningWalkSeconds[$0.offset] },
-            riding: riding ?? trip.rideSeconds, transferDistances: trip.transferDistances, at: date))
+            riding: riding ?? trip.rideSeconds, transferDistances: trip.transferDistances, at: date, held: heldSeconds(option, at: date, riding: riding)))
     }
     func contextualRides(_ source: [TransitRide], walking: [Double], riding: [Double],
-                         transferDistances: [Double], at suppliedDate: Date, onboardFirst: Bool = false) -> [TransitRide] {
-        let date = clock(suppliedDate)
+                         transferDistances: [Double], at suppliedDate: Date, onboardFirst: Bool = false, held: Double = 0) -> [TransitRide] {
+        let date = clock(suppliedDate).addingTimeInterval(held), latestSnapshot = held > 0 ? scheduledSnapshot : self.latestSnapshot
         guard let metadata = lastMetadata, walking.count == source.count + 1, riding.count == source.count else { return source }
         var rides = source, cursor = 0.0
         for index in rides.indices {
@@ -662,7 +671,7 @@ final class JourneyPlannerModel: ObservableObject {
                 services: rides.map { $0.railService ?? $0.route.servicePlans[$0.direction]?.service(at: date) },
                 boardingOffsets: rides.map(\.boardingOffsetSeconds), at: date,
                 boardingBuffers: ConnectionTiming.buffers(rides: rides, walking: walking, transferDistances: transferDistances),
-                departures: boardingDepartures(rides, at: date), trains: rides.map { $0.train?.departure })
+                departures: boardingDepartures(rides, at: date.addingTimeInterval(-held), held: held), trains: rides.map { $0.train?.departure })
             cursor += timing.waits[index].seconds + riding[index]
         }
         return rides
@@ -691,7 +700,7 @@ final class JourneyPlannerModel: ObservableObject {
         if let trip = contextualTrip(option, at: date, riding: riding) {
             let assessment = TripRanking.assessment(trip, estimates: latestSnapshot.estimates, at: date,
                 preferences: preferences, walkingDurations: option.walks.map(\.duration), ridingDurations: riding,
-                ridingSpreads: estimates.map(\.spreadSeconds), departures: boardingDepartures(trip.rides, at: date))
+                ridingSpreads: estimates.map(\.spreadSeconds), departures: boardingDepartures(trip.rides, at: date, held: heldSeconds(option, at: date, riding: riding)))
             var duration = JourneyDuration(assessment: assessment, riding: riding)
             duration.cyclingSeconds = option.cyclingSeconds
             duration.cyclingHandlingSeconds = option.walks.compactMap(\.bike).reduce(0) { $0 + $1.handlingSeconds }
@@ -712,8 +721,8 @@ final class JourneyPlannerModel: ObservableObject {
         let rides = ridingEstimates(option, at: date).map(\.seconds)
         let assessment = TripRanking.assessment(trip, estimates: latestSnapshot.estimates, at: date,
             preferences: preferences, walkingDurations: option.walks.map(\.duration), ridingDurations: rides,
-            departures: boardingDepartures(trip.rides, at: date))
-        var cursor = 0.0, starts: [Double] = []
+            departures: boardingDepartures(trip.rides, at: date, held: heldSeconds(option, at: date, riding: rides)))
+        var cursor = assessment.heldSeconds, starts: [Double] = []
         for index in option.walks.indices {
             starts.append(cursor)
             cursor += option.walks[index].duration ?? trip.planningWalkSeconds[index]
@@ -1517,10 +1526,11 @@ final class JourneyPlannerModel: ObservableObject {
             }
             let date = clock(Date())
             let observations = latestSnapshot.estimates, currentForecast = forecast
-            let currentSnapshot = latestSnapshot
+            let currentSnapshot = latestSnapshot, laterSnapshot = scheduledSnapshot
             let ordered = await Task.detached(priority: .userInitiated) {
                 let departures = Dictionary(uniqueKeysWithValues: trips.map { trip in
-                    (trip.id, trip.rides.map { currentForecast.departures(for: $0, metadata: metadata, snapshot: currentSnapshot, at: date) })
+                    let held = TripRanking.heldSeconds(trip, at: date)
+                    return (trip.id, trip.rides.map { currentForecast.departures(for: $0, metadata: metadata, snapshot: held > 0 ? laterSnapshot : currentSnapshot, at: date.addingTimeInterval(held)) })
                 })
                 let initialRiding = Dictionary(uniqueKeysWithValues: trips.map { trip in
                     (trip.id, currentForecast.plannedRidingEstimates(trip, metadata: metadata, estimates: observations,
@@ -2017,10 +2027,11 @@ final class JourneyPlannerModel: ObservableObject {
     }
     func unavailableBoarding(_ option: JourneyOption, at suppliedDate: Date = Date()) -> (route: String, status: Int)? {
         let date = clock(suppliedDate)
-        for ride in option.rides {
+        // The last bus of tonight has gone; the way to a train tomorrow morning does not need it.
+        if heldSeconds(option, at: date) == 0 { for ride in option.rides {
             if let eta = latestSnapshot.estimates.value(routeID: ride.route.parentID, stopID: ride.boarding.id, at: date),
                [-2, -3, -4].contains(eta) { return (ride.route.localizedName, eta) }
-        }
+        } }
         // Street verification may move the arrival at a platform past its last train.
         // Recheck every rail line at that platform's clock, rather than query time.
         if let metadata = lastMetadata {
@@ -2030,7 +2041,7 @@ final class JourneyPlannerModel: ObservableObject {
             let timing = TripRanking.assessment(trip, estimates: latestSnapshot.estimates, at: date,
                 preferences: preferences, walkingDurations: option.walks.map(\.duration),
                 ridingDurations: riding, ridingSpreads: estimates.map(\.spreadSeconds))
-            var cursor = 0.0
+            var cursor = timing.heldSeconds
             for index in trip.rides.indices {
                 let ride = trip.rides[index]
                 cursor += option.walks.indices.contains(index) ? option.walks[index].duration ?? trip.planningWalkSeconds[index] : trip.planningWalkSeconds[index]
@@ -2054,9 +2065,10 @@ final class JourneyPlannerModel: ObservableObject {
     static let missedTrainStatus = -9
     private func missedTrain(_ trip: TransitTrip, option: JourneyOption, riding: [Double], at date: Date) -> String? {
         guard trip.trainFamily != nil else { return nil }
-        var ready = 0.0
         let timing = TripRanking.assessment(trip, estimates: latestSnapshot.estimates, at: date, preferences: preferences,
-            walkingDurations: option.walks.map(\.duration), ridingDurations: riding, departures: boardingDepartures(trip.rides, at: date))
+            walkingDurations: option.walks.map(\.duration), ridingDurations: riding,
+            departures: boardingDepartures(trip.rides, at: date, held: heldSeconds(option, at: date, riding: riding)))
+        var ready = timing.heldSeconds
         for (index, ride) in trip.rides.enumerated() {
             ready += option.walks.indices.contains(index) ? option.walks[index].duration ?? trip.planningWalkSeconds[index] : trip.planningWalkSeconds[index]
             if let departure = ride.train?.departure.timeIntervalSince(date), ready > departure + 30 { return ride.route.localizedName }

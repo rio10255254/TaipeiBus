@@ -1176,9 +1176,18 @@ private struct JourneyRouteChain: View {
     var codes = false
     /// The signs alone, for a trip with a train and two metros at its ends.
     var signsOnly = false
+    /// How many rides are named: trains first, then the longest.
+    var shown: Int? = nil
+    private var visible: Set<Int> {
+        guard let shown, shown < option.rides.count else { return Set(option.rides.indices) }
+        let seconds = option.trip?.rideSeconds ?? []
+        func weight(_ index: Int) -> Double { (option.rides[index].train != nil ? 1e6 : 0) + (seconds.indices.contains(index) ? seconds[index] : 0) }
+        return Set(option.rides.indices.sorted { weight($0) > weight($1) }.prefix(shown))
+    }
     private func named(_ route: BusRoute) -> Bool { !route.mode.isMetro || (!codes && AppLanguage.current != .english) }
     private func walks(_ index: Int) -> Bool { !ridesOnly && (option.walks[index].duration ?? 0) >= 30 }
     var body: some View {
+        let visible = visible, first = visible.min() ?? 0
         JourneyChainLayout {
             // A walk still being measured already says that it is a walk.
             if option.walkingOnly, option.walks.allSatisfy({ $0.duration == nil }) {
@@ -1187,7 +1196,7 @@ private struct JourneyRouteChain: View {
                 }.liveFont(.subheadline, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
             }
             ForEach(option.walks.indices, id: \.self) { index in
-                if option.rides.indices.contains(index) || walks(index) {
+                if visible.contains(index) || walks(index) {
                 HStack(spacing: 5) {
                 if walks(index), let duration = option.walks[index].duration {
                     if index > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
@@ -1207,8 +1216,8 @@ private struct JourneyRouteChain: View {
                         time(duration, symbol: option.walks[index].drives ? "car.fill" : "figure.walk")
                     }
                 }
-                if option.rides.indices.contains(index) {
-                    if index > 0 || walks(index) {
+                if visible.contains(index) {
+                    if index > first || walks(index) {
                         Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
                     let route = option.rides[index].route
@@ -1221,6 +1230,10 @@ private struct JourneyRouteChain: View {
                 }
                 }.fixedSize(horizontal:true,vertical:false)
                 }
+            }
+            if visible.count < option.rides.count {
+                Text("+\(option.rides.count - visible.count)").liveFont(.subheadline, weight: .semibold).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
+                    .accessibilityLabel(AppText.text("另有 %@ 段接駁", option.rides.count - visible.count))
             }
         }.lineLimit(1)
     }
@@ -1507,13 +1520,15 @@ struct JourneyOptionsView: View {
     private func usable(_ option: JourneyOption) -> Bool {
         planner.canUse(option)
     }
-    /// A trip planned for later is started when it is time, from the same route.
+    /// A trip planned for later, or one whose train leaves hours from now, is started when it is time, from the same route.
     private func startable(_ option: JourneyOption) -> Bool {
-        planner.scheduledDeparture == nil && usable(option)
+        planner.scheduledDeparture == nil && usable(option) && (planner.duration(option, at: Date())?.idleSeconds ?? 0) < 5_400
     }
     private func compactSummary(_ option: JourneyOption, at date: Date) -> some View {
         Button { planner.select(option); collapse() } label: {
-                summary(option, at: date, compact: true).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).contentShape(Rectangle())
+                // With a least height of zero the page keeps its own size, so a line too many is lost at the
+                // bottom and never pushes the travel time out at the top.
+                summary(option, at: date, compact: true).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading).contentShape(Rectangle())
             }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
                 .accessibilityIdentifier("journey-option-" + option.id)
     }
@@ -1683,8 +1698,11 @@ struct JourneyOptionsView: View {
                         if !option.rides.isEmpty {
                             JourneyRouteChain(option: option, ridesOnly: true, codes: true).fixedSize(horizontal: true, vertical: false)
                             JourneyRouteChain(option: option, ridesOnly: true, codes: true, signsOnly: true).fixedSize(horizontal: true, vertical: false)
-                        }
-                        JourneyRouteChain(option: option, codes: true)
+                            // Too many rides for one line even then: the long ones by name, the others as a count.
+                            ForEach(Array((1..<max(2, option.rides.count)).reversed()), id: \.self) { count in
+                                JourneyRouteChain(option: option, ridesOnly: true, codes: true, signsOnly: true, shown: count).fixedSize(horizontal: true, vertical: false)
+                            }
+                        } else { JourneyRouteChain(option: option, codes: true) }
                     }
                 } else {
                     ViewThatFits(in: .horizontal) {
@@ -1791,6 +1809,9 @@ private struct JourneyTimingExplanation: View {
                     .accessibilityIdentifier("journey-time-component-" + component.kind.rawValue)
             }
             Divider()
+            if duration.idleSeconds >= 60 {
+                Text(AppText.text("從最晚 %@ 出發起算", duration.clockLabel(after: duration.idleSeconds))).fixedSize(horizontal: false, vertical: true)
+            }
             Text(duration.waitingLabel)
             Text(duration.arrivalLabel)
             if let note = duration.timeZoneNote() { Text(note).foregroundStyle(MapChrome.secondaryText) }

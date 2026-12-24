@@ -17,8 +17,24 @@ public struct TripAssessment: Sendable {
     public let earliestSeconds: Double
     public let latestSeconds: Double
     public let referenceDate: Date
+    /// Time before setting out for a train that leaves much later. Inside every total here, in none of the waits.
+    public private(set) var heldSeconds = 0.0
+    /// The first timetabled train of the trip.
+    public fileprivate(set) var trainIndex: Int? = nil
+    /// The same trip, set out on `seconds` later than it is asked for.
+    func held(_ seconds: Double, from date: Date) -> TripAssessment {
+        var value = TripAssessment(score: score + seconds, elapsedSeconds: elapsedSeconds + seconds, walkingSeconds: walkingSeconds,
+            waitingSeconds: waitingSeconds, missedFirstArrival: missedFirstArrival, uncertainWaits: uncertainWaits, unavailable: unavailable,
+            waits: waits.map { wait in
+                BoardingWait(seconds: wait.seconds, lowerSeconds: wait.lowerSeconds, upperSeconds: wait.upperSeconds, evidence: wait.evidence,
+                             missedNext: wait.missedNext, departureSeconds: wait.departureSeconds.map { $0 + seconds })
+            }, lowerSeconds: lowerSeconds + seconds, upperSeconds: upperSeconds + seconds,
+            earliestSeconds: earliestSeconds + seconds, latestSeconds: latestSeconds + seconds, referenceDate: date)
+        value.heldSeconds = seconds; value.trainIndex = trainIndex
+        return value
+    }
     public var unknownWaits: Int { waits.filter { $0.evidence == .unknown }.count }
-    public var travelSeconds: Double { elapsedSeconds - waitingSeconds }
+    public var travelSeconds: Double { elapsedSeconds - waitingSeconds - heldSeconds }
 }
 
 public enum TripRanking {
@@ -99,19 +115,56 @@ public enum TripRanking {
         let score = JourneyPreferenceCost.score(elapsed: elapsed, walking: walkingSeconds - cycled, waiting: waiting,
             transfers: max(0, riding.count - 1), rentals: rentalCount,
             unknownWaits: waits.filter { $0.evidence == .unknown }.count, supplyRisk: supplyRisk, preferences: preferences)
-        return TripAssessment(score: unavailable ? .infinity : score, elapsedSeconds: elapsed,
+        var result = TripAssessment(score: unavailable ? .infinity : score, elapsedSeconds: elapsed,
             walkingSeconds: walkingSeconds, waitingSeconds: waiting, missedFirstArrival: missed,
             uncertainWaits: unknown, unavailable: unavailable, waits: waits,
             lowerSeconds: min(lower, elapsed), upperSeconds: max(upper, elapsed),
             earliestSeconds: max(0, min(lower, elapsed) - spread), latestSeconds: max(upper, elapsed) + spread, referenceDate: date)
+        result.trainIndex = trains.firstIndex { $0 != nil }
+        return result
     }
 
+    /// From here on a rider waits at home, not at the station.
+    public static let shortestHold = 1_800.0
+    /// How long the rider can stay before setting out for the trip's train, with ten minutes for each earlier wait
+    /// and ten on the platform. Zero without a train, and when it is time to go anyway.
+    public static func heldSeconds(_ trip: TransitTrip, at date: Date, walkingDurations: [Double?] = [], ridingDurations: [Double]? = nil) -> Double {
+        guard let index = trip.trainIndexes.first, let train = trip.rides[index].train else { return 0 }
+        let walking = trip.planningWalkSeconds.prefix(index + 1).enumerated().reduce(0.0) { sum, item in
+            sum + max(0, (walkingDurations.indices.contains(item.offset) ? walkingDurations[item.offset] : nil) ?? item.element)
+        }
+        let riding = (ridingDurations ?? trip.rideSeconds).prefix(index).reduce(0) { $0 + max(0, $1) }
+        let held = train.departure.timeIntervalSince(date) - walking - riding - Double(index + 1) * 600
+        return held >= shortestHold ? (held / 60).rounded(.down) * 60 : 0
+    }
+
+    /// A trip whose train leaves much later is timed from when the rider sets out for it: the first metro of the
+    /// morning, not the last bus of the evening. `departures` are counted from then too (see `heldSeconds`).
     public static func assessment(_ trip: TransitTrip, estimates: EstimateFeed, at date: Date,
                                   preferences: LiveSettings.Planning = .init(),
                                   walkingDurations: [Double?]? = nil, ridingDurations: [Double]? = nil,
                                   ridingSpreads: [Double]? = nil, cyclingSeconds: Double? = nil,
                                   rentalCount: Int? = nil, supplyRisk: Double? = nil,
                                   departures: [[BoardingDeparture]] = []) -> TripAssessment {
+        func assessed(_ start: Date, _ estimates: EstimateFeed, _ departures: [[BoardingDeparture]]) -> TripAssessment {
+            assessedNow(trip, estimates: estimates, at: start, preferences: preferences, walkingDurations: walkingDurations, ridingDurations: ridingDurations,
+                        ridingSpreads: ridingSpreads, cyclingSeconds: cyclingSeconds, rentalCount: rentalCount, supplyRisk: supplyRisk, departures: departures)
+        }
+        let held = heldSeconds(trip, at: date, walkingDurations: walkingDurations ?? [], ridingDurations: ridingDurations)
+        guard held > 0 else { return assessed(date, estimates, departures) }
+        var seconds = held
+        while seconds > 0 {
+            let value = assessed(date.addingTimeInterval(seconds), .init(), seconds == held ? departures : [])
+            if !value.unavailable { return value.held(seconds, from: date) }
+            // Waits longer than allowed for: the rider sets out that much earlier.
+            seconds -= 900
+            if held - seconds > 7_200 { break }
+        }
+        return assessed(date, .init(), [])
+    }
+    private static func assessedNow(_ trip: TransitTrip, estimates: EstimateFeed, at date: Date, preferences: LiveSettings.Planning,
+                                    walkingDurations: [Double?]?, ridingDurations: [Double]?, ridingSpreads: [Double]?, cyclingSeconds: Double?,
+                                    rentalCount: Int?, supplyRisk: Double?, departures: [[BoardingDeparture]]) -> TripAssessment {
         let walking = trip.planningWalkSeconds.enumerated().map { index, seconds -> Double in
             if let durations = walkingDurations, durations.indices.contains(index), let seconds = durations[index] { return seconds }
             return seconds

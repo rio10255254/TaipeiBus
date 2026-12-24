@@ -1167,7 +1167,7 @@ struct TripConditionsBar: View {
             let label = planner.shownLabel(option).map { "（\($0)）" } ?? ""
             let walk = Int(max(0, timing.walkingSeconds - timing.cyclingSeconds) / 60)
             // Unknown waits (no timetable at that hour) are said as unknown, never as minutes.
-            let total = timing.unknownWaits > 0 ? "總時間不明（候車時間無法確認，可能沒有班次）" : "共 \(Int(timing.totalSeconds / 60)) 分，候車 \(Int(timing.waitingSeconds / 60)) 分，\(timing.expectedArrivalLabel)"
+            let total = timing.unknownWaits > 0 ? "總時間不明（候車時間無法確認，可能沒有班次）" : "共 \(Int(timing.tripSeconds / 60)) 分，候車 \(Int(max(0, timing.heldSeconds + timing.waitingSeconds - timing.idleSeconds) / 60)) 分，\(timing.idleSeconds > 600 ? timing.clockLabel(after: timing.idleSeconds) + " 出發，" : "")\(timing.expectedArrivalLabel)"
             return "\(name)\(label)：\(total)，走路 \(walk) 分，轉乘 \(max(0, option.rides.count - 1)) 次"
         }
     }

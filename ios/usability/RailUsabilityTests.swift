@@ -22,6 +22,8 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(done, "The trip is planned")
         let card = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-preview-duration-")).firstMatch
         XCTAssertTrue(card.isHittable, "The travel time stays inside its card")
+        let page = app.descendants(matching: .any)["journey-preview-pages"].firstMatch
+        if page.exists { XCTAssertGreaterThanOrEqual(card.frame.minY, page.frame.minY - 1, "The travel time is not pushed out at the top") }
     }
     private func modes(_ option: [String: Any]) -> [String] { option["modes"] as? [String] ?? [] }
 
@@ -48,6 +50,17 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("rail-kaohsiung-later-train")
         app.swipeUp()
         capture("rail-kaohsiung-steps-end")
+    }
+    /// Asked at eleven at night: the first trains of the morning, and a card with four rides that keeps its first line.
+    func testLateAtNightTheMorningTrainIsOffered() {
+        plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23)
+        capture("rail-night-card")
+        XCTAssertTrue(modes(options.first ?? [:]).contains("train"))
+        XCTAssertTrue((options.first?["arrival_label"] as? String ?? "").contains(" 08:") || (options.first?["arrival_label"] as? String ?? "").contains(" 09:"), "\(options.first ?? [:])")
+        openSteps(); capture("rail-night-steps")
+        app.terminate()
+        plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
+        capture("rail-night-card-large")
     }
     func testTaipeiToHualienByExpress() {
         plan(taipei101, hualien)

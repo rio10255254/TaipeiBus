@@ -36,6 +36,10 @@ public struct RailJourney: Sendable, Identifiable {
     /// Fare and effort on one scale: a minute for every NT$10.
     var expense: Double { Double(fare ?? 3_000) * 6 + effort }
     public var changes: Int { legs.count - 1 }
+    /// Door to door, without the time before setting out.
+    var travel: Double { arrive.timeIntervalSince(leave) }
+    /// The longest time spent at a station between two trains.
+    var longestChange: Double { zip(legs, legs.dropFirst()).map { $1.departure.timeIntervalSince($0.arrival) }.max() ?? 0 }
     public var usesHighSpeed: Bool { legs.contains { $0.train.kind == .hsr } }
     /// 高鐵, 對號快車 or 區間車: the choice riders make first.
     public var family: String { usesHighSpeed ? "hsr" : legs.allSatisfy { $0.train.kind.isLocal } ? "local" : "express" }
@@ -206,11 +210,18 @@ public struct RailPlanner: Sendable {
     /// The journeys worth showing, best first: the best of 高鐵, 對號快車 and 區間車.
     public func offers(from access: [RailAccess], to egress: [RailAccess], at date: Date, deadline: Date? = nil) -> [RailJourney] {
         let earliest = deadline.map { max(date, $0.addingTimeInterval(-12 * 3_600)) } ?? date
+        // An evening search that ends in the night knows only the last trains: it goes on until the morning's have left.
+        var window: Double = 6 * 3_600
+        let ends = BusServiceWindow.secondsOfDay(at: date.addingTimeInterval(window))
+        if ends < 10 * 3_600 { window += 10 * 3_600 - ends }
         var all: [RailJourney] = []
         for choice in Choice.allCases {
-            all += journeys(from: access, to: egress, earliest: earliest, deadline: deadline, window: deadline == nil ? 6 * 3_600 : 12 * 3_600, choice: choice)
+            all += journeys(from: access, to: egress, earliest: earliest, deadline: deadline, window: deadline == nil ? window : 12 * 3_600, choice: choice)
         }
         all = Self.undominated(all)
+        // Nobody spends the night on a platform to go on with the first train.
+        let rested = all.filter { $0.longestChange <= 9_000 }
+        if !rested.isEmpty { all = rested }
         // Arriving by a time, the later start is the better one; the fare and changes weigh the same.
         func cost(_ j: RailJourney) -> Double {
             guard let deadline else { return Self.cost(j, from: date) }
@@ -223,7 +234,15 @@ public struct RailPlanner: Sendable {
         return offers.filter { offer in
             !offers.contains { other in
                 let extra = behind(offer, other), saving = (other.expense - offer.expense) / 6
-                return other.id != offer.id && extra > 0 && (saving <= 0 || (extra > 2_700 && saving < extra / 36))
+                guard other.id != offer.id else { return false }
+                let longer = offer.travel - other.travel
+                // Arriving a little later after a good night's sleep is not slower.
+                let easier = -longer > 2_700 && extra < -longer / 3
+                if extra > 0 && !easier && (saving <= 0 || (extra > 2_700 && saving < extra / 36)) { return true }
+                // Setting out tomorrow is no alternative to being there tonight.
+                if deadline == nil, other.arrive <= offer.leave { return true }
+                // Nor is a night in trains around the island, to arrive half an hour before the first fast one.
+                return longer > 2_700 && saving < longer / 36 && -extra < longer / 3
             }
         }
     }

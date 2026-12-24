@@ -80,8 +80,10 @@ public struct TrainTripPlanner: Sendable {
             for journey in offers {
                 let from = journey.legs[0].from, to = journey.legs.last!.to
                 if access[from] == nil, let item = starts.first(where: { $0.station.id == from }) {
-                    access[from] = way(from: origin, to: item.station.coordinate, distance: item.distance, at: now ? date : journey.leave,
-                                       now: now, estimates: estimates, transit: transit.from, city: city); changed = true
+                    // For a train hours away the way there is the one at that hour, not the buses passing now.
+                    let soon = now && journey.leave.timeIntervalSince(date) < TripRanking.shortestHold
+                    access[from] = way(from: origin, to: item.station.coordinate, distance: item.distance, at: soon ? date : journey.leave,
+                                       now: soon, estimates: estimates, transit: transit.from, city: city); changed = true
                 }
                 if egress[to] == nil, let item = ends.first(where: { $0.station.id == to }) {
                     egress[to] = way(from: item.station.coordinate, to: destination, distance: item.distance, at: journey.legs.last!.arrival,
@@ -124,7 +126,8 @@ public struct TrainTripPlanner: Sendable {
         guard transit, distance > 400 else { return best.way }
         for trip in city(from, to, date, now).prefix(12) where !trip.rides.isEmpty {
             let timing = TripRanking.assessment(trip, estimates: estimates, at: date, preferences: preferences)
-            guard !timing.unavailable, timing.score < best.cost else { continue }
+            // A train is not caught by a bus nobody knows the time of.
+            guard !timing.unavailable, timing.unknownWaits == 0, timing.score < best.cost else { continue }
             best = (Way(trip: trip, drives: false, distance: distance, seconds: timing.elapsedSeconds,
                         margin: min(420, max(60, timing.latestSeconds - timing.elapsedSeconds)), effort: max(0, timing.score - timing.elapsedSeconds)), timing.score)
         }

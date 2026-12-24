@@ -13,11 +13,20 @@ extension BusRoute {
 }
 
 enum RailClock {
-    /// 「09:12」, with the day in front when it is not today.
-    static func label(_ date: Date, now: Date = Date()) -> String {
+    private static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        return calendar
+    }()
+    /// When to set out for a train: the day is said only when it is not the train's own.
+    static func leave(_ date: Date, for train: Date, now: Date) -> String {
+        if calendar.isDate(date, inSameDayAs: train) { return label(date, now: date) }
+        return calendar.isDateInToday(date) ? AppText.text("今天 %@", label(date, now: date)) : label(date, now: now)
+    }
+    /// 「09:12」, with the day in front when it is not today: 「明天 06:30」, 「12/27 06:30」.
+    static func label(_ date: Date, now: Date = Date()) -> String {
         let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
         let clock = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        if !calendar.isDate(date, inSameDayAs: now), calendar.isDateInTomorrow(date) { return AppText.text("明天 %@", clock) }
         return calendar.isDate(date, inSameDayAs: now) ? clock : "\(parts.month ?? 0)/\(parts.day ?? 0) " + clock
     }
 }
@@ -43,7 +52,7 @@ struct TrainSummaryLine: View {
                 if spare < 4 {
                     Text(AppText.text("時間較趕")).foregroundStyle(MapChrome.caution)
                 } else if !started, let leave = duration?.leaveBy(option.rides) {
-                    Text(AppText.text("最晚 %@ 出發", RailClock.label(leave, now: duration?.referenceDate ?? Date()))).foregroundStyle(MapChrome.secondaryText)
+                    Text(AppText.text("最晚 %@ 出發", RailClock.leave(leave, for: run.departure, now: duration?.referenceDate ?? Date()))).foregroundStyle(MapChrome.secondaryText)
                 }
             }.liveFont(.footnote).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityElement(children: .combine).accessibilityIdentifier("journey-train-" + option.id)
