@@ -83,8 +83,8 @@ vertex BusFragment busVertex(uint vertexID [[vertex_id]], uint instanceID [[inst
     if (uniforms.mode.x == 2) {
         out.color = float4(uniforms.viewDirection.w > 0 ? float3(0.10,0.57,1.0) : float3(0.12,0.42,0.96), bus.style.y * 0.9);
     }
-    // A train in a tunnel: the same grey cars, translucent.
-    else if (bus.style.z > 1.5) { out.color.a *= 0.45; }
+    // A train in a tunnel: the same cars, translucent; the chosen one is all but solid.
+    else if (bus.style.z > 1.5) { out.color.a *= mix(0.45, 0.85, bus.style.y); }
     else if (bus.style.z > 0) { out.color.a *= 0.48; }
     return out;
 }
