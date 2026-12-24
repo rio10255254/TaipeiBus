@@ -62,6 +62,14 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
         capture("rail-night-card-large")
     }
+    /// More rides than one line has room for: the train keeps its name, the others are counted.
+    func testMoreRidesThanFitAreCounted() {
+        plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["--test-narrow-chain"])
+        capture("rail-many-rides-card")
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-option-")).firstMatch
+        XCTAssertTrue(card.label.contains("高鐵"), card.label)
+        XCTAssertTrue(card.label.contains("段接駁"), card.label)
+    }
     func testTaipeiToHualienByExpress() {
         plan(taipei101, hualien)
         capture("rail-hualien-card")

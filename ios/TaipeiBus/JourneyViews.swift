@@ -1528,6 +1528,13 @@ struct JourneyOptionsView: View {
     private func startable(_ option: JourneyOption) -> Bool {
         planner.scheduledDeparture == nil && usable(option) && (planner.duration(option, at: Date())?.idleSeconds ?? 0) < 5_400
     }
+    /// Trips with six rides are rare, so their test has the room of four taken away instead.
+    private static let chainWidth: CGFloat? = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--test-narrow-chain") { return 150 }
+        #endif
+        return nil
+    }()
     private func compactSummary(_ option: JourneyOption, at date: Date) -> some View {
         Button { planner.select(option); collapse() } label: {
                 // With a least height of zero the page keeps its own size, so a line too many is lost at the
@@ -1707,7 +1714,7 @@ struct JourneyOptionsView: View {
                                 JourneyRouteChain(option: option, ridesOnly: true, codes: true, signsOnly: true, shown: count).fixedSize(horizontal: true, vertical: false)
                             }
                         } else { JourneyRouteChain(option: option, codes: true) }
-                    }
+                    }.frame(maxWidth: Self.chainWidth, alignment: .leading)
                 } else {
                     ViewThatFits(in: .horizontal) {
                         JourneyRouteChain(option: option).fixedSize(horizontal: true, vertical: false)
