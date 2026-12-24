@@ -104,7 +104,13 @@ fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &u
         color += rim * float3(0.035, 0.042, 0.050);
     }
     // After dark the saloon's light shines out of its windows.
-    if (saloon && uniforms.viewDirection.w > 0) { color = mix(color, float3(1.0, 0.88, 0.66), 0.78); }
+    // The paint around them falls into the dusk, or a white body would outshine its own windows.
+    if (in.tint.x >= 0 && uniforms.viewDirection.w > 0) {
+        // Its own colours stay bright enough to tell the line by.
+        const float paint = max3(in.color.r, in.color.g, in.color.b) - min3(in.color.r, in.color.g, in.color.b);
+        color = saloon ? mix(color, float3(1.0, 0.87, 0.60), 0.94)
+                       : color * mix(float3(0.50, 0.53, 0.60), float3(0.92), smoothstep(0.12, 0.5, paint));
+    }
     // Lamps are self-lit; the livery stripe (material 4) is shaded like paint.
     if (in.material > 2.5 && in.material < 3.5) { color = in.color.rgb; }
     // Far-away buses retain their body geometry, but lose harsh window/roof
