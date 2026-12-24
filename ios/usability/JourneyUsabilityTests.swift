@@ -468,9 +468,8 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
             let reachable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in options.count <= index || options.element(boundBy: index).isHittable }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [reachable], timeout: 15), .completed, "The leading options must fit without scrolling")
         }
-        for index in 0..<options.count {
-            XCTAssertFalse(options.element(boundBy: index).label.contains("今日未營運"))
-        }
+        // Asked in one query: live data can drop a row while they are being read one by one.
+        XCTAssertEqual(options.matching(NSPredicate(format: "label CONTAINS %@", "今日未營運")).count, 0)
         capture("choose-a-route")
         let selectedID = String(firstOption.identifier.dropFirst("journey-option-".count))
         // Walking verification may reorder recommendations before confirmation.
