@@ -45,17 +45,25 @@ struct TrainSummaryLine: View {
     let started: Bool
     var body: some View {
         if let ride = option.rides.first(where: { $0.train != nil }), let run = ride.train {
-            let spare = duration?.spareMinutes(option.rides) ?? 99
-            HStack(spacing: 5) {
-                Image(systemName: ride.route.mode.symbol).foregroundStyle(RouteTint.accent(for: ride.route.name))
-                Text(AppText.text("%@ %@ 開", RailClock.label(run.departure, now: duration?.referenceDate ?? Date()), ride.boarding.localizedName)).fontWeight(.semibold)
-                if spare < 4 {
-                    Text(AppText.text("時間較趕")).foregroundStyle(MapChrome.caution)
-                } else if !started, let leave = duration?.leaveBy(option.rides) {
-                    Text(AppText.text("最晚 %@ 出發", RailClock.leave(leave, for: run.departure, now: duration?.referenceDate ?? Date()))).foregroundStyle(MapChrome.secondaryText)
-                }
-            }.liveFont(.footnote).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            // The clocks are never cut short: with large letters the station's name gives way, it is on the map and in the steps.
+            ViewThatFits(in: .horizontal) {
+                line(ride, run, station: true).fixedSize(horizontal: true, vertical: false)
+                line(ride, run, station: false).fixedSize(horizontal: true, vertical: false)
+                line(ride, run, station: false).minimumScaleFactor(0.7)
+            }.liveFont(.footnote).monospacedDigit().lineLimit(1)
                 .accessibilityElement(children: .combine).accessibilityIdentifier("journey-train-" + option.id)
+        }
+    }
+    private func line(_ ride: TransitRide, _ run: RailRun, station: Bool) -> some View {
+        let now = duration?.referenceDate ?? Date(), spare = duration?.spareMinutes(option.rides) ?? 99, clock = RailClock.label(run.departure, now: now)
+        return HStack(spacing: 5) {
+            Image(systemName: ride.route.mode.symbol).foregroundStyle(RouteTint.accent(for: ride.route.name))
+            Text(station ? AppText.text("%@ %@ 開", clock, ride.boarding.localizedName) : AppText.text("%@ 開", clock)).fontWeight(.semibold)
+            if spare < 4 {
+                Text(AppText.text("時間較趕")).foregroundStyle(MapChrome.caution)
+            } else if !started, let leave = duration?.leaveBy(option.rides) {
+                Text(AppText.text("最晚 %@ 出發", RailClock.leave(leave, for: run.departure, now: now))).foregroundStyle(MapChrome.secondaryText)
+            }
         }
     }
 }
