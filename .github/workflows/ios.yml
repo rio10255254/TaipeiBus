@@ -869,6 +869,7 @@ jobs:
           if [ -n "$BUS_UI_TEST_FILTER" ]; then
             [[ "$BUS_UI_TEST_FILTER" =~ ^TaipeiBusUsabilityTests/[A-Za-z0-9_]+(/[A-Za-z0-9_]+)?$ ]] || { echo 'Invalid UI test filter'; exit 1; }
             selection=("-only-testing:$BUS_UI_TEST_FILTER")
+            if [ '${{ inputs.usability_scope }}' = 'rail' ]; then ios/usability/launch-samples.sh "$RUNNER_TEMP/launch-samples" & fi
           fi
           # A filter chooses the tests, not the build: the planning engine is still measured optimized.
           selection+=(${optimization[@]+"${optimization[@]}"})
@@ -918,6 +919,7 @@ jobs:
           path: |
             ${{ runner.temp }}/usability-tests.log
             ${{ runner.temp }}/route-menu-first-pass
+            ${{ runner.temp }}/launch-samples
           if-no-files-found: ignore
           retention-days: 14
       - name: Verify system dark appearance with native journeys
