@@ -462,7 +462,12 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         // more than three; the leading recommendations must still be visible at once.
         XCTAssertGreaterThanOrEqual(options.count, 1)
         capture("choose-a-route-before-fit-check")
-        for index in 0..<min(3, options.count) { XCTAssertTrue(options.element(boundBy: index).isHittable, "The leading options must fit without scrolling") }
+        // Live data can swap a row in this very second, and a row on its way in cannot be touched yet. One that
+        // needs scrolling stays out of reach however long this waits.
+        for index in 0..<min(3, options.count) {
+            let reachable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in options.count <= index || options.element(boundBy: index).isHittable }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [reachable], timeout: 15), .completed, "The leading options must fit without scrolling")
+        }
         for index in 0..<options.count {
             XCTAssertFalse(options.element(boundBy: index).label.contains("今日未營運"))
         }

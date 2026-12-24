@@ -1486,7 +1486,11 @@ struct JourneyOptionsView: View {
                         VStack(spacing: 0) {
                             optionRow(option, at: date)
                             if option.id != planner.options.last?.id { Divider() }
-                        }.transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
+                        // A row often gives way to the same route from a nearer stop, in the same place: the old one
+                        // is gone before the new one comes, so their words never lie over each other.
+                        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)),
+                                                removal: .opacity.animation(.easeOut(duration: 0.1))))
                     }
                 }
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome, value: planner.options.map(\.id))
