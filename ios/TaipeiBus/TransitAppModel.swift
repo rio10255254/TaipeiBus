@@ -893,8 +893,10 @@ final class TransitAppModel: ObservableObject {
             while !Task.isCancelled {
                 guard let network = self?.railways else { return }
                 let ready = !network.metro.stations.isEmpty
+                var more = false
                 if ready {
-                    let running = await ScheduleStore.shared.running(metro: network.metro, rail: network.rail, at: ScheduleClock.now)
+                    let found = await ScheduleStore.shared.running(metro: network.metro, rail: network.rail, at: ScheduleClock.now), running = found.trains
+                    more = found.more
                     guard !Task.isCancelled, let self else { return }
                     if running.map(\.id) != self.scheduledTrains.map(\.id) {
                         // A chosen train that has reached its terminus is let go.
@@ -904,6 +906,8 @@ final class TransitAppModel: ObservableObject {
                         self.scheduledTrains = running
                     }
                 }
+                if more { continue }
+                if ready { await RailTimetableStore.shared.refresh() }
                 do { try await Task.sleep(for: .seconds(ready ? 20 : 1)) } catch { return }
             }
         }

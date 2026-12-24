@@ -16,6 +16,11 @@ actor RailTimetableStore {
     private var tables: [String: RailTimetable] = [:]
     private var planner: (key: String, value: RailPlanner)?
     private var refreshing: Task<Void, Never>?
+    private var refreshedAt: Date?
+    private var asking: Task<Void, Never>?
+    private var installing: [String: Task<Bool, Never>] = [:]
+    /// Grows when a day's timetable is replaced by a newer one.
+    private(set) var revision = 0
 
     init(directory: URL? = nil, fetch: (@Sendable (URL) async -> Data?)? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("RailTimetables", isDirectory: true)
@@ -29,28 +34,49 @@ actor RailTimetableStore {
     private var manifestFile: URL { directory.appendingPathComponent("manifest.json") }
     private func manifest() -> Manifest? { (try? Data(contentsOf: manifestFile)).flatMap { try? JSONDecoder().decode(Manifest.self, from: $0) } }
 
-    /// Fetches what changed among the coming days; asks at most every six hours unless forced.
-    func refresh(force: Bool = false, at date: Date = Date()) async {
+    /// Fetches what changed among the coming days; asks at most every six hours once the week is here.
+    func refresh(at date: Date = Date()) async {
         if let refreshing { return await refreshing.value }
+        if let refreshedAt, abs(date.timeIntervalSince(refreshedAt)) < 1_800 { return }
         let checked = (try? FileManager.default.attributesOfItem(atPath: manifestFile.path))?[.modificationDate] as? Date
-        let coming = (0..<7).map { RailTimetable.day(date, offset: $0) }
-        if !force, let checked, date.timeIntervalSince(checked) < 6 * 3_600, FileManager.default.fileExists(atPath: file(coming[0]).path) { return }
-        let task = Task { await self.download(coming) }
+        let coming = (0..<7).map { RailTimetable.day(date, offset: $0) }, known = manifest()
+        let whole = coming.allSatisfy { known?.days[$0] == nil || keeps($0) }
+        if let checked, date.timeIntervalSince(checked) < 6 * 3_600, whole { return }
+        refreshedAt = date
+        let task = Task {
+            await self.askManifest()
+            guard let manifest = self.manifest() else { return }
+            for day in coming { _ = await self.install(day, manifest: manifest) }
+        }
         refreshing = task; await task.value; refreshing = nil
         // Yesterday's trains still run after midnight; older days are over.
         let oldest = "rail-" + RailTimetable.day(date, offset: -1)
         for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         where url.lastPathComponent.hasPrefix("rail-") && url.lastPathComponent < oldest { try? FileManager.default.removeItem(at: url) }
     }
-    private func download(_ days: [String]) async {
-        guard let url = URL(string: Self.release + "rail-manifest.json"), let bytes = await fetch(url), bytes.count <= 65_536,
-              let manifest = try? JSONDecoder().decode(Manifest.self, from: bytes), manifest.schema == 1 else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? bytes.write(to: manifestFile, options: .atomic)
-        for day in days { _ = await install(day, manifest: manifest) }
+    private func askManifest() async {
+        if let asking { return await asking.value }
+        let task = Task {
+            guard let url = URL(string: Self.release + "rail-manifest.json"), let bytes = await self.fetch(url), bytes.count <= 65_536,
+                  let manifest = try? JSONDecoder().decode(Manifest.self, from: bytes), manifest.schema == 1 else { return }
+            try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
+            try? bytes.write(to: self.manifestFile, options: .atomic)
+        }
+        asking = task; await task.value; asking = nil
+    }
+    private func keeps(_ day: String) -> Bool { tables[day] != nil || FileManager.default.fileExists(atPath: file(day).path) }
+    /// Whether the trains at `date` can be told without a download.
+    func keeps(at date: Date) -> Bool { days(at: date).allSatisfy(keeps) }
+    private func install(_ day: String, manifest: Manifest) async -> Bool {
+        if let task = installing[day] { return await task.value }
+        let task = Task { await self.fetchDay(day, manifest: manifest) }
+        installing[day] = task
+        let done = await task.value
+        installing[day] = nil
+        return done
     }
     /// The day's file, downloaded when the published one differs from the copy here; nil when it does not check out.
-    private func install(_ day: String, manifest: Manifest) async -> Bool {
+    private func fetchDay(_ day: String, manifest: Manifest) async -> Bool {
         guard let expected = manifest.days[day] else { return false }
         func matches(_ data: Data) -> Bool {
             data.count == expected.bytes && SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == expected.sha256
@@ -58,6 +84,7 @@ actor RailTimetableStore {
         if let kept = try? Data(contentsOf: file(day)), matches(kept) { return true }
         guard let url = URL(string: Self.release + "rail-\(day).json.gz"), let bytes = await fetch(url), matches(bytes),
               let table = try? RailTimetable(data: try Gzip.inflate(bytes)), table.day == day else { return false }
+        if keeps(day) { revision += 1 }
         try? bytes.write(to: file(day), options: .atomic)
         tables[day] = table; planner = nil
         return true
@@ -65,8 +92,8 @@ actor RailTimetableStore {
     private func table(_ day: String) async -> RailTimetable? {
         if let table = tables[day] { return table }
         if !FileManager.default.fileExists(atPath: file(day).path) {
-            // A day further ahead than the kept week, or the first use.
-            if manifest()?.days[day] == nil { await refresh(force: true) }
+            // A day further ahead than the kept week, or the first use: this day only, the rest of the week can wait.
+            if manifest()?.days[day] == nil { await askManifest() }
             if let manifest = manifest() { _ = await install(day, manifest: manifest) }
         }
         guard let bytes = try? Data(contentsOf: file(day)), let table = try? RailTimetable(data: try Gzip.inflate(bytes)), table.day == day else { return nil }
@@ -86,10 +113,11 @@ actor RailTimetableStore {
     /// The timetables of the trains running at `date`; the evening before still runs after midnight.
     func tables(at date: Date) async -> [RailTimetable] {
         var found: [RailTimetable] = []
-        for offset in BusServiceWindow.secondsOfDay(at: date) < 4 * 3_600 ? [-1, 0] : [0] {
-            if let table = await table(RailTimetable.day(date, offset: offset)) { found.append(table) }
-        }
+        for day in days(at: date) { if let table = await table(day) { found.append(table) } }
         return found
+    }
+    private func days(at date: Date) -> [String] {
+        (BusServiceWindow.secondsOfDay(at: date) < 4 * 3_600 ? [-1, 0] : [0]).map { RailTimetable.day(date, offset: $0) }
     }
     /// Every train around `date`: its day, with the evening before or the next morning when the trip may reach them.
     func planner(network: RailNetwork, at date: Date) async -> RailPlanner? {
@@ -127,16 +155,22 @@ actor ScheduleStore {
     static let shared = ScheduleStore()
     private var board: (key: String, value: ScheduleBoard, complete: Bool, builtAt: Date)?
 
-    func running(metro: MetroNetwork, rail: RailNetwork, at date: Date) async -> [RunningTrain] {
-        let early = BusServiceWindow.secondsOfDay(at: date) < 4 * 3_600
+    /// `more` is true while the railways' trains are still to come: the metros do not wait for that download.
+    func running(metro: MetroNetwork, rail: RailNetwork, at date: Date) async -> (trains: [RunningTrain], more: Bool) {
+        let early = BusServiceWindow.secondsOfDay(at: date) < 4 * 3_600, store = RailTimetableStore.shared
         let days = early ? [date.addingTimeInterval(-86_400), date] : [date]
-        let key = ([metro.generatedAt, String(metro.heightProfiles.count), String(rail.stations.count)] + days.map { RailTimetable.day($0) }).joined(separator: "|")
+        let key = await ([metro.generatedAt, String(metro.heightProfiles.count), String(rail.stations.count), String(store.revision)] + days.map { RailTimetable.day($0) }).joined(separator: "|")
         // Without the railways' timetable the metros still run; it is asked for again every few minutes.
-        if let board, board.key == key, board.complete || date.timeIntervalSince(board.builtAt) < 300 { return board.value.running(at: date) }
-        let tables = rail.stations.isEmpty ? [] : await RailTimetableStore.shared.tables(at: date)
+        if let board, board.key == key, board.complete || date.timeIntervalSince(board.builtAt) < 300 { return (board.value.running(at: date), false) }
+        if board == nil, !rail.stations.isEmpty, !(await store.keeps(at: date)) {
+            let value = ScheduleBoard(metro: metro, rail: rail, timetables: [], days: days)
+            board = (key, value, false, .distantPast)
+            return (value.running(at: date), true)
+        }
+        let tables = rail.stations.isEmpty ? [] : await store.tables(at: date)
         let value = ScheduleBoard(metro: metro, rail: rail, timetables: tables, days: days)
         board = (key, value, tables.contains { $0.day == RailTimetable.day(date) }, date)
-        return value.running(at: date)
+        return (value.running(at: date), false)
     }
 }
 

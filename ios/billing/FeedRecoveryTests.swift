@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import TransitCore
 @testable import TaipeiBus
@@ -118,5 +119,49 @@ private actor PartialFeedRecorder {
             XCTAssertLessThan(gps,catalog,"Live GPS starts before optional catalog downloads")
             XCTAssertLessThan(eta,catalog,"Live arrivals start before optional catalog downloads")
         }
+    }
+    func testTodaysTrainsComeBeforeTheRestOfTheWeekAndANewerTimetableReplacesTheOld() async throws {
+        let server = TimetableServer(), folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RailTimetableStore(directory: folder) { await server.answer($0) }
+        let today = RailTimetable.day(Date()), noon = try XCTUnwrap(RailTimetable.midnight(today)).addingTimeInterval(43_200)
+        let before = await store.keeps(at: noon); XCTAssertFalse(before)
+        let first = await store.tables(at: noon)
+        XCTAssertEqual(first.map(\.day), [today]); XCTAssertEqual(first.first?.trains.count, 1)
+        let asked = await server.requests
+        XCTAssertEqual(asked, ["rail-manifest.json", "rail-\(today).json.gz"], "The first trains wait for one day only")
+        let after = await store.keeps(at: noon); XCTAssertTrue(after)
+        await store.refresh()
+        let week = await server.requests
+        for offset in 0..<7 { XCTAssertEqual(week.filter { $0 == "rail-\(RailTimetable.day(Date(), offset: offset)).json.gz" }.count, 1) }
+        await store.refresh()
+        let idle = await server.requests.count; XCTAssertEqual(idle, week.count, "A whole week that was just checked is left alone")
+        await server.add(day: today)
+        await store.refresh(at: Date().addingTimeInterval(7 * 3_600))
+        let newer = await store.tables(at: noon), revision = await store.revision
+        XCTAssertEqual(newer.first?.trains.count, 2); XCTAssertEqual(revision, 1)
+    }
+}
+
+/// Publishes a timetable of one train for each day, and of two once `add` was called for it.
+private actor TimetableServer {
+    private(set) var requests: [String] = []
+    private var longer: Set<String> = []
+    func add(day: String) { longer.insert(day) }
+    private func table(_ day: String) -> Data {
+        let trains = (1...(longer.contains(day) ? 2 : 1)).map { #"["TRA","\#($0)","local",0,0,[0,600,0,1,5,0]]"# }.joined(separator: ",")
+        return Data(#"{"schema":1,"date":"\#(day)","stations":["TRA:1000","TRA:1010"],"trains":[\#(trains)]}"#.utf8)
+    }
+    func answer(_ url: URL) -> Data? {
+        let name = url.lastPathComponent; requests.append(name)
+        let days = (-1..<9).map { RailTimetable.day(Date(), offset: $0) }
+        if name == "rail-manifest.json" {
+            let files = days.map { day in
+                let data = table(day)
+                return #""\#(day)":{"bytes":\#(data.count),"sha256":"\#(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())"}"#
+            }
+            return Data(#"{"schema":1,"generatedAt":"2026-12-24T00:00:00+08:00","days":{\#(files.joined(separator: ","))}}"#.utf8)
+        }
+        return days.first { name == "rail-\($0).json.gz" }.map(table)
     }
 }
