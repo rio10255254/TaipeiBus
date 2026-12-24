@@ -1587,6 +1587,7 @@ struct NativeBusMap: UIViewRepresentable {
                 state["trainModels"] = trains?.modelVehicleCount ?? 0
                 state["selectedTrain"] = model.selectedTrainID ?? ""
                 state["scheduledTrains"] = model.scheduledTrains.count
+                state["scheduleSeconds"] = model.scheduleSeconds
                 state["scheduledRail"] = model.scheduledTrains.filter { $0.train.kind != nil }.count
                 state["followingTrain"] = model.followingTrain
                 if let point = trains?.testVisiblePoint(in: mapView.bounds.inset(by: mapView.contentInset).insetBy(dx: 48, dy: 60)) {

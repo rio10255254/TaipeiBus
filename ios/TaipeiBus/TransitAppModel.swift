@@ -875,6 +875,10 @@ final class TransitAppModel: ObservableObject {
     /// The railways, 高雄 and 台中: nobody reports where their trains are, so they run by the published times.
     @Published private(set) var scheduledTrains: [RunningTrain] = []
     private var scheduleTask: Task<Void, Never>?
+#if DEBUG
+    /// Seconds from opening the app to the tracks being known, the first trains, and the railways' trains.
+    private(set) var scheduleSeconds: [String: Double] = [:]
+#endif
     func scheduledTrain(_ id: String?) -> RunningTrain? {
         guard let id else { return nil }
         return scheduledTrains.first { $0.id == id }
@@ -887,17 +891,29 @@ final class TransitAppModel: ObservableObject {
     }
     private func runSchedule() {
         guard scheduleTask == nil else { return }
-        scheduleTask = Task(priority: .utility) { [weak self] in
-            // The first map, the stops and the buses come first.
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+        // Working the trains out takes a tenth of a second, away from the main thread; as spare-time work it waited behind
+        // the bus catalogs for as long as the phone was busy.
+        scheduleTask = Task(priority: .userInitiated) { [weak self] in
+#if DEBUG
+            let began = Date()
+#endif
+            // The first map comes first.
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
             while !Task.isCancelled {
                 guard let network = self?.railways else { return }
                 let ready = !network.metro.stations.isEmpty
                 var more = false
                 if ready {
+#if DEBUG
+                    if let self, self.scheduleSeconds["network"] == nil { self.scheduleSeconds["network"] = Date().timeIntervalSince(began) }
+#endif
                     let found = await ScheduleStore.shared.running(metro: network.metro, rail: network.rail, at: ScheduleClock.now), running = found.trains
                     more = found.more
                     guard !Task.isCancelled, let self else { return }
+#if DEBUG
+                    if self.scheduleSeconds["trains"] == nil, !running.isEmpty { self.scheduleSeconds["trains"] = Date().timeIntervalSince(began) }
+                    if self.scheduleSeconds["railways"] == nil, running.contains(where: { $0.train.kind != nil }) { self.scheduleSeconds["railways"] = Date().timeIntervalSince(began) }
+#endif
                     if running.map(\.id) != self.scheduledTrains.map(\.id) {
                         // A chosen train that has reached its terminus is let go.
                         if self.scheduledTrain(self.selectedTrainID) != nil, !running.contains(where: { $0.id == self.selectedTrainID }) {
@@ -907,7 +923,8 @@ final class TransitAppModel: ObservableObject {
                     }
                 }
                 if more { continue }
-                if ready { await RailTimetableStore.shared.refresh() }
+                // The coming days can wait for a quiet moment.
+                if ready { Task.detached(priority: .utility) { await RailTimetableStore.shared.refresh() } }
                 do { try await Task.sleep(for: .seconds(ready ? 20 : 1)) } catch { return }
             }
         }
