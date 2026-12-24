@@ -1519,7 +1519,7 @@ final class AppearanceUsabilityTests: JourneyUsabilityTestBase {
 
 final class NoLocationUsabilityTests: JourneyUsabilityTestBase {
     func testManualOriginStillWorksWhenLocationIsDenied() throws {
-        launch()
+        launch(["--test-journey-selection"])
         XCTAssertTrue(button("搜尋目的地").waitForExistence(timeout: 10)); button("搜尋目的地").tap()
         chooseNeihu()
         XCTAssertTrue(app.navigationBars["出發地"].waitForExistence(timeout: 20))

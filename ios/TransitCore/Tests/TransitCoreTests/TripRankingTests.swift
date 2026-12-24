@@ -2,6 +2,50 @@ import XCTest
 @testable import TransitCore
 
 final class TripRankingTests: XCTestCase {
+    /// A bus trip of the given routes, each with its departures in minutes of the day.
+    private func buses(_ id: String, _ lines: [(name: String, departures: [Int], seconds: Double)]) -> TransitTrip {
+        let rides = lines.enumerated().map { index, line -> TransitRide in
+            let a = Coordinate(latitude: 25.02 + Double(index) * 0.02, longitude: 121.54), b = Coordinate(latitude: 25.04 + Double(index) * 0.02, longitude: 121.54)
+            var route = BusRoute(id: line.name, parentID: line.name, name: line.name, variantName: "", departure: "起點", destination: "終點")
+            let service = BusDayService(window: nil, headway: nil, departures: line.departures)
+            route.servicePlans = ["0": BusServicePlan(weekday: service, holiday: service)]
+            let stops = [BusStop(id: line.name + "a", routeID: line.name, stationID: line.name + "a", name: "起點", direction: "0", sequence: 1, coordinate: a),
+                         BusStop(id: line.name + "b", routeID: line.name, stationID: line.name + "b", name: "終點", direction: "0", sequence: 2, coordinate: b)]
+            return TransitRide(route: route, direction: "0", stops: stops, coordinates: [a, b])
+        }
+        return TransitTrip(rides: rides, accessDistance: 100, egressDistance: 100, transferDistance: 0, score: 0, rideSeconds: lines.map(\.seconds)).asVariant(id)
+    }
+    private let night = ISO8601DateFormatter().date(from: "2026-12-25T00:42:00+08:00")!
+    private func timing(_ trip: TransitTrip, _ date: Date) -> JourneyDuration {
+        JourneyDuration(assessment: TripRanking.assessment(trip, estimates: .init(), at: date), riding: trip.rideSeconds)
+    }
+    func testNobodyWaitsForTheMorningBusAtAStopOnTheWay() throws {
+        // The night bus at 00:55, then hours at a stop until the day route starts at 05:30.
+        let stranding = buses("night", [("212夜", [55, 95], 1_200), ("284", [330, 345, 360], 900)])
+        let morning = buses("morning", [("藍幹線", [350, 360, 370], 1_800)])
+        XCTAssertGreaterThan(timing(stranding, night).strandedSeconds, 3 * 3_600)
+        XCTAssertLessThan(timing(stranding, night).totalSeconds, timing(morning, night).totalSeconds, "It does arrive a little earlier")
+        XCTAssertEqual(TripRanking.recommended([stranding, morning], estimates: .init(), at: night, limit: 3).map(\.id), [morning.id])
+        XCTAssertEqual(TripRanking.stranding([stranding, morning].map { ($0.id, timing($0, night)) }), [stranding.id])
+        XCTAssertEqual(TripRanking.recommended([stranding], estimates: .init(), at: night, limit: 3).map(\.id), [stranding.id], "Better than no way at all")
+    }
+    func testAFirstBusHoursAwayIsWaitedForAtHome() throws {
+        let trip = buses("morning", [("藍幹線", [350, 360, 370], 1_800)]), value = timing(trip, night)
+        XCTAssertGreaterThan(value.totalSeconds, 5 * 3_600)
+        XCTAssertLessThan(value.tripSeconds, 45 * 60)
+        let leave = try XCTUnwrap(value.leaveBy(trip.rides))
+        XCTAssertEqual(night.addingTimeInterval(value.totalSeconds).timeIntervalSince(leave), value.tripSeconds, accuracy: 1)
+        XCTAssertEqual(value.components.reduce(0) { $0 + $1.seconds }, value.tripSeconds, accuracy: 1)
+        // By day the wait for the next bus is part of the trip, as before.
+        let day = night.addingTimeInterval(5 * 3_600), usual = timing(trip, day)
+        XCTAssertEqual(usual.idleSeconds, 0); XCTAssertNil(usual.leaveBy(trip.rides)); XCTAssertEqual(usual.tripSeconds, usual.totalSeconds)
+    }
+    func testATripWithAGapBeforeMorningSetsOutLaterWhenThatArrivesAsEarly() {
+        let trip = buses("both", [("307", Array(stride(from: 50, through: 400, by: 10)), 900), ("284", [330, 345, 360], 900)]), value = timing(trip, night)
+        XCTAssertEqual(value.strandedSeconds, 0)
+        XCTAssertLessThan(value.tripSeconds, 75 * 60)
+        XCTAssertLessThan(value.totalSeconds, 5.5 * 3_600)
+    }
     func testSmallCyclingSavingDoesNotOutweighAnotherRentalButAClearSavingDoes() {
         let simpler=TripRanking.assess(riding:[900],walking:[1500,0],arrivals:[nil],cyclingSeconds:900,rentalCount:1)
         let smallSaving=TripRanking.assess(riding:[900],walking:[1440,0],arrivals:[nil],cyclingSeconds:900,rentalCount:2)

@@ -62,6 +62,15 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
         capture("rail-night-card-large")
     }
+    /// Within the city before the first metro: a trip of the morning, not a night bus and hours at a stop.
+    func testBeforeTheFirstMetroNobodyWaitsOutside() {
+        plan("台北車站,25.0478,121.5170", "內湖站,25.0837,121.5944", depart: 1)
+        capture("city-night-card")
+        let first = options.first ?? [:]
+        XCTAssertEqual(first["stranded"] as? Double ?? -1, 0, "\(first)")
+        XCTAssertLessThan(first["trip"] as? Double ?? .infinity, 2 * 3_600, "\(first)")
+        openSteps(); capture("city-night-steps")
+    }
     /// More rides than one line has room for: the train keeps its name, the others are counted.
     func testMoreRidesThanFitAreCounted() {
         plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["--test-narrow-chain"])

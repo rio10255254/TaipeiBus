@@ -6,10 +6,12 @@ public struct JourneyDuration: Equatable, Sendable {
     public let waitingSeconds: Double
     /// Time at home before setting out for a train that leaves much later: in the total, in no wait.
     public let heldSeconds: Double
-    /// The first timetabled train.
-    private let trainIndex: Int?
-    /// How long the rider may still stay before setting out for the train, two minutes early on the platform. Zero
-    /// without a train, and once the trip is under way.
+    /// The ride waited for at home: the first timetabled train, or a first bus or metro over an hour away.
+    private let anchorIndex: Int?
+    /// Hours at a stop on the way, see `TripAssessment`.
+    public let strandedSeconds: Double
+    /// How long the rider may still stay before setting out, two minutes early for a train and five for the first bus
+    /// or metro. Zero when it is time to go, and once the trip is under way.
     public private(set) var idleSeconds: Double
     public let ridingSeconds: Double
     public let uncertainWaits: Int
@@ -69,9 +71,10 @@ public struct JourneyDuration: Equatable, Sendable {
         Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 15) * 15)
     }
     /// The latest moment to set out and still catch the first train, two minutes early on the platform.
+    /// Nil when a city trip simply starts now.
     public func leaveBy(_ rides: [TransitRide]) -> Date? {
-        guard let index = rides.firstIndex(where: { $0.train != nil }), waits.indices.contains(index) else { return nil }
-        return referenceDate.addingTimeInterval(heldSeconds + max(0, waits[index].seconds - 120))
+        guard let index = rides.firstIndex(where: { $0.train != nil }) ?? anchorIndex, waits.indices.contains(index), rides.indices.contains(index) else { return nil }
+        return referenceDate.addingTimeInterval(heldSeconds + max(0, waits[index].seconds - (rides[index].train != nil ? 120 : TripRanking.firstRideMargin)))
     }
     /// Minutes in hand on the platform before the first train. Nil without one.
     public func spareMinutes(_ rides: [TransitRide]) -> Int? {
@@ -79,8 +82,10 @@ public struct JourneyDuration: Equatable, Sendable {
         return Int((heldSeconds + waits[index].seconds) / 60)
     }
     /// A wait before the train does not move the train: only the ones after it leave the arrival open.
-    public var unknownWaits: Int { waits.dropFirst(trainIndex ?? 0).filter { $0.evidence == .unknown }.count }
+    public var unknownWaits: Int { waits.dropFirst(anchorIndex ?? 0).filter { $0.evidence == .unknown }.count }
     public var travelSeconds: Double { walkingSeconds + ridingSeconds }
+    /// Waiting at stops and platforms, without the time at home.
+    public var waitingOnTheWay: Double { max(0, heldSeconds + waitingSeconds - idleSeconds) }
     /// From `referenceDate` until arriving; what trips are compared by.
     public var totalSeconds: Double { heldSeconds + walkingSeconds + waitingSeconds + ridingSeconds }
     /// From setting out until arriving: what a rider calls the length of the trip. A train tomorrow morning does not
@@ -166,7 +171,7 @@ public struct JourneyDuration: Equatable, Sendable {
         // Set out as late as the card says; the wait on the platform is what that leaves.
         var elapsed = idleSeconds
         return riding.indices.map { index in
-            let board = elapsed + max(0, walking[index]) + max(0, waits[index].seconds - (index == trainIndex ? idleSeconds - heldSeconds : 0))
+            let board = elapsed + max(0, walking[index]) + max(0, waits[index].seconds - (index == anchorIndex ? idleSeconds - heldSeconds : 0))
             elapsed = board + max(0, riding[index])
             return RideTime(board: board, alight: elapsed)
         }
@@ -200,8 +205,8 @@ public struct JourneyDuration: Equatable, Sendable {
     public init(assessment: TripAssessment, riding: [Double]) {
         walkingSeconds = assessment.walkingSeconds
         waitingSeconds = assessment.waitingSeconds
-        heldSeconds = assessment.heldSeconds; trainIndex = assessment.trainIndex
-        idleSeconds = assessment.trainIndex.map { assessment.heldSeconds + max(0, assessment.waits[$0].seconds - 120) } ?? 0
+        heldSeconds = assessment.heldSeconds; anchorIndex = assessment.anchorIndex; strandedSeconds = assessment.strandedSeconds
+        idleSeconds = assessment.heldSeconds + max(0, assessment.waitingSeconds - assessment.waitingOnTheWay)
         ridingSeconds = riding.reduce(0) { $0 + max(0, $1) }
         uncertainWaits = assessment.uncertainWaits
         waits = assessment.waits; referenceDate = assessment.referenceDate

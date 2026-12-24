@@ -52,6 +52,13 @@ struct TrainSummaryLine: View {
                 line(ride, run, station: false).minimumScaleFactor(0.7)
             }.liveFont(.footnote).monospacedDigit().lineLimit(1)
                 .accessibilityElement(children: .combine).accessibilityIdentifier("journey-train-" + option.id)
+        } else if !started, let duration, let leave = duration.leaveBy(option.rides) {
+            // Before the first bus or metro of the morning, the card says when to set out for it.
+            HStack(spacing: 5) {
+                Image(systemName: "moon.zzz.fill").foregroundStyle(MapChrome.secondaryText).accessibilityHidden(true)
+                Text(AppText.text("最晚 %@ 出發", RailClock.label(leave, now: duration.referenceDate))).fontWeight(.semibold)
+            }.liveFont(.footnote).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                .accessibilityElement(children: .combine).accessibilityIdentifier("journey-leave-" + option.id)
         }
     }
     private func line(_ ride: TransitRide, _ run: RailRun, station: Bool) -> some View {

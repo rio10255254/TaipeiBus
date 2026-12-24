@@ -410,7 +410,7 @@ final class JourneyPlannerModel: ObservableObject {
     private func measured(_ option: JourneyOption, at date: Date) -> JourneyChoice? {
         guard let timing = duration(option, at: date) else { return nil }
         return JourneyChoice(id: option.id, group: "", elapsed: timing.totalSeconds,
-            walking: max(0,timing.walkingSeconds-option.cyclingSeconds), waiting: timing.waitingSeconds,
+            walking: max(0,timing.walkingSeconds-option.cyclingSeconds), waiting: timing.waitingOnTheWay,
             transfers: max(0,option.rides.count-1), rentals: option.walks.filter { $0.bike != nil }.count,
             unknownWaits: timing.unknownWaits, fare: option.trainFare, expense: option.expense)
     }
@@ -767,13 +767,16 @@ final class JourneyPlannerModel: ObservableObject {
     func preferenceScore(_ option: JourneyOption, at date: Date) -> Double {
         guard let timing = duration(option, at: date) else { return .infinity }
         return JourneyPreferenceCost.score(elapsed: timing.totalSeconds,
-            walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingSeconds,
+            walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingOnTheWay,
             transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
             unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences) + option.expense
     }
     private func recommendations(at suppliedDate: Date) -> [JourneyOption] {
         let date = clock(JourneyDuration.previewDate(suppliedDate))
-        let valid = verifiedPool.filter { $0.verified && $0.walkIssue == nil && unavailableBoarding($0) == nil }
+        let usable = verifiedPool.filter { $0.verified && $0.walkIssue == nil && unavailableBoarding($0) == nil }
+        // Nobody is sent out at midnight to wait at a stop until morning, when a trip of the morning gets there too.
+        let stranded = Set(TripRanking.stranding(usable.compactMap { option in duration(option, at: date).map { (option.id, $0) } }))
+        let valid = usable.filter { !stranded.contains($0.id) }
         let hasTransit = valid.contains { !$0.rides.isEmpty }
         var metrics: [JourneyChoice] = []
         for option in valid {
@@ -781,7 +784,7 @@ final class JourneyPlannerModel: ObservableObject {
             let legs = option.walks.indices.filter { option.walks[$0].bike != nil }.map(String.init).joined(separator: "-")
             let group = (option.trip?.familyID ?? (option.cycles ? "cycling" : "walking")) + "|bikes:" + legs
             metrics.append(JourneyChoice(id: option.id, group: group, elapsed: timing.totalSeconds,
-                walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingSeconds,
+                walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingOnTheWay,
                 transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
                 transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense))

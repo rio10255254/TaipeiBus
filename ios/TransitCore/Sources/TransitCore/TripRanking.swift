@@ -21,6 +21,20 @@ public struct TripAssessment: Sendable {
     public private(set) var heldSeconds = 0.0
     /// The first timetabled train of the trip.
     public fileprivate(set) var trainIndex: Int? = nil
+    /// The ride the rider can wait for at home: the train, or a first bus or metro that is over an hour away.
+    var anchorIndex: Int? {
+        if let trainIndex { return trainIndex }
+        guard let first = waits.first, first.evidence != .unknown, heldSeconds + first.seconds >= TripRanking.longWait else { return nil }
+        return 0
+    }
+    /// Hours spent at a stop on the way: a night bus into town, then the rest of the night until the first morning bus.
+    public var strandedSeconds: Double {
+        waits.enumerated().reduce(0) { $0 + ($1.offset > 0 && $1.offset != trainIndex && $1.element.seconds >= TripRanking.longWait ? $1.element.seconds : 0) }
+    }
+    /// The waits without the time at home.
+    public var waitingOnTheWay: Double {
+        waitingSeconds - (anchorIndex.map { max(0, waits[$0].seconds - ($0 == trainIndex ? 120 : TripRanking.firstRideMargin)) } ?? 0)
+    }
     /// The same trip, set out on `seconds` later than it is asked for.
     func held(_ seconds: Double, from date: Date) -> TripAssessment {
         var value = TripAssessment(score: score + seconds, elapsedSeconds: elapsedSeconds + seconds, walkingSeconds: walkingSeconds,
@@ -112,7 +126,9 @@ public enum TripRanking {
         lower += walks.last ?? 0; upper += walks.last ?? 0
         let walkingSeconds = walks.reduce(0, +)
         let cycled = cyclingSeconds.isFinite ? min(walkingSeconds, max(0, cyclingSeconds)) : 0
-        let score = JourneyPreferenceCost.score(elapsed: elapsed, walking: walkingSeconds - cycled, waiting: waiting,
+        // Preferring short waits is about waits at the stop, not the night at home before the first metro.
+        let atHome = waits.first.map { trains.contains { $0 != nil } || $0.evidence == .unknown || $0.seconds < longWait ? 0 : $0.seconds - firstRideMargin } ?? 0
+        let score = JourneyPreferenceCost.score(elapsed: elapsed, walking: walkingSeconds - cycled, waiting: waiting - atHome,
             transfers: max(0, riding.count - 1), rentals: rentalCount,
             unknownWaits: waits.filter { $0.evidence == .unknown }.count, supplyRisk: supplyRisk, preferences: preferences)
         var result = TripAssessment(score: unavailable ? .infinity : score, elapsedSeconds: elapsed,
@@ -124,6 +140,19 @@ public enum TripRanking {
         return result
     }
 
+    /// A wait this long is not part of riding a city bus or metro: service has not begun yet.
+    public static let longWait = 3_600.0
+    /// How early to be at the first bus or metro of the morning.
+    public static let firstRideMargin = 300.0
+    /// Trips that strand the rider for hours, where another gets there no later than that wait is long.
+    static func strands(_ trip: (total: Double, stranded: Double), among others: [(total: Double, stranded: Double, known: Bool)]) -> Bool {
+        trip.stranded > 0 && others.contains { $0.stranded == 0 && $0.known && $0.total <= trip.total + trip.stranded }
+    }
+    /// The trips to leave out for that reason, by id.
+    public static func stranding(_ trips: [(id: String, timing: JourneyDuration)]) -> [String] {
+        let totals = trips.map { (total: $0.timing.totalSeconds, stranded: $0.timing.strandedSeconds, known: $0.timing.unknownWaits == 0) }
+        return zip(trips, totals).filter { strands(($0.1.total, $0.1.stranded), among: totals) }.map(\.0.id)
+    }
     /// From here on a rider waits at home, not at the station.
     public static let shortestHold = 1_800.0
     /// How long the rider can stay before setting out for the trip's train, with ten minutes for each earlier wait
@@ -151,7 +180,19 @@ public enum TripRanking {
                         ridingSpreads: ridingSpreads, cyclingSeconds: cyclingSeconds, rentalCount: rentalCount, supplyRisk: supplyRisk, departures: departures)
         }
         let held = heldSeconds(trip, at: date, walkingDurations: walkingDurations ?? [], ridingDurations: ridingDurations)
-        guard held > 0 else { return assessed(date, estimates, departures) }
+        guard held > 0 else {
+            let value = assessed(date, estimates, departures)
+            // The same for a city trip that would wait hours at a transfer: set out later, if that arrives as early.
+            guard !trip.rides.contains(where: { $0.train != nil }), !value.unavailable,
+                  let wait = value.waits.dropFirst().filter({ $0.evidence != .unknown }).map(\.seconds).max(), wait >= longWait else { return value }
+            for margin in [600.0, 1_500, 2_700] {
+                let seconds = ((wait - margin) / 60).rounded(.down) * 60, later = assessed(date.addingTimeInterval(seconds), .init(), [])
+                if !later.unavailable, later.unknownWaits <= value.unknownWaits, seconds + later.elapsedSeconds <= value.elapsedSeconds + 300 {
+                    return later.held(seconds, from: date)
+                }
+            }
+            return value
+        }
         var seconds = held
         while seconds > 0 {
             let value = assessed(date.addingTimeInterval(seconds), .init(), seconds == held ? departures : [])
@@ -208,7 +249,12 @@ public enum TripRanking {
             return seconds.isFinite ? min(scores[id]!.walkingSeconds, max(0, seconds)) : 0
         }
         func walking(_ id: String) -> Double { scores[id]!.walkingSeconds - cycling(id) }
-        let ordered = trips.filter { scores[$0.id]?.unavailable == false }.sorted {
+        let usable = trips.filter { scores[$0.id]?.unavailable == false }
+        let totals = usable.map { trip in
+            let value = scores[trip.id]!
+            return (total: value.elapsedSeconds, stranded: value.strandedSeconds, known: value.unknownWaits == 0)
+        }
+        let ordered = usable.enumerated().filter { !strands((totals[$0.offset].total, totals[$0.offset].stranded), among: totals) }.map(\.element).sorted {
             let a = scores[$0.id]!.score, b = scores[$1.id]!.score
             if a != b { return a < b }
             if $0.transfers != $1.transfers { return $0.transfers < $1.transfers }
