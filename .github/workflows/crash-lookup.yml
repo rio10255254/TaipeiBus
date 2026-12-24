@@ -21,7 +21,7 @@ jobs:
           ruby ios/billing/setup.rb
           xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBusBilling -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/BusBuild" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule build-for-testing > "$RUNNER_TEMP/build.log" || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule build-for-testing > "$RUNNER_TEMP/build.log" || { grep -E "error:|Failed|failed" "$RUNNER_TEMP/build.log" | sort -u | head -20; ls "$RUNNER_TEMP/BusBuild/Build/Products/Debug-iphonesimulator/TaipeiBus.app/TaipeiBus" || exit 1; }
           app="$RUNNER_TEMP/BusBuild/Build/Products/Debug-iphonesimulator/TaipeiBus.app/TaipeiBus"
           mkdir out; dwarfdump --uuid "$app" | tee out/uuid.txt
           python3 - "$PLACE" > out/addresses.txt <<'P'
