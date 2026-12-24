@@ -1531,6 +1531,8 @@ final class NoLocationUsabilityTests: JourneyUsabilityTestBase {
             "臺北車站", "台北車站", "journey-stations-")).firstMatch
         XCTAssertTrue(station.waitForExistence(timeout: 20)); station.tap()
         XCTAssertTrue(firstOption.waitForExistence(timeout: 60)); capture("manual-origin-routes")
+        // The first route shown is still being checked, and one that turns out faster takes its place.
+        waitForConfirmedChoices()
         selectOptionAndStart(firstOption)
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 5))
     }
