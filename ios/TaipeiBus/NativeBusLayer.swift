@@ -435,7 +435,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         var candidates: [Candidate] = []
         candidates.reserveCapacity(poses.count)
         let minimumLength = 5.5 + min(1, max(0, (context.zoomLevel - 11) / 3)) * 1.5
-        // At street zoom a train in a tunnel is drawn as a translucent ghost below the street.
+        // At street zoom a train in a tunnel is drawn as a translucent ghost.
         let ghostTunnels = trainMode && context.zoomLevel >= 15
         // From afar a true-to-scale train is a hairline on its own line: it is widened to about 5.5 pt,
         // and narrows to life size by the zoom where the viaducts stand up.
@@ -454,7 +454,9 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             let mercator = pose.coordinate.mercator
             var east = (mercator.x - origin.x) * metersPerWorld
             var north = -(mercator.y - origin.y) * metersPerWorld
-            let up = pose.elevation
+            // Drawn at its real depth, a train under the street stood metres beside its own line whenever the map
+            // was tilted: the line is painted on the ground, and so the train runs there too.
+            let up = max(0, pose.elevation), sunk = pose.elevation < 0
             let clip = projection * SIMD4(east, north, up + 1.75, 1)
             guard clip.w > 0 else { return }
             let ndc = clip / clip.w
@@ -471,14 +473,14 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             let scale = model >= 0 ? 1 : Float(max(1, minimumLength / naturalLength) * size)
             let aside = sideways * Double(scale) * (1 + (widen - 1) * 0.5)
             east += cos(angle) * aside; north -= sin(angle) * aside
-            let buried = ghostTunnels && up < -3
+            let buried = ghostTunnels && pose.elevation < -3
             // The chosen train is the broadest of them.
             let breadth = model >= 0 ? 1 : widen * (selected ? 1 + 0.35 * afar : 1)
             let state: Float = trainMode ? Float(buried ? 1 + breadth : 1 - breadth) : pose.stale ? 1 : 0
             let instance = Instance(position: SIMD4(Float(east), Float(north), Float(up), scale),
                                     style: SIMD4(Float(angle), selected ? selectionStrength : emphasized ? selectionStrength * 0.7 : 0,
                                                  state, trainMode ? livery ?? trainLivery[pose.id] ?? Self.packedColor(RouteTint.general) :
-                                                    Float(pose.traveledDistance.truncatingRemainder(dividingBy: .pi * 0.98) / 0.49)), motion: motion)
+                                                    Float(pose.traveledDistance.truncatingRemainder(dividingBy: .pi * 0.98) / 0.49)), motion: sunk ? SIMD4(0, motion.y, motion.z, motion.w) : motion)
             candidates.append((pose.id, instance, screen, max(22, min(38, screenLength + 8)),
                                selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, trainMode ? model >= 0 : selected || naturalLength >= 18, part == 0 ? pose.id : pose.id + "#\(part)", model))
         }
