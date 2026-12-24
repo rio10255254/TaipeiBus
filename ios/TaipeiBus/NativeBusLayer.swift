@@ -397,6 +397,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         // From afar a true-to-scale train is a hairline on its own line: it is widened to about 5.5 pt,
         // and narrows to life size by the zoom where the viaducts stand up.
         var widen = 1.0
+        let afar = trainMode ? min(1, max(0, (16.3 - context.zoomLevel) / 1.2)) : 0
         if trainMode {
             let perMeter = worldSize / metersPerWorld, natural = 2.8 * perMeter * max(1, minimumLength / (12 * perMeter))
             let near = min(1, max(0, (context.zoomLevel - 14) / 1.6))
@@ -426,13 +427,15 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             let aside = sideways * Double(scale) * (1 + (widen - 1) * 0.5)
             east += cos(angle) * aside; north -= sin(angle) * aside
             let buried = ghostTunnels && up < -3
-            let state: Float = trainMode ? Float(buried ? 1 + widen : 1 - widen) : pose.stale ? 1 : 0
+            // The chosen train is the broadest of them.
+            let breadth = widen * (selected ? 1 + 0.35 * afar : 1)
+            let state: Float = trainMode ? Float(buried ? 1 + breadth : 1 - breadth) : pose.stale ? 1 : 0
             let instance = Instance(position: SIMD4(Float(east), Float(north), Float(up), scale),
                                     style: SIMD4(Float(angle), selected ? selectionStrength : emphasized ? selectionStrength * 0.7 : 0,
                                                  state, trainMode ? livery ?? trainLivery[pose.id] ?? Self.packedColor(RouteTint.general) :
                                                     Float(pose.traveledDistance.truncatingRemainder(dividingBy: .pi * 0.98) / 0.49)))
             candidates.append((pose.id, instance, screen, max(22, min(38, screenLength + 8)),
-                               selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, selected || naturalLength >= 18, part == 0 ? pose.id : pose.id + "#\(part)"))
+                               selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, selected && afar == 0 || naturalLength >= 18, part == 0 ? pose.id : pose.id + "#\(part)"))
         }
         for pose in poses { add(pose) }
         if trainMode, !scheduled.isEmpty {
@@ -558,7 +561,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             compactUniforms.mode.y = 1 - definition
             compactUniforms.mode.w = 0.68 + definition * 0.32
             if trainMode {
-                compactUniforms.mode.y = Float(min(1, max(0, (16.3 - context.zoomLevel) / 1.2)))
+                compactUniforms.mode.y = Float(afar)
                 compactUniforms.mode.w = 1
             }
             encoder.setRenderPipelineState(pipeline)
@@ -586,7 +589,8 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         if normalCount > 0 { encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount, instanceCount: normalCount) }
         if selected != nil {
             encoder.setVertexBuffer(buffer, offset: selectedOffset, index: 2)
-            if highlightSelected {
+            // From afar the chosen train is already in full view, in the same white as the others.
+            if highlightSelected, afar == 0 {
                 encoder.setDepthStencilState(highlightDepth)
                 uniforms.mode.x = 1
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
