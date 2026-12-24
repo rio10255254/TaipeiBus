@@ -866,35 +866,23 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         return vertices
     }
 
-    /// A train from afar: one slim grey bar with round ends on a hairline rim. Up close `TrainModels` draws the
-    /// real one. `position.w` is how far a point reaches past the straight part: the shader widens it with
-    /// the bar, so the ends stay half circles and the bars of a long train meet in smooth joints.
+    /// A train from afar: one slim bar with round ends, highest along its middle, so that where the bars of
+    /// a long train meet the depth test keeps the nearer middle and they read as one. `color.x` runs from 0 in
+    /// the middle to 1 at the edge: the shader paints body and rim by it, without jagged edges. `position.w` is
+    /// how far a point reaches past the straight part: it widens with the bar, so the ends stay half circles.
+    /// Up close `TrainModels` draws the real train.
     private func trainMesh() -> [Vertex] {
-        var vertices: [Vertex] = []
-        let straight: Float = 18.6, half: Float = 1.4, steps = 7
-        // Round the outline: a half circle at the front, then one at the back.
-        let outline = (0..<(2 * steps + 2)).map { i -> (across: Float, along: Float, end: Float) in
-            let front = i <= steps, angle = Float(front ? i : i - 1) * .pi / Float(steps)
-            return (cos(angle), sin(angle), front ? straight : -straight)
+        let straight: Float = 18.6, half: Float = 1.95, steps = 10
+        func point(_ i: Int, edge: Bool) -> Vertex {
+            let k = i % (2 * steps + 2), front = k <= steps, angle = Float(front ? k : k - 1) * .pi / Float(steps)
+            let across: Float = edge ? cos(angle) * half : 0, along: Float = edge ? sin(angle) * half : 0
+            return Vertex(position: SIMD4(across, front ? straight : -straight, edge ? 0.4 : 3.4, along),
+                          normal: SIMD4(0, 0, 1, 0), color: SIMD4(edge ? 1 : 0, 0, 0, 1))
         }
-        func point(_ i: Int, _ radius: Float, _ z: Float, lift: Float, material: Float = 0) -> Vertex {
-            let p = outline[i % outline.count], n = simd_normalize(SIMD3(p.across * (1 - lift), p.along * (1 - lift), lift))
-            return Vertex(position: SIMD4(p.across * radius, p.end, z, p.along * radius), normal: SIMD4(n.x, n.y, n.z, material), color: SIMD4(0.6, 0.6, 0.6, 1))
+        return (0..<(2 * steps + 2)).flatMap { i -> [Vertex] in
+            let a = point(i, edge: false), b = point(i, edge: true), c = point(i + 1, edge: true), d = point(i + 1, edge: false)
+            return [a, b, c, a, c, d]
         }
-        func lid(_ radius: Float, _ z: Float, material: Float = 0) {
-            for i in 1..<(outline.count - 1) { vertices += [0, i, i + 1].map { point($0, radius, z, lift: 1, material: material) } }
-        }
-        for i in outline.indices {
-            for (low, high) in [((half, Float(0.35), Float(0)), (half, Float(2.7), Float(0.35))), ((half, 2.7, 0.35), (half * 0.78, 3.35, 1))] {
-                let a = point(i, low.0, low.1, lift: low.2), b = point(i + 1, low.0, low.1, lift: low.2)
-                let c = point(i + 1, high.0, high.1, lift: high.2), d = point(i, high.0, high.1, lift: high.2)
-                vertices += [a, b, c, a, c, d]
-            }
-        }
-        lid(half * 0.78, 3.35)
-        // The rim; material 4.
-        lid(half + 0.4, 0.37, material: 4)
-        return vertices
     }
     private func bodyRing(width: Float, length: Float, z: Float, y: Float = 0) -> [SIMD3<Float>] {
         let x = width/2, l = length/2, bevel: Float = min(0.22,width/5)

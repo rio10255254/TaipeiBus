@@ -92,6 +92,7 @@ vertex BusFragment busVertex(uint vertexID [[vertex_id]], uint instanceID [[inst
 
 fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &uniforms [[buffer(1)]]) {
     if (uniforms.mode.x == 2) { return in.color; }
+    const float soft = max(fwidth(in.color.r), 1e-4);
     const float3 n = normalize(in.normal);
     const float3 light = normalize(float3(-0.45, -0.35, 0.82));
     const float diffuse = 0.70 + 0.28 * max(0.0, dot(n, light));
@@ -120,11 +121,15 @@ fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &u
     if (uniforms.mode.x == 0 && uniforms.mode.y > 0) {
         if (in.tint.x >= 0) {
             // Distant trains are quiet grey bars; a hairline of the map's own ground parts them from their
-            // line, and turns blue round the chosen one.
+            // line, and turns blue round the chosen one. in.color.r runs from the middle (0) to the edge (1).
             const bool night = uniforms.viewDirection.w > 0;
-            const float3 ground = night ? float3(0.09, 0.10, 0.12) : float3(0.97);
-            color = in.material > 3.5 ? mix(ground, night ? float3(0.24, 0.64, 0.96) : float3(0.12, 0.46, 0.96), in.selection)
-                                      : (night ? float3(0.68, 0.70, 0.74) : float3(0.46, 0.48, 0.52)) * diffuse;
+            const float3 ground = night ? float3(0.09, 0.10, 0.12) : float3(0.98);
+            const float3 rim = mix(ground, night ? float3(0.24, 0.64, 0.96) : float3(0.12, 0.46, 0.96), in.selection);
+            const float3 body = (night ? float3(0.66, 0.68, 0.72) : float3(0.50, 0.52, 0.56)) * (1.0 - 0.10 * smoothstep(0.35, 0.72, in.color.r));
+            color = mix(body, rim, saturate((in.color.r - 0.72) / soft + 0.5));
+            const float cover = in.color.a * saturate((1.0 - in.color.r) / soft);
+            if (cover < 0.02) { discard_fragment(); }
+            return float4(color, cover);
         } else {
             const float3 flow = uniforms.viewDirection.w > 0 ? float3(0.56, 0.69, 0.86) : float3(0.38, 0.53, 0.73);
             color = mix(color, flow * diffuse, uniforms.mode.y * 0.6);
