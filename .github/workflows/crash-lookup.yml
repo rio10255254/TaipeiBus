@@ -9,6 +9,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       CRASHED: 63d4a4ad12f3db08c0c4e492c0dff503b9cb1fab
       PLACE: "0x1005503d4"
     steps:
