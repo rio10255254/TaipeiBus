@@ -39,9 +39,9 @@ on:
         type: boolean
         default: false
       native_suite:
-        description: 'All hosted checks, or feature regressions after the live walking suite has passed'
+        description: 'All hosted checks, or feature regressions after the live walking suite has passed; memory also stops at the first bad memory access, in the rail scope too'
         type: choice
-        options: ['all', 'features', 'navigation']
+        options: ['all', 'features', 'navigation', 'memory']
         default: 'all'
       street_repeat:
         description: 'Opt-in probe of the previous repeated-search request burst; stops on the first limit'
@@ -146,9 +146,10 @@ jobs:
           if [ '${{ inputs.usability_scope }}' = 'route-reliability' ] && [ '${{ inputs.native_suite }}' != 'navigation' ]; then
             selection+=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule')
           fi
-          if [ '${{ inputs.native_suite }}' = 'features' ]; then
+          if [ '${{ inputs.native_suite }}' = 'features' ] || [ '${{ inputs.native_suite }}' = 'memory' ]; then
             selection+=('-skip-testing:TaipeiBusBillingTests/RouteReliabilityTests')
           fi
+          if [ '${{ inputs.native_suite }}' = 'memory' ]; then selection+=('-enableAddressSanitizer' 'YES'); fi
           if [ '${{ inputs.native_suite }}' = 'navigation' ]; then
             selection+=('-only-testing:TaipeiBusBillingTests/NavigationLifecycleTests' '-only-testing:TaipeiBusBillingTests/ContinuousNavigationTests')
           fi
@@ -157,12 +158,17 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/BusBuild" -resultBundlePath "$RUNNER_TEMP/billing.xcresult" \
             ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO "${selection[@]}" test \
             | tee "$RUNNER_TEMP/billing-tests.log"
+      # A crash report names a place in this very build.
+      - name: Keep the tested app when it failed
+        if: failure()
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/BusBuild/Build/Products/Debug-iphonesimulator/TaipeiBus.app" "$RUNNER_TEMP/tested-app.zip"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bike-planner-and-purchases
           path: |
             ${{ runner.temp }}/billing-tests.log
+            ${{ runner.temp }}/tested-app.zip
             ${{ runner.temp }}/billing.xcresult
           retention-days: 14
   simulator:
@@ -865,6 +871,9 @@ jobs:
           optimization=()
           if [ '${{ inputs.usability_scope }}' = 'planning-engine' ]; then
             optimization=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule')
+          fi
+          if [ '${{ inputs.native_suite }}' = 'memory' ]; then
+            optimization=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule' '-enableAddressSanitizer' 'YES')
           fi
           if [ -n "$BUS_UI_TEST_FILTER" ]; then
             [[ "$BUS_UI_TEST_FILTER" =~ ^TaipeiBusUsabilityTests/[A-Za-z0-9_]+(/[A-Za-z0-9_]+)?$ ]] || { echo 'Invalid UI test filter'; exit 1; }
