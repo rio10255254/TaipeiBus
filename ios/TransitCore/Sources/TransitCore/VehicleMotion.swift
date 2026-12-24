@@ -11,6 +11,11 @@ public struct VehiclePose: Sendable {
     public let observedAt: Date
     /// Metres above the street: positive on a viaduct, negative in a tunnel.
     public var elevation: Double = 0
+
+    public init(id: String, coordinate: Coordinate, heading: Double, stale: Bool, traveledDistance: Double, observedAt: Date, elevation: Double = 0) {
+        self.id = id; self.coordinate = coordinate; self.heading = heading; self.stale = stale
+        self.traveledDistance = traveledDistance; self.observedAt = observedAt; self.elevation = elevation
+    }
 }
 
 /// Animates only between received observations on an official route. No future extrapolation.
