@@ -210,7 +210,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     private static let maximumDetailed = 240
 #if DEBUG
     static let showsGallery = ProcessInfo.processInfo.arguments.contains("--preview-train-gallery")
-    private static let galleryCentre = Coordinate(latitude: 24.1620, longitude: 120.6466)
+    private static let galleryCentre = Coordinate(latitude: 25.0697, longitude: 121.5525)
 #endif
     private(set) var inputVehicleCount = 0
     private(set) var renderedVehicleCount = 0
@@ -512,7 +512,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             for (row, style) in TrainStyle.allCases.enumerated() {
                 let longitude = Self.galleryCentre.longitude + Double(row - 6) * 7 / (111_320 * cos(Self.galleryCentre.latitude * .pi / 180))
                 addTrain(style, cars: min(3, style.size.cars), sideways: 0, livery: Self.packedColor(RouteTint.general)) { offset in
-                    VehiclePose(id: "gallery-\(style)", coordinate: Coordinate(latitude: Self.galleryCentre.latitude + (offset - TrainStyle.highSpeed.length(3) / 2 + style.length(min(3, style.size.cars)) / 2) / -111_320, longitude: longitude),
+                    VehiclePose(id: "gallery-\(style)", coordinate: Coordinate(latitude: Self.galleryCentre.latitude + (offset + TrainStyle.highSpeed.length(3) / 2 - style.length(min(3, style.size.cars)) / 2) / -111_320, longitude: longitude),
                                 heading: 180, stale: false, traveledDistance: 0, observedAt: Date())
                 }
             }
