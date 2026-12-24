@@ -1,0 +1,41 @@
+name: Crash lookup (temporary)
+# Rebuilds the exact app of a crash report and says which source lines surround the place it names.
+on:
+  push:
+    branches: [claude/serene-edison-77xtlw]
+    paths: [.github/workflows/crash-lookup.yml]
+jobs:
+  lookup:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CRASHED: 63d4a4ad12f3db08c0c4e492c0dff503b9cb1fab
+      PLACE: "0x1005503d4"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CRASHED }}
+      - run: |
+          set -euo pipefail
+          gem install xcodeproj -v 1.27.0 --no-document --user-install
+          ruby ios/billing/setup.rb
+          xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBusBilling -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/BusBuild" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule build-for-testing > "$RUNNER_TEMP/build.log" || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          app="$RUNNER_TEMP/BusBuild/Build/Products/Debug-iphonesimulator/TaipeiBus.app/TaipeiBus"
+          mkdir out; dwarfdump --uuid "$app" | tee out/uuid.txt
+          python3 - "$PLACE" > out/addresses.txt <<'P'
+          import sys
+          a = int(sys.argv[1], 16)
+          for x in range(a - 1600, a + 800, 4): print(hex(x))
+          P
+          atos -i -o "$app" -arch arm64 -f out/addresses.txt > out/lines.txt
+          xcrun llvm-objdump -d --no-show-raw-insn --start-address=$((PLACE - 14000)) --stop-address=$((PLACE + 8000)) "$app" > out/code.txt
+          nm -n "$app" | grep -i NativeBusLayer | xcrun swift-demangle > out/symbols.txt || true
+          cp "$app" out/app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crash-lookup
+          path: out
+          retention-days: 7
