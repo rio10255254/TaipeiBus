@@ -8,13 +8,13 @@ import TransitCore
 final class NativeBusLayer: MLNCustomStyleLayer {
     var trainMode = false
     private var trains: [PreparedMetroTrain] = []
-    private var trainOrigins: [String: Coordinate] = [:]
-    private var trainBlendStarted = Date.distantPast
+    /// Where each live train is drawn, moving as a train can from report to report.
+    private var glides: [String: (track: String, glide: TrainGlide)] = [:]
     private var trainVisible = false
     func ingestTrains(_ reports: [MetroTrainReport], network: MetroNetwork, rail: RailNetwork) {
         let now = Date()
-        trainOrigins = Dictionary(trains.compactMap { track in trainPose(track, at: now).map { (track.report.id,$0.coordinate) } }, uniquingKeysWith: { a,_ in a })
-        trainBlendStarted = now
+        // A train whose track is described anew goes on from where it is drawn.
+        let drawn = Dictionary(trains.compactMap { train in glides[train.report.id].map { (train.report.id, train.pose(along: $0.glide.along).coordinate) } }, uniquingKeysWith: { a, _ in a })
         if network.generatedAt != geometryGeneration { patternGeometry = [:]; geometryGeneration = network.generatedAt }
         let key = "\(network.generatedAt):\(network.heightProfiles.count):\(darkAppearance)"
         if key != structureKey {
@@ -52,10 +52,15 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             guard let geometry = patternGeometry[key] ?? nil else { return nil }
             return PreparedMetroTrain(report: report, network: network, geometry: geometry)
         }
-        trainShapes = Dictionary(reports.map { report -> (String, (style: TrainStyle, cars: Int)) in
-            let pattern = network.pattern(report.patternID, direction: report.direction), style = TrainStyle.of(lineID: pattern?.lineID ?? "")
-            return (report.id, (style, style == .taipei && pattern?.stationIDs.count == 2 ? 3 : style.size.cars))
-        }, uniquingKeysWith: { a, _ in a })
+        let known = Set(trains.map(\.report.id))
+        glides = glides.filter { known.contains($0.key) }
+        for train in trains {
+            guard var held = glides[train.report.id], held.track != train.trackID else { continue }
+            guard let target = train.target(at: now), let point = drawn[train.report.id], let along = train.nearest(to: point, around: target.along) else {
+                glides[train.report.id] = nil; continue
+            }
+            held.glide.move(to: along); glides[train.report.id] = (train.trackID, held.glide)
+        }
         // Each train carries its line colour as a stripe, packed into the instance for the shader.
         trainLivery = Dictionary(reports.map { report -> (String, Float) in
             let name = network.pattern(report.patternID, direction: report.direction)
@@ -77,10 +82,6 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         return min(1, max(0, (zoom - from) / 0.5))
     }
     private var trainLivery: [String: Float] = [:]
-    /// What each live train looks like and its number of cars: three on the short branches to 新北投 and 小碧潭.
-    private var trainShapes: [String: (style: TrainStyle, cars: Int)] = [:]
-    /// Metres from cab to cab of a live train.
-    func trainLength(_ id: String?) -> Double? { id.flatMap { trainShapes[$0] }.map { $0.style.length($0.cars) } }
     private var patternGeometry: [String: MetroPatternGeometry?] = [:]
     /// Viaducts are static: built once per network and appearance, drawn under the trains.
     private var structureVertices: [Vertex] = []
@@ -136,7 +137,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     var dimmed = false { didSet { if dimmed != oldValue { setNeedsDisplay() } } }
     /// Lines in focus for a trip or a followed train; the others' viaducts fade like their lines.
     var focusLineIDs: Set<String> = [] { didSet { if focusLineIDs != oldValue { setNeedsDisplay() } } }
-    private static let trainBlendSeconds = 1.8
+    private var doorsMoving = false
     private var trainsOnScreen = 0
     private var trainRedrawInterval: CFTimeInterval = 1 / 60
     private var lastTrainDraw: CFTimeInterval = 0
@@ -158,10 +159,14 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x1F6FD1
         return Float(16 + (value & 0xFFFFFF))
     }
-    private func trainPose(_ track: PreparedMetroTrain, at now: Date, offset: Double = 0) -> VehiclePose? {
+    /// A live train at `now`: how far along its track, how fast and with its doors how far open.
+    private func advanced(_ train: PreparedMetroTrain, to now: Date) -> TrainGlide? {
+        guard let target = train.target(at: now) else { glides[train.report.id] = nil; return nil }
         // Reduced motion shows where the train is now without gliding between corrections.
-        return track.renderPose(at: now,
-            blendingFrom: reduceMotion ? nil : trainOrigins[track.report.id], fraction: now.timeIntervalSince(trainBlendStarted) / Self.trainBlendSeconds, offset: offset)
+        var glide = reduceMotion ? TrainGlide(target, at: now) : glides[train.report.id]?.glide ?? TrainGlide(target, at: now)
+        glide.advance(toward: target, at: now)
+        glides[train.report.id] = (train.trackID, glide)
+        return glide
     }
     var onError: ((String) -> Void)?
     var onSelectedPoint: ((CGPoint?) -> Void)?
@@ -209,6 +214,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     private var hitPoints: [(id: String, point: CGPoint, size: CGFloat)] = []
     private static let maximumDetailed = 240
 #if DEBUG
+    private static let galleryDoors = ProcessInfo.processInfo.arguments.contains("--preview-train-doors") ? 1.0 : 0
     static let showsGallery = ProcessInfo.processInfo.arguments.contains("--preview-train-gallery")
     private static let galleryCentre = Coordinate(latitude: 25.0697, longitude: 121.5525)
 #endif
@@ -237,9 +243,9 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     private static let origin = Coordinate(latitude: 25.04, longitude: 121.55)
     private static let circumference = 40_075_016.68557849
 
-    // SIMD4 alignment matches Metal: vertices 48, instances 32, uniforms 96 bytes.
+    // SIMD4 alignment matches Metal: vertices 48, instances 48, uniforms 96 bytes.
     private struct Vertex { var position: SIMD4<Float>; var normal: SIMD4<Float>; var color: SIMD4<Float> }
-    private struct Instance { var position: SIMD4<Float>; var style: SIMD4<Float> }
+    private struct Instance { var position: SIMD4<Float>; var style: SIMD4<Float>; var motion = SIMD4<Float>.zero }
     private struct Uniforms { var matrix: simd_float4x4; var mode: SIMD4<Float>; var viewDirection: SIMD4<Float> }
 
     func ingest(_ vehicles: [BusVehicle], time: TimeInterval) {
@@ -253,18 +259,30 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     }
     func pose(id: String, time: TimeInterval, now: Date) -> VehiclePose? {
         if trainMode {
-            if let train = scheduled.first(where: { $0.id == id }) { return train.pose(at: ScheduleClock.now) }
-            return trains.first { $0.report.id == id }.flatMap { trainPose($0, at: now) }
+            return trainInMotion(id: id, now: now)?.pose
         }
         return motion.pose(id: id, time: time, now: now)
+    }
+    /// The chosen train for the camera that follows it: the way it points turns as gently as its middle car does.
+    func trainInMotion(id: String, now: Date) -> (pose: VehiclePose, speed: Double)? {
+        let track: (Double) -> VehiclePose, speed: Double, style: TrainStyle
+        if let train = scheduled.first(where: { $0.id == id }) {
+            let clock = ScheduleClock.now
+            guard let place = train.place(at: clock) else { return nil }
+            track = { train.pose(place, at: clock, offset: $0) }; speed = place.speed; style = train.train.style
+        } else {
+            guard let train = trains.first(where: { $0.report.id == id }), let glide = advanced(train, to: now) else { return nil }
+            track = { train.pose(along: glide.along + $0) }; speed = glide.speed; style = train.style
+        }
+        guard let car = TrainCarPose.at(0, wheelbase: 24, style: style, on: track) else { return nil }
+        return (VehiclePose(id: id, coordinate: car.coordinate, heading: car.heading, stale: false, traveledDistance: 0, observedAt: now, elevation: car.elevation), speed)
     }
     /// How often this layer wants drawing now, or nil while nothing on it moves.
     func redrawInterval(time: TimeInterval, now: Date) -> CFTimeInterval? {
         if trainMode {
             guard !trains.isEmpty || !scheduled.isEmpty else { return nil }
-            // A correction glides at full rate; otherwise trains are redrawn only as often as they
-            // move a fraction of a pixel, so a zoomed-out network costs a few frames a second.
-            if !reduceMotion, now.timeIntervalSince(trainBlendStarted) < Self.trainBlendSeconds { return 1 / 120 }
+            // Trains are redrawn only as often as they move a fraction of a pixel, so a zoomed-out
+            // network costs a few frames a second.
             return reduceMotion ? 5 : trainsOnScreen > 0 ? trainRedrawInterval : 2
         }
         if (selectedID != nil || !emphasizedIDs.isEmpty) && !reduceMotion && time - selectionStartedAt < 0.45 { return 1 / 120 }
@@ -328,7 +346,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                 for model in 0..<TrainModels.count {
                     let start = vertices.count
                     vertices += TrainModels.car(model).map { v in
-                        Vertex(position: SIMD4(v.x, v.y, v.z, 0), normal: SIMD4(v.nx, v.ny, v.nz, v.material), color: SIMD4(v.r, v.g, v.b, 1))
+                        Vertex(position: SIMD4(v.x, v.y, v.z, v.slide), normal: SIMD4(v.nx, v.ny, v.nz, v.material), color: SIMD4(v.r, v.g, v.b, 1))
                     }
                     carRanges.append(start..<vertices.count)
                 }
@@ -411,8 +429,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         let longitudeMargin = latitudeMargin / cos(Self.origin.latitude * .pi / 180)
         let bounds = GeoBounds(south: viewport.sw.latitude - latitudeMargin, west: viewport.sw.longitude - longitudeMargin,
                                north: viewport.ne.latitude + latitudeMargin, east: viewport.ne.longitude + longitudeMargin)
-        let poses = trainMode ? trains.compactMap { trainPose($0, at: Date()) }
-            .filter { bounds.contains($0.coordinate) || $0.id == selectedID } : motion.poses(time: time, now: Date(), in: bounds, including: selectedID)
+        let poses = trainMode ? [] : motion.poses(time: time, now: Date(), in: bounds, including: selectedID)
         sampledVehicleCount = poses.count
         typealias Candidate = (id: String, instance: Instance, point: CGPoint, size: CGFloat, score: Double, detailed: Bool, key: String, model: Int)
         var candidates: [Candidate] = []
@@ -433,7 +450,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         }
         /// `part` is a further section of a long train; `sideways` moves it off the centre of the two tracks,
         /// in widths of the drawn train; `size` shrinks one that is only coming into view.
-        func add(_ pose: VehiclePose, part: Int = 0, sideways: Double = 0, size: Double = 1, livery: Float? = nil, model: Int = -1) {
+        func add(_ pose: VehiclePose, part: Int = 0, sideways: Double = 0, size: Double = 1, livery: Float? = nil, model: Int = -1, motion: SIMD4<Float> = .zero) {
             let mercator = pose.coordinate.mercator
             var east = (mercator.x - origin.x) * metersPerWorld
             var north = -(mercator.y - origin.y) * metersPerWorld
@@ -461,23 +478,22 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             let instance = Instance(position: SIMD4(Float(east), Float(north), Float(up), scale),
                                     style: SIMD4(Float(angle), selected ? selectionStrength : emphasized ? selectionStrength * 0.7 : 0,
                                                  state, trainMode ? livery ?? trainLivery[pose.id] ?? Self.packedColor(RouteTint.general) :
-                                                    Float(pose.traveledDistance.truncatingRemainder(dividingBy: .pi * 0.98) / 0.49)))
+                                                    Float(pose.traveledDistance.truncatingRemainder(dividingBy: .pi * 0.98) / 0.49)), motion: motion)
             candidates.append((pose.id, instance, screen, max(22, min(38, screenLength + 8)),
                                selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, trainMode ? model >= 0 : selected || naturalLength >= 18, part == 0 ? pose.id : pose.id + "#\(part)", model))
         }
         /// A whole train on its own bit of track. Up close every car stands on its two bogies, so the train
         /// bends round a curve; from afar it is one plain model of 38 m, or several for a long one.
-        func addTrain(_ style: TrainStyle, cars: Int, sideways: Double, size: Double = 1, livery: Float?, at pose: (Double) -> VehiclePose?) {
+        func addTrain(_ id: String, _ style: TrainStyle, cars: Int, sideways: Double, size: Double = 1, livery: Float?, doors: Double, at pose: (Double) -> VehiclePose?) {
             if close {
                 // The middle one comes first: the card and the camera hold on to it.
                 for (part, car) in style.cars(cars).sorted(by: { abs($0.offset) < abs($1.offset) }).enumerated() {
-                    let bogie = (car.model % 2 == 0 ? style.size.cab : style.size.middle) * 0.34
-                    guard let ahead = pose(car.offset + bogie), let behind = pose(car.offset - bogie) else { continue }
-                    let apart = behind.coordinate.distance(to: ahead.coordinate)
-                    let heading = (apart > 1 ? behind.coordinate.bearing(to: ahead.coordinate) : ahead.heading) + (car.reversed ? 180 : 0)
-                    add(VehiclePose(id: ahead.id, coordinate: behind.coordinate.interpolate(to: ahead.coordinate, fraction: 0.5), heading: heading, stale: false,
-                                    traveledDistance: 0, observedAt: ahead.observedAt, elevation: (ahead.elevation + behind.elevation) / 2),
-                        part: part, sideways: car.reversed ? -sideways : sideways, livery: livery, model: car.model)
+                    guard let place = TrainCarPose.at(car.offset, wheelbase: (car.model % 2 == 0 ? style.size.cab : style.size.middle) * 0.68, style: style, reversed: car.reversed, on: pose) else { continue }
+                    let aside = car.reversed ? -sideways : sideways
+                    // Platforms stand outside the two tracks, as on the decks drawn under the stations.
+                    add(VehiclePose(id: id, coordinate: place.coordinate, heading: place.heading, stale: false, traveledDistance: 0, observedAt: .distantPast, elevation: place.elevation),
+                        part: part, sideways: aside, livery: livery, model: car.model,
+                        motion: SIMD4(Float(place.pitch * .pi / 180), Float(place.roll * .pi / 180), Float(aside < 0 ? -doors : doors), car.reversed ? 1 : 0))
                 }
                 return
             }
@@ -489,10 +505,12 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             }
         }
         if trainMode {
-            let now = Date(), shown = Set(poses.map(\.id))
-            for train in trains where shown.contains(train.report.id) {
-                let shape = trainShapes[train.report.id] ?? (.taipei, TrainStyle.taipei.size.cars)
-                addTrain(shape.style, cars: shape.cars, sideways: 1.9, livery: nil) { trainPose(train, at: now, offset: $0) }
+            let now = Date()
+            doorsMoving = false
+            for train in trains {
+                guard let glide = advanced(train, to: now), bounds.contains(train.pose(along: glide.along).coordinate) || train.report.id == selectedID else { continue }
+                if close, glide.doorsMoving { doorsMoving = true }
+                addTrain(train.report.id, train.style, cars: train.cars, sideways: 1.9, livery: nil, doors: glide.doors) { train.pose(along: glide.along + $0) }
             }
         } else { for pose in poses { add(pose) } }
         if trainMode, !scheduled.isEmpty {
@@ -500,10 +518,11 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             for train in scheduled {
                 let chosen = train.id == selectedID || emphasizedIDs.contains(train.id)
                 let presence = chosen ? 1 : Self.presence(train.train.kind, zoom: context.zoomLevel)
-                guard presence > 0, let pose = train.pose(at: now), bounds.contains(pose.coordinate) || train.id == selectedID else { continue }
+                guard presence > 0, let place = train.place(at: now), bounds.contains(train.pose(place, at: now).coordinate) || train.id == selectedID else { continue }
+                if close, place.doors > 0, place.doors < 1 { doorsMoving = true }
                 // Trains pass each other on the left of the railways' two tracks and on the right of the metros'.
                 let sideways = train.train.kind != nil ? -1.9 : 1.9, livery = scheduledLivery[train.train.lineID] ?? Self.packedColor(RouteTint.general)
-                addTrain(train.train.style, cars: train.train.cars, sideways: sideways, size: 0.55 + 0.45 * presence, livery: livery) { $0 == 0 ? pose : train.pose(at: now, offset: $0) }
+                addTrain(train.id, train.train.style, cars: train.train.cars, sideways: sideways, size: 0.55 + 0.45 * presence, livery: livery, doors: place.doors) { train.pose(place, at: now, offset: $0) }
             }
         }
 #if DEBUG
@@ -511,7 +530,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         if trainMode, Self.showsGallery {
             for (row, style) in TrainStyle.allCases.enumerated() {
                 let longitude = Self.galleryCentre.longitude + Double(row - 6) * 7 / (111_320 * cos(Self.galleryCentre.latitude * .pi / 180))
-                addTrain(style, cars: min(3, style.size.cars), sideways: 0, livery: Self.packedColor(RouteTint.general)) { offset in
+                addTrain("gallery-\(style)", style, cars: min(3, style.size.cars), sideways: 0.001, livery: Self.packedColor(RouteTint.general), doors: Self.galleryDoors) { offset in
                     VehiclePose(id: "gallery-\(style)", coordinate: Coordinate(latitude: Self.galleryCentre.latitude + (offset + TrainStyle.highSpeed.length(3) / 2 - style.length(min(3, style.size.cars)) / 2) / -111_320, longitude: longitude),
                                 heading: 180, stale: false, traveledDistance: 0, observedAt: Date())
                 }
@@ -531,7 +550,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             }
         }
         lastPoints = Dictionary(candidates.map { ($0.key, $0.point) }, uniquingKeysWith: { first, _ in first })
-        let interval = fastest > 0 ? min(0.5, max(1 / 120, 0.4 / fastest)) : 0.5
+        let interval = min(trainMode && doorsMoving ? 1 / 30 : 0.5, fastest > 0 ? max(1 / 120, 0.4 / fastest) : 0.5)
         if trainMode { trainsOnScreen = candidates.count; lastTrainDraw = drawn; trainRedrawInterval = interval }
         else { busesOnScreen = candidates.count; lastBusDraw = drawn; busRedrawInterval = interval }
         // Both batches use the same gray body, roof, glazing and lighting. At city

@@ -89,26 +89,28 @@ public struct RunningTrain: Identifiable, Sendable {
         return .init(previousIndex: low, nextIndex: low + 1, atPlatform: false,
                      progress: duration > 0 ? min(1, (now - stops[low].departure) / duration) : 1, secondsToNext: max(0, next - now))
     }
-    /// Away from the platform, a steady run, and braking into the next one: the share of the way covered.
-    static func travelled(_ progress: Double, duration: Double, ramp: Double) -> Double {
-        let a = min(0.4, ramp / max(1, duration)), t = max(0, min(1, progress)), top = 1 / (1 - a)
-        if t < a { return top * t * t / (2 * a) }
-        if t > 1 - a { return 1 - top * (1 - t) * (1 - t) / (2 * a) }
-        return top * (t - a / 2)
+    /// Where it stands on its track at a moment, how fast it runs and how far its doors are open.
+    public struct Place: Sendable {
+        let leg: Int, along: Double
+        public let speed: Double, doors: Double
     }
-    private var ramp: Double { train.kind == .hsr ? 150 : train.kind != nil ? 50 : 18 }
-    /// The train's middle, or a point `offset` metres ahead of it along its own track.
-    public func pose(at date: Date, offset: Double = 0) -> VehiclePose? {
+    public func place(at date: Date) -> Place? {
         guard let position = position(at: date), !legs.isEmpty else { return nil }
-        var index = min(position.previousIndex, legs.count - 1)
-        var along: Double
-        if position.nextIndex == position.previousIndex { along = legs[index].length }
-        else {
-            let stops = train.stops
-            along = position.atPlatform ? 0 : legs[index].length *
-                Self.travelled(position.progress, duration: stops[position.nextIndex].arrival - stops[position.previousIndex].departure, ramp: ramp)
+        let index = min(position.previousIndex, legs.count - 1), stops = train.stops, now = date.timeIntervalSince(train.midnight)
+        // At its last stop it stands at the end of the last leg, doors open.
+        if position.nextIndex == position.previousIndex {
+            return Place(leg: index, along: legs[index].length, speed: 0, doors: TrainPhysics.doors(sinceArrival: now - stops[position.previousIndex].arrival, untilDeparture: .infinity))
         }
-        along += offset
+        let stop = stops[position.previousIndex]
+        if position.atPlatform {
+            return Place(leg: index, along: 0, speed: 0, doors: TrainPhysics.doors(sinceArrival: position.previousIndex == 0 ? .infinity : now - stop.arrival, untilDeparture: stop.departure - now))
+        }
+        let run = TrainPhysics.run(now - stop.departure, duration: stops[position.nextIndex].arrival - stop.departure, length: legs[index].length, style: train.style)
+        return Place(leg: index, along: run.distance, speed: run.speed, doors: 0)
+    }
+    /// The train's middle, or a point `offset` metres ahead of it along its own track.
+    public func pose(_ place: Place, at date: Date, offset: Double = 0) -> VehiclePose {
+        var index = place.leg, along = place.along + offset
         while along > legs[index].length, index < legs.count - 1 { along -= legs[index].length; index += 1 }
         while along < 0, index > 0 { index -= 1; along += legs[index].length }
         let point = legs[index].sample(along)
@@ -117,6 +119,7 @@ public struct RunningTrain: Identifiable, Sendable {
         return VehiclePose(id: id, coordinate: beyond == 0 ? point.coordinate : point.coordinate.moved(beyond, toward: point.heading), heading: point.heading,
                            stale: false, traveledDistance: 0, observedAt: date, elevation: point.height)
     }
+    public func pose(at date: Date, offset: Double = 0) -> VehiclePose? { place(at: date).map { pose($0, at: date, offset: offset) } }
     /// Its next departure from a station it has not left yet.
     public func departure(from stationID: String, at date: Date) -> (index: Int, date: Date)? {
         train.departure(from: stationID, at: date)

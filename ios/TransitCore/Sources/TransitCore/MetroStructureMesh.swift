@@ -8,6 +8,8 @@ public enum MetroStructureMesh {
         public var nx, ny, nz: Float
         public var r, g, b: Float
         public var material: Float
+        /// A train's door leaf: how far along the car it slides when open.
+        public var slide: Float = 0
     }
     public static let deckWidth = 8.0
     public static let stationDeckWidth = 15.0

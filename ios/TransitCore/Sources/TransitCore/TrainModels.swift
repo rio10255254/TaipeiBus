@@ -65,6 +65,7 @@ public enum TrainModels {
     public typealias Ink = (Float, Float, Float)
     /// Two models a style, driving car then middle car, in metres: right, forward and up from the rails.
     /// Triangles run anticlockwise seen from outside, body first and what stands proud of it after.
+    /// Materials: 0 paint, 1 glass, 2 matte, 3 lamps, 5 the windows and doorways of the lit saloon.
     public static func car(_ model: Int) -> [Vertex] {
         guard let style = TrainStyle(rawValue: model / 2) else { return [] }
         var car = Car(style: style, cab: model % 2 == 0)
@@ -271,12 +272,14 @@ private struct Car {
         }
     }
     /// The same on both sides: a panel just proud of the body.
-    mutating func side(_ y: ClosedRange<Double>, _ z: ClosedRange<Double>, _ ink: Ink, glass: Bool = false, proud: Double = 0.02) {
+    mutating func side(_ y: ClosedRange<Double>, _ z: ClosedRange<Double>, _ ink: Ink, cabin: Bool = false, proud: Double = 0.02, slide: Double = 0) {
+        let start = vertices.count
         for s in [-1.0, 1] {
             let x = s * (half + proud)
             plate([P(x, y.lowerBound, z.lowerBound), P(x, y.upperBound, z.lowerBound), P(x, y.upperBound, z.upperBound), P(x, y.lowerBound, z.upperBound)],
-                  out: P(s, 0, 0), ink, glass ? 1 : 0)
+                  out: P(s, 0, 0), ink, cabin ? 5 : 0)
         }
+        if slide != 0 { for i in start..<vertices.count { vertices[i].slide = Float(slide) } }
     }
     /// A polygon on the face: the corners of its right half round to the middle at the top, then the middle at
     /// the bottom, and any that follow it; the left half mirrors them.
@@ -407,23 +410,8 @@ private struct Car {
         }
         let doors = plan.doors, doorWidth = plan.width, door = plan.ink, sill = plan.sill, head = plan.head
         let places = doors.map { back + $0 * long }
-        for y in places {
-            // The stripes run on across the doors, which are a shade darker than the body.
-            let marks = [floor + 0.12] + bands.filter { $0 > floor + 0.2 && $0 < head } + [head + 0.14]
-            for (low, high) in zip(marks, marks.dropFirst()) {
-                let body = paint((low + high) / 2, ahead: 0, roof: false)
-                side((y - doorWidth / 2)...(y + doorWidth / 2), low...high, style == .kaohsiungTram || style == .coach ? door : (body.0 * 0.92, body.1 * 0.92, body.2 * 0.92), proud: 0.02)
-            }
-            let leaf = doorWidth / 2
-            let leaves: [Double] = doorWidth > 1.2 ? [-1, 1] : [0]
-            for s in leaves {
-                let double = doorWidth > 1.2, middle: Double = y + s * leaf / 2, w: Double = (double ? leaf : doorWidth) * 0.32
-                let low: Double = double ? sill - 0.25 : sill
-                side((middle - w)...(middle + w), low...head, Self.glass, glass: true, proud: 0.035)
-            }
-        }
         // Windows fill what is left between the doors, in panes of the system's own rhythm.
-        if style == .coach && cab { return side(front - 1.6...front - 0.5, 2.2...3.0, Self.glass, glass: true) }
+        if style == .coach && cab { return side(front - 1.6...front - 0.5, 2.2...3.0, Self.glass, cabin: true) }
         let pane: Double, gap: Double
         switch style {
         case .highSpeed: (pane, gap) = (0.62, 0.42)
@@ -443,7 +431,23 @@ private struct Car {
             let width = pane < 1.3 && count > 3 ? pane : step - gap
             for i in 0..<count {
                 let start = edges[k] + Double(i) * step + (step - gap - width) / 2
-                side(start...start + width, sill...head, Self.glass, glass: true)
+                side(start...start + width, sill...head, Self.glass, cabin: true)
+            }
+        }
+        // The doors last: their leaves slide open over the windows beside them.
+        for y in places {
+            let double = doorWidth > 1.2, leaf = double ? doorWidth / 2 : doorWidth
+            side((y - doorWidth / 2)...(y + doorWidth / 2), (floor + 0.12)...(head + 0.14), (0.60, 0.58, 0.54), cabin: true, proud: 0.012)
+            let marks = [floor + 0.12] + bands.filter { $0 > floor + 0.2 && $0 < head } + [head + 0.14]
+            for s in double ? [-1.0, 1] : [y > (front + back) / 2 ? -1 : 1] {
+                let middle = double ? y + s * leaf / 2 : y, slide = s * leaf * 0.94
+                // The stripes run on across the doors, which are a shade darker than the body.
+                for (low, high) in zip(marks, marks.dropFirst()) {
+                    let body = paint((low + high) / 2, ahead: 0, roof: false)
+                    side((middle - leaf / 2 + 0.01)...(middle + leaf / 2 - 0.01), low...high,
+                         style == .kaohsiungTram || style == .coach ? door : (body.0 * 0.92, body.1 * 0.92, body.2 * 0.92), proud: 0.03, slide: slide)
+                }
+                side((middle - leaf * 0.32)...(middle + leaf * 0.32), (double ? sill - 0.25 : sill)...head, Self.glass, cabin: true, proud: 0.042, slide: slide)
             }
         }
         if cab, nose > 1, style != .highSpeed {

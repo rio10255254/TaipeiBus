@@ -270,8 +270,11 @@ public struct MetroPatternGeometry: Sendable {
     public let line: RouteLine
     public let stationAlong: [Double]
     public let profile: MetroHeightProfile?
+    private let seconds: [Double], style: TrainStyle
     public init?(pattern: MetroPattern, profile: MetroHeightProfile? = nil) {
         self.profile = profile
+        seconds = pattern.stationIDs.indices.dropLast().map { MetroTrainTimeline.run(pattern, $0) }
+        style = .of(lineID: pattern.lineID)
         let line = RouteLine(coordinates: pattern.coordinates)
         guard line.length > 0 else { return nil }
         var along: [Double] = []
@@ -286,10 +289,10 @@ public struct MetroPatternGeometry: Sendable {
     /// Trains accelerate out of a station and brake into the next, rather than gliding at constant speed.
     public func along(_ state: MetroTrainState) -> Double {
         guard stationAlong.indices.contains(state.previousIndex), stationAlong.indices.contains(state.nextIndex) else { return 0 }
-        let t = max(0, min(1, state.progress))
-        let eased = 0.4 * t + 0.6 * t * t * (3 - 2 * t)
         let from = stationAlong[state.previousIndex], to = stationAlong[state.nextIndex]
-        return from + (to - from) * eased
+        guard to > from, seconds.indices.contains(state.previousIndex) else { return from }
+        let duration = seconds[state.previousIndex]
+        return from + TrainPhysics.run(state.progress * duration, duration: duration, length: to - from, style: style).distance
     }
     public func height(along: Double) -> Double { profile?.height(at: along) ?? 0 }
     public func sample(along: Double) -> (Coordinate, Double) {

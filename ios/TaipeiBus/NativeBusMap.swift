@@ -1908,8 +1908,8 @@ struct NativeBusMap: UIViewRepresentable {
                 lastFollowTime = now
             }
             if model.followingTrain, now >= followSuspendedUntil, let id = model.selectedTrainID,
-               let pose = trains?.pose(id: id, time: now, now: date), !pose.stale {
-                map.setCamera(chaseCamera(map.camera, pose: pose, trainID: id, at: date, dt: dt), animated: false)
+               let train = trains?.trainInMotion(id: id, now: date) {
+                map.setCamera(chaseCamera(map.camera, pose: train.pose, speed: train.speed, trainID: id, at: date, dt: dt), animated: false)
             }
         }
 
@@ -1951,7 +1951,7 @@ struct NativeBusMap: UIViewRepresentable {
         private var chasePinched = false
         /// A high-speed train is 300 m long and covers 80 m a second: it is watched from higher up.
         private static func chaseHeight(_ train: ScheduledTrain) -> Double { train.kind == .hsr ? 900 : train.kind != nil ? 520 : 320 }
-        private func chaseCamera(_ camera: MLNMapCamera, pose: VehiclePose, trainID: String, at date: Date, dt: Double) -> MLNMapCamera {
+        private func chaseCamera(_ camera: MLNMapCamera, pose: VehiclePose, speed: Double, trainID: String, at date: Date, dt: Double) -> MLNMapCamera {
             let center = Coordinate(latitude: camera.centerCoordinate.latitude, longitude: camera.centerCoordinate.longitude)
             if reduceMotion { camera.centerCoordinate = pose.coordinate.locationCoordinate; return camera }
             func ease(_ seconds: Double) -> Double { 1 - exp(-dt / seconds) }
@@ -1972,7 +1972,8 @@ struct NativeBusMap: UIViewRepresentable {
             if chasePinched { chasePinched = false; chaseScale = min(4, max(0.5, camera.altitude / framing)) }
             let altitude = framing * chaseScale
             camera.altitude += (altitude - camera.altitude) * ease(1.8)
-            let lead = standing ? 0.0 : 32.0, radians = pose.heading * .pi / 180
+            // More of the track ahead the faster it runs, so the view leaves the station as gently as the train.
+            let lead = min(32, speed * 2.4), radians = pose.heading * .pi / 180
             let ahead = Coordinate(latitude: pose.coordinate.latitude + cos(radians) * lead / 111_320,
                                    longitude: pose.coordinate.longitude + sin(radians) * lead / (111_320 * cos(pose.coordinate.latitude * .pi / 180)))
             camera.centerCoordinate = center.interpolate(to: ahead, fraction: ease(0.25)).locationCoordinate

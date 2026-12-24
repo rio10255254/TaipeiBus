@@ -2,7 +2,8 @@
 using namespace metal;
 
 struct BusVertex { float4 position; float4 normal; float4 color; };
-struct BusInstance { float4 position; float4 style; };
+// `motion`, trains only: nose up, lean to the right (radians), doors open (0-1; below 0 on the left), 1 for the last car.
+struct BusInstance { float4 position; float4 style; float4 motion; };
 struct BusUniforms { float4x4 matrix; float4 mode; float4 viewDirection; };
 struct BusFragment {
     float4 position [[position]];
@@ -46,11 +47,21 @@ vertex BusFragment busVertex(uint vertexID [[vertex_id]], uint instanceID [[inst
         local.yz = float2(wc * wheel.x + ws * wheel.y, -ws * wheel.x + wc * wheel.y) + float2(v.position.w, 0.51);
         normal.yz = float2(wc * normal.y + ws * normal.z, -ws * normal.y + wc * normal.z);
     }
+    if (bus.style.w > 15.5) {
+        // The leaves on the platform's side slide apart.
+        if (v.position.w != 0 && local.x * bus.motion.z > 0) { local.y += v.position.w * abs(bus.motion.z); }
+        // The car leans into the bend and takes the slope of its track, turning about the rails.
+        const float rc = cos(bus.motion.y), rs = sin(bus.motion.y), pc = cos(bus.motion.x), ps = sin(bus.motion.x);
+        local.xz = float2(rc * local.x + rs * local.z, -rs * local.x + rc * local.z);
+        normal.xz = float2(rc * normal.x + rs * normal.z, -rs * normal.x + rc * normal.z);
+        local.yz = float2(pc * local.y - ps * local.z, ps * local.y + pc * local.z);
+        normal.yz = float2(pc * normal.y - ps * normal.z, ps * normal.y + pc * normal.z);
+    }
     // A train seen from afar is drawn wider than life, on a plate of its line's colour that slides
     // back under it up close. Its extra width travels in style.z: below 0, or past 2 in a tunnel.
     if (bus.style.w > 15.5) {
         local.x *= 1.0 + max(0.0, bus.style.z >= 2.0 ? bus.style.z - 2.0 : -bus.style.z);
-        if (v.normal.w > 3.5 && uniforms.mode.x == 0) { local.xy *= mix(0.6, 1.0, uniforms.mode.y); }
+        if (v.normal.w > 3.5 && v.normal.w < 4.5 && uniforms.mode.x == 0) { local.xy *= mix(0.6, 1.0, uniforms.mode.y); }
     }
     // Local east/north/up, clockwise bearing. Camera handles pitch, rotation and scale.
     float3 p = float3(c * local.x + s * local.y, -s * local.x + c * local.y, local.z) + bus.position.xyz;
@@ -60,7 +71,9 @@ vertex BusFragment busVertex(uint vertexID [[vertex_id]], uint instanceID [[inst
     out.color = v.color;
     out.tint = livery(bus.style.w);
     // The line-colour stripe takes the train's own livery.
-    if (v.normal.w > 3.5 && out.tint.x >= 0) { out.color.rgb = out.tint; }
+    if (v.normal.w > 3.5 && v.normal.w < 4.5 && out.tint.x >= 0) { out.color.rgb = out.tint; }
+    // White lamps lead, red ones follow.
+    if (v.normal.w > 2.5 && v.normal.w < 3.5 && bus.style.w > 15.5 && bus.motion.w > 0.5) { out.color.rgb = float3(0.93, 0.10, 0.08); }
     if (uniforms.mode.x == 0) { out.color.a *= max(uniforms.mode.z, bus.style.y) * uniforms.mode.w; }
     out.normal = float3(c * normal.x + s * normal.y, -s * normal.x + c * normal.y, normal.z);
     out.material = v.normal.w;
@@ -84,11 +97,14 @@ fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &u
     const float3 view = normalize(uniforms.viewDirection.xyz);
     const float rim = pow(1.0 - abs(dot(n, view)), 3.0);
     float3 color = in.color.rgb * diffuse;
-    if (in.material < 1.5) {
-        const float specular = pow(max(0.0, dot(n, normalize(light + view))), in.material > 0.5 ? 48.0 : 28.0);
-        color += specular * (in.material > 0.5 ? 0.12 : 0.055);
+    const bool saloon = in.material > 4.5, glass = saloon || (in.material > 0.5 && in.material < 1.5);
+    if (glass || in.material < 1.5) {
+        const float specular = pow(max(0.0, dot(n, normalize(light + view))), glass ? 48.0 : 28.0);
+        color += specular * (glass ? 0.12 : 0.055);
         color += rim * float3(0.035, 0.042, 0.050);
     }
+    // After dark the saloon's light shines out of its windows.
+    if (saloon && uniforms.viewDirection.w > 0) { color = mix(color, float3(1.0, 0.88, 0.66), 0.78); }
     // Lamps are self-lit; the livery stripe (material 4) is shaded like paint.
     if (in.material > 2.5 && in.material < 3.5) { color = in.color.rgb; }
     // Far-away buses retain their body geometry, but lose harsh window/roof
@@ -98,7 +114,7 @@ fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &u
         if (in.tint.x >= 0) {
             // Distant trains turn white on a rim of their line's colour: drawn in that colour alone
             // they would vanish into the line they run on.
-            color = in.material > 3.5 ? in.tint * (uniforms.viewDirection.w > 0 ? 0.9 : 0.72)
+            color = in.material > 3.5 && !saloon ? in.tint * (uniforms.viewDirection.w > 0 ? 0.9 : 0.72)
                                       : mix(color, float3(1.04) * diffuse, uniforms.mode.y * 0.92);
         } else {
             const float3 flow = uniforms.viewDirection.w > 0 ? float3(0.56, 0.69, 0.86) : float3(0.38, 0.53, 0.73);
@@ -122,7 +138,7 @@ vertex BusFragment busShadowVertex(uint vertexID [[vertex_id]], uint instanceID 
     // light at its own level instead, in place of a tint that would hide its colours.
     const float glow = bus.style.w > 15.5 ? bus.style.y : 0.0;
     const float2 bed = v.position.xy * float2(1.0 + 0.75 * glow, 1.0);
-    float3 p = float3(c * bed.x + s * bed.y, -s * bed.x + c * bed.y, 0.035) + float3(bus.position.xy, glow > 0.0 ? bus.position.z + 0.10 : 0);
+    float3 p = float3(c * bed.x + s * bed.y, -s * bed.x + c * bed.y, 0.035) + float3(bus.position.xy, glow > 0.0 ? bus.position.z + 0.10 + bed.y * tan(bus.motion.x) : 0);
     BusFragment out;
     out.position = readableBus(uniforms.matrix * float4(p, 1),
                                uniforms.matrix * float4(bus.position.xyz + float3(0,0,1.75), 1), bus.position.w);
