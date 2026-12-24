@@ -2119,8 +2119,10 @@ private struct JourneyRideStep: View {
                 } else {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         VStack(alignment: .leading, spacing: 5) {
-                            JourneyArrivalView(model: model, ride: ride, walk: option.walks[index])
-                            if let duration = planner.duration(option, at: timeline.date), duration.waits.indices.contains(index), duration.waits[index].missedNext {
+                            let duration = planner.duration(option, at: timeline.date)
+                            // 「末班已過」 is about tonight, not about a trip that sets out in the morning.
+                            if (duration?.idleSeconds ?? 0) < TripRanking.longWait { JourneyArrivalView(model: model, ride: ride, walk: option.walks[index]) }
+                            if let duration, duration.waits.indices.contains(index), duration.waits[index].missedNext {
                                 Text(AppText.text("可搭後續班次 · ") + duration.waits[index].label).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                             }
                         }

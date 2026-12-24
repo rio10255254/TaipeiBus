@@ -70,6 +70,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(first["stranded"] as? Double ?? -1, 0, "\(first)")
         XCTAssertLessThan(first["trip"] as? Double ?? .infinity, 2 * 3_600, "\(first)")
         openSteps(); capture("city-night-steps")
+        XCTAssertFalse(app.staticTexts["末班已過"].exists, "Tonight's last bus says nothing about the morning")
     }
     /// More rides than one line has room for: the train keeps its name, the others are counted.
     func testMoreRidesThanFitAreCounted() {
