@@ -106,7 +106,7 @@ fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &u
         }
     }
     if (uniforms.mode.x == 0 && in.material < 0.5) {
-        color = mix(color, uniforms.viewDirection.w > 0 ? float3(0.24,0.64,0.96) : float3(0.31,0.59,0.85), in.selection * (in.tint.x >= 0 ? 0.55 * (1.0 - uniforms.mode.y) : 0.55));
+        color = mix(color, uniforms.viewDirection.w > 0 ? float3(0.24,0.64,0.96) : float3(0.31,0.59,0.85), in.selection * (in.tint.x >= 0 ? 0.0 : 0.55));
     }
     return float4(color, in.color.a);
 }
@@ -118,8 +118,11 @@ vertex BusFragment busShadowVertex(uint vertexID [[vertex_id]], uint instanceID 
     const BusVertex v = vertices[vertexID];
     const BusInstance bus = instances[instanceID];
     const float c = cos(bus.style.x), s = sin(bus.style.x);
-    // The shadow falls on the street even for a train on a viaduct.
-    float3 p = float3(c * v.position.x + s * v.position.y, -s * v.position.x + c * v.position.y, 0.035) + float3(bus.position.xy, 0);
+    // The shadow falls on the street even for a train on a viaduct. A chosen train stands on a band of
+    // light at its own level instead, in place of a tint that would hide its colours.
+    const float glow = bus.style.w > 15.5 ? bus.style.y : 0.0;
+    const float2 bed = v.position.xy * float2(1.0 + 0.75 * glow, 1.0);
+    float3 p = float3(c * bed.x + s * bed.y, -s * bed.x + c * bed.y, 0.035) + float3(bus.position.xy, glow > 0.0 ? bus.position.z + 0.10 : 0);
     BusFragment out;
     out.position = readableBus(uniforms.matrix * float4(p, 1),
                                uniforms.matrix * float4(bus.position.xyz + float3(0,0,1.75), 1), bus.position.w);
@@ -129,6 +132,7 @@ vertex BusFragment busShadowVertex(uint vertexID [[vertex_id]], uint instanceID 
     out.color = float4(uniforms.viewDirection.w > 0 ? float3(0.025) : float3(0.10,0.12,0.15),
                        bus.style.z > 1.5 ? 0.0 : (bus.style.z > 0 ? 0.10 : 0.22 * (1.0 - lift)));
     out.color.a *= max(uniforms.mode.z, bus.style.y);
+    if (glow > 0.0) { out.color = mix(out.color, float4(uniforms.viewDirection.w > 0 ? float3(0.24,0.64,0.96) : float3(0.12,0.46,0.96), 0.85), glow); }
     out.normal = float3(0, 0, 1);
     out.material = 0;
     out.selection = bus.style.y;

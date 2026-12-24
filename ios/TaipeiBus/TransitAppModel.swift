@@ -879,6 +879,12 @@ final class TransitAppModel: ObservableObject {
         guard let id else { return nil }
         return scheduledTrains.first { $0.id == id }
     }
+    /// Metres from cab to cab of the chosen train, so that its card keeps clear of all of it.
+    var selectedTrainLength: Double {
+        if let train = scheduledTrain(selectedTrainID) { return train.train.length }
+        guard let report = metroTrain(selectedTrainID), let pattern = metadata.metro.pattern(report.patternID, direction: report.direction) else { return 40 }
+        return TrainStyle.of(lineID: pattern.lineID).length()
+    }
     private func runSchedule() {
         guard scheduleTask == nil else { return }
         scheduleTask = Task(priority: .utility) { [weak self] in

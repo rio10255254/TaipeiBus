@@ -74,9 +74,9 @@ struct MapContextLabels: View {
                     + (overlay.userPoint.map { [CGRect(x: $0.x - frame.minX - 28, y: $0.y - frame.minY - 28, width: 56, height: 56)] } ?? [])
                 // A train may point any way and be 40 to 300 m long; reserve its whole body,
                 // sized from the current zoom, so the card never sits on top of it.
-                let body = max(18.4, (model.scheduledTrain(model.selectedTrainID)?.train.length ?? 0) / 2)
+                let body = max(18.4, model.selectedTrainLength / 2)
                 let metresPerPoint = 70_400 / pow(2, overlay.zoom)
-                let half = min(body > 18.4 ? 150 : 110, max(20, body / metresPerPoint + 6))
+                let half = min(150, max(20, body / metresPerPoint + 6))
                 let trainArea = model.selectedTrainID == nil ? nil :
                     CGRect(x: anchor.x - half, y: anchor.y - half, width: half * 2, height: half * 2)
                 let placement = MapLabelPlacement.frame(anchor: anchor, size: CGSize(width: width, height: labelSize.height),

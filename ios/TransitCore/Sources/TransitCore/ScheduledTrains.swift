@@ -46,8 +46,11 @@ public struct ScheduledTrain: Identifiable, Sendable {
     public let basis: Basis
     public let midnight: Date
     public let stops: [Stop]
+    /// What it looks like, and how many cars of it run; an 普快 is a short one.
+    public var style: TrainStyle { .of(lineID: lineID, kind: kind) }
+    public var cars: Int { kind == .ordinary ? 4 : style.size.cars }
     /// Metres from cab to cab.
-    public let length: Double
+    public var length: Double { style.length(cars) }
 
     /// How long it is drawn at its first and last platforms.
     static let layover = 90.0
@@ -155,8 +158,7 @@ public enum MetroSchedule {
     }
     private static func train(_ pattern: MetroPattern, _ stops: [ScheduledTrain.Stop], basis: ScheduledTrain.Basis, midnight: Date) -> ScheduledTrain {
         ScheduledTrain(id: "sched-\(pattern.lineID)-\(pattern.direction)-\(stops[0].stationID.split(separator: ":").last!)-\(Int(stops[0].departure / 60))@\(RailTimetable.day(midnight))",
-                       lineID: pattern.lineID, kind: nil, number: "", via: 0, direction: pattern.direction, basis: basis, midnight: midnight, stops: stops,
-                       length: pattern.lineID.contains(":KLRT:") ? 34 : pattern.lineID.contains(":TMRT:") ? 44 : 66)
+                       lineID: pattern.lineID, kind: nil, number: "", via: 0, direction: pattern.direction, basis: basis, midnight: midnight, stops: stops)
     }
     /// Some published hops are impossibly quick (927 m in 30 s) and their neighbours slow: the line's total
     /// is kept, and shared out so no train has to average more than `speed` metres a second.
@@ -283,9 +285,8 @@ public final class ScheduleBoard: @unchecked Sendable {
             else { departure = arrival }
             stops.append(.init(stationID: call.stationID, arrival: arrival, departure: departure)); left = departure
         }
-        let length: Double = switch train.kind { case .hsr: 304; case .emu3000: 240; case .ordinary: 80; default: 160 }
         return ScheduledTrain(id: "rail:\(train.id)@\(table.day)", lineID: "rail:" + train.operatorID, kind: train.kind, number: train.shownNumber, via: train.via,
-                              direction: "", basis: .timetable, midnight: table.midnight, stops: stops, length: length)
+                              direction: "", basis: .timetable, midnight: table.midnight, stops: stops)
     }
     /// The trains on the move at `date`, and those about to be within `ahead` seconds.
     public func running(at date: Date, ahead: Double = 60) -> [RunningTrain] {

@@ -95,6 +95,15 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         }
     }
     /// The railways, 高雄 and 台中 run by their published times: the trains move, open a card and can be followed.
+    /// The cars of every system as the map draws them, from the front and from behind.
+    func testEverySystemHasItsOwnTrain() {
+        for (name, view) in [("front", "24.16165,120.6466,18.4,60,25"), ("side", "24.1619,120.6464,18.1,55,75"), ("above", "24.1620,120.6466,17.6,35,0"), ("far", "24.1620,120.6466,15.8,50,20")] {
+            launch(["--test-map-controls", "--preview-camera", view, "--preview-train-gallery"])
+            XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60)); sleep(name == "front" ? 25 : 12)
+            capture("train-gallery-" + name)
+            app.terminate()
+        }
+    }
     func testTrainsMoveByTheTimetable() {
         func map() -> [String: Any] {
             guard let data = app.staticTexts["map-camera-state"].label.data(using: .utf8) else { return [:] }

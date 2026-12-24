@@ -143,6 +143,8 @@ public enum MetroTrainProjection {
 public struct PreparedMetroTrain: Sendable {
     public let report: MetroTrainReport
     private let segment: RouteLine
+    /// The whole line under a short segment and where the segment starts on it: a long train reaches past both ends.
+    private let track: (line: RouteLine, start: Double)?
     private let duration: Double
     private let atStart: Bool
     /// Sighting-based trains move along their whole pattern on a timeline instead of one segment.
@@ -158,7 +160,7 @@ public struct PreparedMetroTrain: Sendable {
         if report.plan != nil {
             guard let geometry = shared ?? MetroPatternGeometry(pattern: pattern, profile: network.heightProfile(pattern)) else { return nil }
             self.pattern = pattern; self.geometry = geometry
-            segment = geometry.line; duration = 0; atStart = false
+            segment = geometry.line; track = nil; duration = 0; atStart = false
             profile = geometry.profile; profileOffset = 0
             return
         }
@@ -170,6 +172,7 @@ public struct PreparedMetroTrain: Sendable {
               let to = line.match(pattern.stationCoordinates[last], heading: nil) else { return nil }
         profile = network.heightProfile(pattern); profileOffset = min(from.along, to.along)
         segment = RouteLine(coordinates: line.slice(from: from, to: to))
+        track = from.along < to.along ? (line, from.along) : nil
         duration = report.atPlatform || atStart ? 0 : pattern.seconds[index - 1]
     }
     /// Distance along the drawn track, used to blend a corrected position instead of jumping.
@@ -195,7 +198,8 @@ public struct PreparedMetroTrain: Sendable {
         return MetroTrainPose(report: report, coordinate: sample.0, heading: sample.1, path: segment.coordinates,
             seconds: seconds, estimatedPosition: true)
     }
-    public func renderPose(at date: Date, blendingFrom origin: Coordinate? = nil, fraction: Double = 1) -> VehiclePose? {
+    /// The train's middle, or a point `offset` metres ahead of it along its track.
+    public func renderPose(at date: Date, blendingFrom origin: Coordinate? = nil, fraction: Double = 1, offset: Double = 0) -> VehiclePose? {
         guard let target = along(at: date), segment.length > 0 else { return nil }
         var position = target
         var coordinate: Coordinate?, heading: Double?
@@ -210,9 +214,13 @@ public struct PreparedMetroTrain: Sendable {
                 coordinate = origin.interpolate(to: end.0, fraction: smooth); heading = end.1
             }
         }
-        let sample = segment.sample(fraction: position / segment.length)
-        return VehiclePose(id: report.id, coordinate: coordinate ?? sample.0, heading: heading ?? sample.1,
+        let line = track?.line ?? segment, along = (track?.start ?? 0) + position + offset
+        let sample = line.sample(fraction: line.length > 0 ? along / line.length : 0)
+        // Past either end of the line the track is taken as straight.
+        let beyond = along < 0 ? along : max(0, along - line.length)
+        let place = coordinate?.moved(offset, toward: heading ?? sample.1) ?? (beyond == 0 ? sample.0 : sample.0.moved(beyond, toward: sample.1))
+        return VehiclePose(id: report.id, coordinate: place, heading: heading ?? sample.1,
             stale: false, traveledDistance: 0, observedAt: report.observedAt,
-            elevation: profile?.height(at: profileOffset + position) ?? 0)
+            elevation: profile?.height(at: profileOffset + position + offset) ?? 0)
     }
 }
