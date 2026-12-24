@@ -393,7 +393,15 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         candidates.reserveCapacity(poses.count)
         let minimumLength = 5.5 + min(1, max(0, (context.zoomLevel - 11) / 3)) * 1.5
         // At street zoom a train in a tunnel is drawn as a translucent ghost below the street.
-        let ghostTunnels = trainMode && context.zoomLevel >= 13.5
+        let ghostTunnels = trainMode && context.zoomLevel >= 15
+        // From afar a true-to-scale train is a hairline on its own line: it is widened to about 5.5 pt,
+        // and narrows to life size by the zoom where the viaducts stand up.
+        var widen = 1.0
+        if trainMode {
+            let perMeter = worldSize / metersPerWorld, natural = 2.8 * perMeter * max(1, minimumLength / (12 * perMeter))
+            let near = min(1, max(0, (context.zoomLevel - 14) / 1.6))
+            widen = max(1, ((4.2 + 1.3 * min(1, max(0, context.zoomLevel - 11))) * (1 - near) + natural * near) / natural)
+        }
         /// `part` is a further section of a long train; `sideways` moves it off the centre of the two tracks,
         /// in widths of the drawn train; `size` shrinks one that is only coming into view.
         func add(_ pose: VehiclePose, part: Int = 0, sideways: Double = 0, size: Double = 1, livery: Float? = nil) {
@@ -415,10 +423,13 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                                      (front.y / front.w - ndc.y) * context.size.height / 2)
             let naturalLength = max(0.01, screenLength * 2)
             let scale = Float(max(1, minimumLength / naturalLength) * size)
-            east += cos(angle) * sideways * Double(scale); north -= sin(angle) * sideways * Double(scale)
+            let aside = sideways * Double(scale) * (1 + (widen - 1) * 0.5)
+            east += cos(angle) * aside; north -= sin(angle) * aside
+            let buried = ghostTunnels && up < -3
+            let state: Float = trainMode ? Float(buried ? 1 + widen : 1 - widen) : pose.stale ? 1 : 0
             let instance = Instance(position: SIMD4(Float(east), Float(north), Float(up), scale),
                                     style: SIMD4(Float(angle), selected ? selectionStrength : emphasized ? selectionStrength * 0.7 : 0,
-                                                 ghostTunnels && up < -3 ? 2 : pose.stale ? 1 : 0, trainMode ? livery ?? trainLivery[pose.id] ?? Self.packedColor(RouteTint.general) :
+                                                 state, trainMode ? livery ?? trainLivery[pose.id] ?? Self.packedColor(RouteTint.general) :
                                                     Float(pose.traveledDistance.truncatingRemainder(dividingBy: .pi * 0.98) / 0.49)))
             candidates.append((pose.id, instance, screen, max(22, min(38, screenLength + 8)),
                                selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, selected || naturalLength >= 18, part == 0 ? pose.id : pose.id + "#\(part)"))
@@ -546,6 +557,10 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             var compactUniforms = uniforms
             compactUniforms.mode.y = 1 - definition
             compactUniforms.mode.w = 0.68 + definition * 0.32
+            if trainMode {
+                compactUniforms.mode.y = Float(min(1, max(0, (16.3 - context.zoomLevel) / 1.2)))
+                compactUniforms.mode.w = 1
+            }
             encoder.setRenderPipelineState(pipeline)
             encoder.setDepthStencilState(normalDepth)
             encoder.setVertexBuffer(compactVertexBuffer, offset: 0, index: 0)
@@ -745,6 +760,13 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             quad(p(-halfWidth, y1, floor), p(-halfWidth, y0, floor), p(-halfWidth, y0, roof), p(-halfWidth, y1, roof), shade: side)
             quad(p(halfWidth, y1, floor), p(-halfWidth, y1, floor), p(-halfWidth, y1, roof), p(halfWidth, y1, roof), shade: end)
             quad(p(-halfWidth, y0, floor), p(halfWidth, y0, floor), p(halfWidth, y0, roof), p(-halfWidth, y0, roof), shade: end)
+        }
+        if compact {
+            // The plate under a distant train; material 4 takes the line's colour.
+            let x = halfWidth + 0.62, y = total / 2 + 2, z = floor + 0.02
+            for corner in [(-x, -y), (x, -y), (x, y), (-x, -y), (x, y), (-x, y)] {
+                vertices.append(Vertex(position: SIMD4(corner.0, corner.1, z, 0), normal: SIMD4(0, 0, 1, 4), color: SIMD4(0.5, 0.5, 0.5, 1)))
+            }
         }
         return vertices
     }

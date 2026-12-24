@@ -881,7 +881,9 @@ final class TransitAppModel: ObservableObject {
     }
     private func runSchedule() {
         guard scheduleTask == nil else { return }
-        scheduleTask = Task { [weak self] in
+        scheduleTask = Task(priority: .utility) { [weak self] in
+            // The first map, the stops and the buses come first.
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
             while !Task.isCancelled {
                 guard let network = self?.railways else { return }
                 let ready = !network.metro.stations.isEmpty

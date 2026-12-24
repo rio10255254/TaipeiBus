@@ -46,6 +46,12 @@ vertex BusFragment busVertex(uint vertexID [[vertex_id]], uint instanceID [[inst
         local.yz = float2(wc * wheel.x + ws * wheel.y, -ws * wheel.x + wc * wheel.y) + float2(v.position.w, 0.51);
         normal.yz = float2(wc * normal.y + ws * normal.z, -ws * normal.y + wc * normal.z);
     }
+    // A train seen from afar is drawn wider than life, on a plate of its line's colour that slides
+    // back under it up close. Its extra width travels in style.z: below 0, or past 2 in a tunnel.
+    if (bus.style.w > 15.5) {
+        local.x *= 1.0 + max(0.0, bus.style.z >= 2.0 ? bus.style.z - 2.0 : -bus.style.z);
+        if (v.normal.w > 3.5 && uniforms.mode.x == 0) { local.xy *= mix(0.6, 1.0, uniforms.mode.y); }
+    }
     // Local east/north/up, clockwise bearing. Camera handles pitch, rotation and scale.
     float3 p = float3(c * local.x + s * local.y, -s * local.x + c * local.y, local.z) + bus.position.xyz;
     BusFragment out;
@@ -89,10 +95,15 @@ fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &u
     // contrast smoothly. A muted transit blue keeps the flow quiet while making
     // it read as vehicles rather than as gray road texture on the city map.
     if (uniforms.mode.x == 0 && uniforms.mode.y > 0) {
-        // Distant trains settle into their own line colour rather than the bus-flow blue.
-        const float3 flow = in.tint.x >= 0 ? in.tint :
-            (uniforms.viewDirection.w > 0 ? float3(0.56, 0.69, 0.86) : float3(0.38, 0.53, 0.73));
-        color = mix(color, flow * diffuse, uniforms.mode.y * 0.6);
+        if (in.tint.x >= 0) {
+            // Distant trains turn white on a rim of their line's colour: drawn in that colour alone
+            // they would vanish into the line they run on.
+            color = in.material > 3.5 ? in.tint * (uniforms.viewDirection.w > 0 ? 0.9 : 0.72)
+                                      : mix(color, float3(1.04) * diffuse, uniforms.mode.y * 0.92);
+        } else {
+            const float3 flow = uniforms.viewDirection.w > 0 ? float3(0.56, 0.69, 0.86) : float3(0.38, 0.53, 0.73);
+            color = mix(color, flow * diffuse, uniforms.mode.y * 0.6);
+        }
     }
     if (uniforms.mode.x == 0 && in.material < 0.5) {
         color = mix(color, uniforms.viewDirection.w > 0 ? float3(0.24,0.64,0.96) : float3(0.31,0.59,0.85), in.selection * 0.55);
