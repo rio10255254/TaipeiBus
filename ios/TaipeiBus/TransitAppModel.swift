@@ -871,6 +871,55 @@ final class TransitAppModel: ObservableObject {
         reacquireBoardedTrain(at: now)
         metroRevision += 1
     }
+    // MARK: Trains by timetable
+    /// The railways, 高雄 and 台中: nobody reports where their trains are, so they run by the published times.
+    @Published private(set) var scheduledTrains: [RunningTrain] = []
+    private var scheduleTask: Task<Void, Never>?
+    func scheduledTrain(_ id: String?) -> RunningTrain? {
+        guard let id else { return nil }
+        return scheduledTrains.first { $0.id == id }
+    }
+    private func runSchedule() {
+        guard scheduleTask == nil else { return }
+        scheduleTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let network = self?.railways else { return }
+                let ready = !network.metro.stations.isEmpty
+                if ready {
+                    let running = await ScheduleStore.shared.running(metro: network.metro, rail: network.rail, at: ScheduleClock.now)
+                    guard !Task.isCancelled, let self else { return }
+                    if running.map(\.id) != self.scheduledTrains.map(\.id) {
+                        // A chosen train that has reached its terminus is let go.
+                        if self.scheduledTrain(self.selectedTrainID) != nil, !running.contains(where: { $0.id == self.selectedTrainID }) {
+                            self.selectedTrainID = nil; self.followingTrain = false
+                        }
+                        self.scheduledTrains = running
+                    }
+                }
+                do { try await Task.sleep(for: .seconds(ready ? 20 : 1)) } catch { return }
+            }
+        }
+    }
+    /// The train of a planned ride: the very one on a railway, the next one that goes there on a metro.
+    func scheduledTrain(for ride: TransitRide, at date: Date) -> RunningTrain? {
+        if let run = ride.train {
+            return scheduledTrains.first { $0.id.hasPrefix(ride.route.id + "@") && ($0.train.departure(from: ride.boarding.stationID, at: run.departure.addingTimeInterval(-30)).map { abs($0.date.timeIntervalSince(run.departure)) < 90 } ?? false) }
+        }
+        guard ride.route.mode.isMetro, let pattern = metadata.metro.pattern(ride.route.id, direction: ride.direction) else { return nil }
+        return scheduledTrains.compactMap { running -> (RunningTrain, Date)? in
+            let train = running.train
+            guard train.lineID == pattern.lineID, train.direction == ride.direction,
+                  let next = train.departure(from: ride.boarding.stationID, at: date), train.calls(at: ride.alighting.stationID, after: next.index) else { return nil }
+            return (running, next.date)
+        }.min { $0.1 < $1.1 }?.0
+    }
+    /// The camera follows a train by its timetable. Pro, or one of today's free trials.
+    func followScheduledTrain(_ id: String, userInitiated: Bool = true) {
+        guard scheduledTrain(id) != nil else { return }
+        guard !userInitiated || spendTrial("train:" + id, limitNote: AppText.text("今日免費跟隨已用完，Pro 可無限跟隨")) else { return }
+        selectedTrainID = id; following = false; followingTrain = true
+        focusMap(.metroTrain(id))
+    }
     // MARK: YouBike stations
     @Published private(set) var bikeNetwork = BikeNetwork.empty
     @Published private(set) var bikeAvailability: BikeAvailability?
@@ -1210,8 +1259,10 @@ final class TransitAppModel: ObservableObject {
             metadataTask?.cancel(); metadataTask = nil; metadataGeneration = UUID()
             platformTask?.cancel(); platformTask = nil; platformGeneration = UUID()
             bikeTask?.cancel(); bikeTask = nil; bikeGeneration = UUID()
+            scheduleTask?.cancel(); scheduleTask = nil
             return
         }
+        runSchedule()
         settingsTask = Task { [weak self] in
             guard let self else { return }
             if let cached = await liveService.cached() { await applyLiveSettings(cached) }
@@ -1908,7 +1959,9 @@ final class TransitAppModel: ObservableObject {
                 selectedTrainID = boardingTrain(for: ride, at: Date())?.id
             }
             // Riding a train the app has matched: the chase camera follows it, as it does a boarded bus.
-            if selectedTrainID != nil { metroRevisionForSelection(userInitiated: false) }
+            if metroTrain(selectedTrainID) != nil { metroRevisionForSelection(userInitiated: false) }
+            // Where nothing reports the trains, the one timed to be leaving now stands in for the rider's.
+            else if let train = scheduledTrain(for: ride, at: ScheduleClock.now.addingTimeInterval(-90)) { followScheduledTrain(train.id, userInitiated: false) }
         }
         boardedVehicle = nil
         if let bus = selectedVehicle, metadata.canServe(ride, vehicle: bus) {

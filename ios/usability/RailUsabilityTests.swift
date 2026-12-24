@@ -81,7 +81,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
                              // Close up and tilted: viaducts, buildings and hills stand in 3D here as they do in Taipei.
                              ("taichung-hsr-3d", "24.1121,120.6158,15.6,55,25"), ("taichung-street-3d", "24.1618,120.6469,15.8,55,340"),
                              ("kaohsiung-3d", "22.7290,120.3230,15.4,55,20"), ("central-range", "23.9,121.1,8.6")] {
-            launch(["--test-map-controls", "--preview-camera", view])
+            launch(["--test-map-controls", "--preview-camera", view, "--preview-train-hour", "9"])
             let zoom = Double(view.split(separator: ",")[2])!
             let placed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 guard let data = self.app.staticTexts["map-camera-state"].label.data(using: .utf8),
@@ -91,6 +91,48 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
             XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60))
             XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 60), .completed, "The map shows " + name)
             sleep(10); capture("rail-map-" + name)
+            app.terminate()
+        }
+    }
+    /// The railways, 高雄 and 台中 run by their published times: the trains move, open a card and can be followed.
+    func testTrainsMoveByTheTimetable() {
+        func map() -> [String: Any] {
+            guard let data = app.staticTexts["map-camera-state"].label.data(using: .utf8) else { return [:] }
+            return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
+        for (name, view, railways) in [("kaohsiung", "22.6480,120.3030,13.2", false), ("taichung", "24.1370,120.6860,12.4", true)] {
+            launch(["--test-map-controls", "--preview-camera", view, "--preview-train-hour", "9"])
+            XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60))
+            let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let state = map()
+                return abs((state["zoom"] as? Double ?? 0) - Double(view.split(separator: ",")[2])!) < 0.3 &&
+                    state["trainHitID"] != nil && (state["scheduledRail"] as? Int ?? 0) > 80
+            }, object: nil)
+            let shown = XCTWaiter.wait(for: [there], timeout: 90) == .completed
+            print("TRAIN_STATE \(name) \(map().filter { $0.key.lowercased().contains("train") })")
+            XCTAssertTrue(shown, "Trains run in " + name)
+            XCTAssertGreaterThan(map()["scheduledTrains"] as? Int ?? 0, map()["scheduledRail"] as? Int ?? 0, "The metros run too")
+            capture("rail-trains-" + name)
+            // The nearest one moves within a stop's length of time.
+            let first = map(), id = first["trainHitID"] as? String ?? "", start = Date()
+            var moved = false
+            while !moved, Date().timeIntervalSince(start) < 75 {
+                sleep(5); let state = map()
+                moved = state["trainHitID"] as? String != id ||
+                    hypot((state["trainHitX"] as? Double ?? 0) - (first["trainHitX"] as? Double ?? 0), (state["trainHitY"] as? Double ?? 0) - (first["trainHitY"] as? Double ?? 0)) > 2
+            }
+            XCTAssertTrue(moved, "The train moves")
+            let label = app.descendants(matching: .any)["map-scheduled-train-label"].firstMatch
+            for _ in 0..<4 where !label.exists {
+                let state = map()
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: state["trainHitX"] as? Double ?? 0, dy: state["trainHitY"] as? Double ?? 0)).tap()
+                _ = label.waitForExistence(timeout: 6)
+            }
+            XCTAssertTrue(label.exists, "A tapped train says which one it is")
+            capture("rail-train-card-" + name)
+            app.buttons["map-scheduled-train-follow"].firstMatch.tap(); sleep(8)
+            XCTAssertEqual(map()["followingTrain"] as? Bool, true)
+            capture("rail-train-follow-" + name)
             app.terminate()
         }
     }

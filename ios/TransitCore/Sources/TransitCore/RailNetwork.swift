@@ -168,8 +168,15 @@ public struct RailNetwork: Sendable {
         return result
     }
     private func stretch(from: String, to: String) -> [Coordinate] {
-        var best = [from: 0.0], before: [String: (String, Int, Int, Bool)] = [:], open: Set<String> = [from], done = Set<String>()
-        while let node = open.min(by: { best[$0]! < best[$1]! }) {
+        steps(from: from, to: to).map { step -> [Coordinate] in
+            let track = lines[step.line].tracks[step.track].coordinates; return step.forward ? track : track.reversed()
+        }.reduce(into: []) { $0 += $0.isEmpty ? $1 : Array($1.dropFirst()) }
+    }
+    private typealias Step = (from: String, line: Int, track: Int, forward: Bool)
+    /// The shortest way over the tracks, piece by piece.
+    private func steps(from: String, to: String) -> [Step] {
+        var best = [from: 0.0], before: [String: Step] = [:], open: Set<String> = [from], done = Set<String>()
+        while let node = open.min(by: { (best[$0]!, $0) < (best[$1]!, $1) }) {
             open.remove(node); if node == to { break }
             done.insert(node)
             for link in near[node] ?? [] where !done.contains(link.to) {
@@ -177,13 +184,39 @@ public struct RailNetwork: Sendable {
                 if cost < best[link.to] ?? .infinity { best[link.to] = cost; before[link.to] = (node, link.line, link.track, link.forward); open.insert(link.to) }
             }
         }
-        var pieces: [[Coordinate]] = [], node = to
+        var result: [Step] = [], node = to
         while node != from {
             guard let step = before[node] else { return [] }
-            let track = lines[step.1].tracks[step.2].coordinates; pieces.append(step.3 ? track : track.reversed()); node = step.0
+            result.append(step); node = step.from
         }
-        return pieces.reversed().reduce(into: []) { $0 += $0.isEmpty ? $1 : Array($1.dropFirst()) }
+        return result.reversed()
     }
+    /// The track between two stops of a train, with the heights of the viaducts it runs over. `via` is the
+    /// timetable's own word for the way between 竹南 and 彰化: 1 through the mountains, 2 along the coast.
+    public func leg(from: String, to: String, via: Int = 0) -> TrackLeg? {
+        var route = steps(from: from, to: to)
+        let mountain = Self.mountain, coast = Self.coast
+        if via == 1 || via == 2, route.contains(where: { $0.from == (via == 1 ? coast : mountain) }) {
+            let way = via == 1 ? mountain : coast
+            let other = steps(from: from, to: way) + steps(from: way, to: to)
+            if !other.isEmpty { route = other }
+        }
+        guard !route.isEmpty else { return nil }
+        var coordinates: [Coordinate] = [], spans: [TrackLeg.Span] = [], start = 0.0
+        for step in route {
+            let track = lines[step.line].tracks[step.track], points = step.forward ? track.coordinates : track.coordinates.reversed()
+            coordinates += coordinates.isEmpty ? points : Array(points.dropFirst())
+            if let profile = lines[step.line].profile {
+                spans.append(.init(start: start, length: track.length, profile: profile,
+                                   offset: lines[step.line].tracks.prefix(step.track).reduce(0) { $0 + $1.length }, forward: step.forward))
+            }
+            start += track.length
+        }
+        let line = RouteLine(coordinates: coordinates)
+        return line.length > 0 ? TrackLeg(line: line, from: 0, to: line.length, spans: spans) : nil
+    }
+    /// 苗栗 and 大甲: one station on each of the two ways between 竹南 and 彰化.
+    static let mountain = "rail:TRA:3160", coast = "rail:TRA:2200"
     /// Puts the stations with the others, for search, the map and saved places. They have no stops: trains
     /// are planned from the day's timetable.
     /// Bundled viaducts, each used only if it was measured along this very track.

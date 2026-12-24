@@ -154,15 +154,18 @@ public struct MetroNetwork: Codable, Sendable {
     /// The departures published for a station around `date`, in minutes from that day's midnight: last
     /// night's trains still running are below their own time by a day, tomorrow's first are above 1440.
     public func departures(stationID: String, direction: String, at date: Date) -> [Int] {
-        guard let days = departures[stationID + "|" + direction] else { return [] }
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        guard hasTimetable(stationID: stationID, direction: direction) else { return [] }
         func minutes(_ offset: Int) -> [Int] {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: date) else { return [] }
-            let weekday = calendar.component(.weekday, from: day) - 1, holiday = TransitServiceCalendar.isHoliday(day) && !(weekday == 0 || weekday == 6)
-            let table = (holiday ? days.first { $0.holiday } : nil) ?? days.first { $0.weekdays.contains(weekday) }
-            return (table?.minutes ?? []).map { $0 + offset * 1440 }
+            guard let day = RailTimetable.calendar.date(byAdding: .day, value: offset, to: date) else { return [] }
+            return departures(stationID: stationID, direction: direction, serviceDay: day).map { $0 + offset * 1440 }
         }
         return minutes(-1).filter { $0 >= 0 } + minutes(0) + minutes(1).prefix(12)
+    }
+    /// One service day's departures, in minutes from its midnight; the last ones run past 1440.
+    public func departures(stationID: String, direction: String, serviceDay day: Date) -> [Int] {
+        guard let days = departures[stationID + "|" + direction] else { return [] }
+        let weekday = RailTimetable.calendar.component(.weekday, from: day) - 1, holiday = TransitServiceCalendar.isHoliday(day) && !(weekday == 0 || weekday == 6)
+        return ((holiday ? days.first { $0.holiday } : nil) ?? days.first { $0.weekdays.contains(weekday) })?.minutes ?? []
     }
     public func station(_ id: String) -> MetroStation? {
         guard let station = stations.first(where: { $0.id == id }) else { return nil }

@@ -129,6 +129,7 @@ struct NativeBusMap: UIViewRepresentable {
             if let train = model.metroTrain(model.selectedTrainID), let pattern = metro.pattern(train.patternID, direction: train.direction) {
                 return [pattern.lineID]
             }
+            if let train = model.scheduledTrain(model.selectedTrainID), train.train.kind == nil { return [train.train.lineID] }
             if let route = model.selectedRoute, route.mode != .bus {
                 return Set(model.metadata.variants(routeID: route.id).compactMap { variant in
                     metro.patterns.first { $0.id == variant.id }?.lineID
@@ -508,7 +509,7 @@ struct NativeBusMap: UIViewRepresentable {
             names.textHaloWidth = NSExpression(forConstantValue: 2)
             names.textTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 13)))
             style.addLayer(names)
-            lastSnapshotRevision = -1; lastRouteKey = ""; lastFocusRevision = -1; lastMetroKey = ""; lastRailKey = ""; lastMetroTrainKey = ""; lastMetroFocusKey = ""
+            lastSnapshotRevision = -1; lastRouteKey = ""; lastFocusRevision = -1; lastMetroKey = ""; lastRailKey = ""; lastMetroTrainKey = ""; lastScheduleKey = ""; lastMetroFocusKey = ""
             lastStationBrowsing = nil
             lastJourneyStationFocus = nil
             lastStationID = nil
@@ -846,7 +847,10 @@ struct NativeBusMap: UIViewRepresentable {
                    boardingStationID: rides[index].boarding.stationID, alightingStationID: rides[index].alighting.stationID, at: Date()) {
                 due = [next.train.id]
             }
-            trains?.emphasizedIDs = liveTrains ? due : []
+            // The trains that run by the timetable are there for everyone: nothing about them is live.
+            let ownTrain = model.planner.activeRide.flatMap { model.scheduledTrain(for: $0, at: ScheduleClock.now) }?.id
+            trains?.emphasizedIDs = (liveTrains ? due : []).union(model.selectedTrainID == nil ? ownTrain.map { [$0] } ?? [] : [])
+            updateScheduledTrains(network: network, focusKey: focusKey, focusLines: focusLines, own: ownTrain)
             let trainKey = "\(network.generatedAt):\(model.metroRevision):\(model.selectedRouteID ?? ""):\(focusKey):\(focusKey == "dim" ? model.selectedTrainID ?? "" : ""):\(liveTrains):\(darkMode)"
             guard trainKey != lastMetroTrainKey else { return }; lastMetroTrainKey = trainKey
             // Trains step back with the rest of the metro while a bus is in focus, and only trains
@@ -864,6 +868,23 @@ struct NativeBusMap: UIViewRepresentable {
                 reports = reports.filter { ids.contains($0.patternID) }
             }
             trains?.ingestTrains(reports, network: network, rail: model.railways.rail)
+        }
+
+        private var lastScheduleKey = ""
+        private func updateScheduledTrains(network: MetroNetwork, focusKey: String, focusLines: Set<String>, own: String?) {
+            let running = model.scheduledTrains, chosen = model.selectedTrainID
+            var hasher = Hasher(); for train in running { hasher.combine(train.id) }
+            let key = "\(hasher.finalize()):\(focusKey):\(own ?? ""):\(chosen ?? ""):\(model.selectedRouteID ?? ""):\(network.generatedAt):\(darkMode)"
+            guard key != lastScheduleKey else { return }; lastScheduleKey = key
+            // As with the live ones: a trip keeps its own train and the lines it rides, a line keeps its trains.
+            var lines: Set<String>?
+            if focusKey == "dim" { lines = [] } else if !focusLines.isEmpty { lines = focusLines }
+            if let route = model.selectedRoute, route.mode.isMetro {
+                let ids = Set(model.metadata.variants(routeID: route.id).map(\.id))
+                lines = Set(network.patterns.filter { ids.contains($0.id) }.map(\.lineID))
+            }
+            let shown = running.filter { $0.id == chosen || $0.id == own || lines?.contains($0.train.lineID) ?? true }
+            trains?.ingestScheduled(shown, lineColors: Dictionary(network.lines.map { ($0.id, RouteTint.mapHex(for: $0.name, dark: darkMode)) }, uniquingKeysWith: { a, _ in a }))
         }
 
         /// Street-level stop: a white disc with a blue rim and bus glyph, like Apple Maps transit stops.
@@ -1565,6 +1586,12 @@ struct NativeBusMap: UIViewRepresentable {
                 state["metroStations"] = model.metadata.metro.stations.count
                 state["trainModels"] = trains?.modelVehicleCount ?? 0
                 state["selectedTrain"] = model.selectedTrainID ?? ""
+                state["scheduledTrains"] = model.scheduledTrains.count
+                state["scheduledRail"] = model.scheduledTrains.filter { $0.train.kind != nil }.count
+                state["followingTrain"] = model.followingTrain
+                if let point = trains?.testVisiblePoint(in: mapView.bounds.inset(by: mapView.contentInset).insetBy(dx: 48, dy: 60)) {
+                    state["trainHitID"] = point.id; state["trainHitX"] = point.point.x; state["trainHitY"] = point.point.y
+                }
                 state["trainEncodeMs"] = trains?.lastEncodeMilliseconds ?? 0
                 state["fleetCompactModels"] = buses?.compactVehicleCount ?? 0
                 state["fleetDetailedModels"] = buses?.detailedVehicleCount ?? 0
@@ -1635,6 +1662,11 @@ struct NativeBusMap: UIViewRepresentable {
             if case .leaveCity = focus { lastFocusWasLeavingCity = true }
             else { lastFocusWasLeavingCity = false }
             switch focus {
+            case .metroTrain(let id) where model.scheduledTrain(id) != nil:
+                guard let train = model.scheduledTrain(id), let pose = train.pose(at: ScheduleClock.now) else { return }
+                chaseHeading = nil; chaseOrbit = 0; chaseScale = 1; chasePinched = false
+                moveCamera(MLNMapCamera(lookingAtCenter: pose.coordinate.locationCoordinate, altitude: Self.chaseHeight(train.train), pitch: 62, heading: pose.heading),
+                           map: map, duration: 0.8)
             case .metroTrain(let id):
                 guard let report = model.metroTrain(id),
                       let pose = MetroTrainProjection.pose(report, network: model.metadata.metro, at: Date()) else { return }
@@ -1917,12 +1949,16 @@ struct NativeBusMap: UIViewRepresentable {
         /// How much closer or farther than its own framing the rider pinched the chase camera.
         private var chaseScale = 1.0
         private var chasePinched = false
+        /// A high-speed train is 300 m long and covers 80 m a second: it is watched from higher up.
+        private static func chaseHeight(_ train: ScheduledTrain) -> Double { train.kind == .hsr ? 900 : train.kind != nil ? 520 : 320 }
         private func chaseCamera(_ camera: MLNMapCamera, pose: VehiclePose, trainID: String, at date: Date, dt: Double) -> MLNMapCamera {
             let center = Coordinate(latitude: camera.centerCoordinate.latitude, longitude: camera.centerCoordinate.longitude)
             if reduceMotion { camera.centerCoordinate = pose.coordinate.locationCoordinate; return camera }
             func ease(_ seconds: Double) -> Double { 1 - exp(-dt / seconds) }
             func wrap(_ angle: Double) -> Double { (angle + 540).truncatingRemainder(dividingBy: 360) - 180 }
-            let standing = model.metroTrain(trainID)?.state(network: model.metadata.metro, at: date)?.atPlatform ?? false
+            let scheduled = model.scheduledTrain(trainID)
+            let standing = scheduled.map { $0.position(at: ScheduleClock.now)?.atPlatform ?? true }
+                ?? model.metroTrain(trainID)?.state(network: model.metadata.metro, at: date)?.atPlatform ?? false
             let underground = pose.elevation < -3
             chaseOrbit = standing ? wrap(chaseOrbit + dt * 5) : wrap(chaseOrbit) * exp(-dt / 1.6)
             let current = chaseHeading ?? camera.heading
@@ -1931,7 +1967,7 @@ struct NativeBusMap: UIViewRepresentable {
             camera.heading = (heading + 360).truncatingRemainder(dividingBy: 360)
             let pitch: Double = underground ? 46 : standing ? 54 : 62
             camera.pitch += CGFloat(pitch - Double(camera.pitch)) * CGFloat(ease(1.2))
-            let framing: Double = standing ? 430 : underground ? 340 : 290
+            let framing: Double = scheduled.map { Self.chaseHeight($0.train) * (standing ? 1.3 : 1) } ?? (standing ? 430 : underground ? 340 : 290)
             // Picking the train up again after a pinch, the camera keeps the distance the rider chose.
             if chasePinched { chasePinched = false; chaseScale = min(4, max(0.5, camera.altitude / framing)) }
             let altitude = framing * chaseScale
@@ -2235,6 +2271,11 @@ struct NativeBusMap: UIViewRepresentable {
             // Buses run above the metro lines, so both can be under the finger: the nearer one is the one meant.
             let nearestBus = buses.hitTest(point)
             if let train = trains?.hitTest(point), train.distance <= nearestBus?.distance ?? .infinity {
+                if model.scheduledTrain(train.id) != nil {
+                    // The card first; the camera follows on request.
+                    if model.selectedStationID != nil, model.planner.selected == nil { model.mapDismissRevision += 1 }
+                    model.tappedPlace = nil; model.followingTrain = false; model.selectedTrainID = train.id; Haptics.selection(); return
+                }
                 model.selectedTrainID = train.id; model.metroRevisionForSelection(); return
             }
             if model.stationBrowsing, let station { model.selectStation(station); return }
@@ -2311,6 +2352,10 @@ struct NativeBusMap: UIViewRepresentable {
         /// Places are only offered while the map is free to browse, never over a trip or a
         /// selected stop, route or bus. A tap on empty map clears the current place.
         private func selectPlace(at point: CGPoint, map: MLNMapView) {
+            // Tapping away from a timetable train closes its card.
+            if model.scheduledTrain(model.selectedTrainID) != nil, model.boardedAt == nil {
+                model.selectedTrainID = nil; model.followingTrain = false; return
+            }
             let browsing = model.selectedStationID == nil && model.selectedRouteID == nil &&
                 model.selectedVehicleID == nil && model.planner.selected == nil && !model.cityFleetMode
             // A station is a light selection, like a place or a YouBike dock: tapping empty map lets go of it.

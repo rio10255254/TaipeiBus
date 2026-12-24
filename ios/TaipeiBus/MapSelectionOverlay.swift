@@ -254,6 +254,74 @@ private struct MapContextLabelContent: View, Equatable {
                     .accessibilityElement(children:.contain).accessibilityIdentifier("map-metro-train-label")
                 }
             }
+        } else if let train = model.scheduledTrain(model.selectedTrainID) {
+            ScheduledTrainLabel(model: model, running: train)
+        }
+    }
+}
+
+/// A train drawn from published times: which one, its next stop, and that nobody reports where it really is.
+private struct ScheduledTrainLabel: View {
+    @ObservedObject var model: TransitAppModel
+    let running: RunningTrain
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { InterfaceMotion.reduced(systemReduceMotion) }
+    private func name(_ id: String) -> String {
+        if let station = model.railways.rail.station(id) { return station.localizedName }
+        return model.railways.metro.station(id).map { AppLanguage.current == .english ? $0.englishName : $0.name } ?? ""
+    }
+    private var destination: String {
+        let train = running.train
+        // A circle line is told by the way round it runs.
+        if train.kind == nil, let pattern = model.railways.metro.patterns.first(where: { $0.lineID == train.lineID && $0.direction == train.direction }), let sign = pattern.headsign {
+            return AppLanguage.current == .english ? pattern.englishHeadsign ?? sign : sign
+        }
+        return AppText.text("往 %@", name(train.stops.last?.stationID ?? ""))
+    }
+    var body: some View {
+        let train = running.train
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            if let position = running.position(at: ScheduleClock.now) {
+                let stationIndex = position.atPlatform ? position.previousIndex : position.nextIndex
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        if let kind = train.kind {
+                            RouteBadge(name: kind.localizedName + " " + train.number, tintName: kind.name + " " + train.number, compact: true)
+                        } else if let line = model.railways.metro.line(train.lineID) {
+                            RouteBadge(name: line.code, tintName: line.name, compact: true)
+                        }
+                        Text(destination).font(.caption.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Button {
+                            if model.followingTrain { model.followingTrain = false } else { model.followScheduledTrain(train.id) }
+                            Haptics.toggle(model.followingTrain)
+                        } label: {
+                            Image(systemName: "scope").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(model.followingTrain ? Color.white : Color.accentColor)
+                                .frame(width: 32, height: 32)
+                                .background(model.followingTrain ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
+                                .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.followingTrain)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        .accessibilityLabel(model.followingTrain ? AppText.text("停止跟隨") : AppText.text("跟隨列車"))
+                        .accessibilityIdentifier("map-scheduled-train-follow")
+                    }
+                    HStack {
+                        Text((position.atPlatform ? AppText.text("停靠 · ") : AppText.text("下一站 · ")) + name(train.stops[stationIndex].stationID))
+                            .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        if !position.atPlatform {
+                            // Published to the minute, so counted in minutes.
+                            let countdown = position.secondsToNext < 60 ? AppText.text("即將到站") : AppText.minutes(Int((position.secondsToNext / 60).rounded(.up)))
+                            Text(countdown).font(.subheadline).monospacedDigit().liveNumericText(countdown, countsDown: true)
+                        }
+                    }
+                    Text(train.kind != nil ? AppText.text("時刻表時間，未含誤點")
+                         : train.basis == .timetable ? AppText.text("依公告時刻推算，非即時位置") : AppText.text("依公告班距推算，非即時位置"))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }.mapLabelSurface().animation(reduceMotion ? nil : .smooth(duration: 0.3), value: stationIndex)
+                .accessibilityElement(children: .contain).accessibilityIdentifier("map-scheduled-train-label")
+            }
         }
     }
 }

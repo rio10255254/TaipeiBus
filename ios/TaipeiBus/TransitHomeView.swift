@@ -537,7 +537,7 @@ struct TransitHomeView: View {
                 } == true || model.hasConfirmedOnboardFollow
                 let sameTrain = model.metroTrain(model.selectedTrainID).map { report in
                     planner.activeRide.map { model.metadata.metro.canServe($0, patternID: report.patternID, direction: report.direction, destinationStationID: report.destinationStationID) } == true
-                } ?? false
+                } ?? (model.scheduledTrain(model.selectedTrainID) != nil)
                 if let index = model.walkingMapIndex, !userChangedJourney,
                    planner.selected?.walks.indices.contains(index) == true {
                     if !model.mapWasMoved { model.showWalkOnMap(index) }
@@ -594,7 +594,12 @@ struct TransitHomeView: View {
         }
         .onChange(of: model.mapDismissRevision) { _, _ in
             // In the stop search the station goes back to the list it came from; otherwise its sheet closes.
-            if showSearch { model.returnToBrowse() } else { model.clearSelection(); showDetails = false }
+            if showSearch { model.returnToBrowse() } else {
+                // A tapped train takes the station's place.
+                let train = model.scheduledTrain(model.selectedTrainID)?.id
+                model.clearSelection(); showDetails = false
+                if let train { model.selectedTrainID = train }
+            }
         }
         .onChange(of: model.selectionRevision) { _, _ in
             let wasShowingDetails = showDetails

@@ -60,6 +60,18 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         }, uniquingKeysWith: { a, _ in a })
         setNeedsDisplay()
     }
+    /// Trains drawn from the timetable: the railways, 高雄 and 台中.
+    private var scheduled: [RunningTrain] = []
+    private var scheduledLivery: [String: Float] = [:]
+    func ingestScheduled(_ trains: [RunningTrain], lineColors: [String: String]) {
+        scheduled = trains; scheduledLivery = lineColors.mapValues(Self.packedColor); setNeedsDisplay()
+    }
+    /// 1 when a train of this kind belongs on a map at this zoom, growing in from 0: from afar only the
+    /// high-speed trains, then the expresses, and the locals once their stations can be told apart.
+    private static func presence(_ kind: RailTrainKind?, zoom: Double) -> Double {
+        let from = switch kind { case .hsr?: 7.6; case let kind? where !kind.isLocal: 8.8; case .some: 10.2; case nil: 10.4 }
+        return min(1, max(0, (zoom - from) / 0.5))
+    }
     private var trainLivery: [String: Float] = [:]
     private var patternGeometry: [String: MetroPatternGeometry?] = [:]
     /// Viaducts are static: built once per network and appearance, drawn under the trains.
@@ -226,13 +238,16 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         setNeedsDisplay()
     }
     func pose(id: String, time: TimeInterval, now: Date) -> VehiclePose? {
-        if trainMode { return trains.first { $0.report.id == id }.flatMap { trainPose($0, at: now) } }
+        if trainMode {
+            if let train = scheduled.first(where: { $0.id == id }) { return train.pose(at: ScheduleClock.now) }
+            return trains.first { $0.report.id == id }.flatMap { trainPose($0, at: now) }
+        }
         return motion.pose(id: id, time: time, now: now)
     }
     /// How often this layer wants drawing now, or nil while nothing on it moves.
     func redrawInterval(time: TimeInterval, now: Date) -> CFTimeInterval? {
         if trainMode {
-            guard !trains.isEmpty else { return nil }
+            guard !trains.isEmpty || !scheduled.isEmpty else { return nil }
             // A correction glides at full rate; otherwise trains are redrawn only as often as they
             // move a fraction of a pixel, so a zoomed-out network costs a few frames a second.
             if !reduceMotion, now.timeIntervalSince(trainBlendStarted) < Self.trainBlendSeconds { return 1 / 120 }
@@ -245,7 +260,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     }
     func isAnimating(time: TimeInterval, now: Date) -> Bool {
         if trainMode {
-            if trains.isEmpty {
+            if trains.isEmpty && scheduled.isEmpty {
                 if trainVisible { trainVisible = false; setNeedsDisplay() }
                 return false
             }
@@ -365,7 +380,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         let viewport = mapView.visibleCoordinateBounds
         // A generous geographic margin covers the enlarged city glyphs and a
         // trajectory crossing the edge, without evaluating off-screen bus motion.
-        let marginMeters = max(100, 40 * metersPerWorld / worldSize)
+        let marginMeters = max(trainMode ? 220 : 100, 40 * metersPerWorld / worldSize)
         let latitudeMargin = marginMeters / 111_320
         let longitudeMargin = latitudeMargin / cos(Self.origin.latitude * .pi / 180)
         let bounds = GeoBounds(south: viewport.sw.latitude - latitudeMargin, west: viewport.sw.longitude - longitudeMargin,
@@ -373,21 +388,23 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         let poses = trainMode ? trains.compactMap { trainPose($0, at: Date()) }
             .filter { bounds.contains($0.coordinate) || $0.id == selectedID } : motion.poses(time: time, now: Date(), in: bounds, including: selectedID)
         sampledVehicleCount = poses.count
-        typealias Candidate = (id: String, instance: Instance, point: CGPoint, size: CGFloat, score: Double, detailed: Bool)
+        typealias Candidate = (id: String, instance: Instance, point: CGPoint, size: CGFloat, score: Double, detailed: Bool, key: String)
         var candidates: [Candidate] = []
         candidates.reserveCapacity(poses.count)
         let minimumLength = 5.5 + min(1, max(0, (context.zoomLevel - 11) / 3)) * 1.5
         // At street zoom a train in a tunnel is drawn as a translucent ghost below the street.
         let ghostTunnels = trainMode && context.zoomLevel >= 13.5
-        for pose in poses {
+        /// `part` is a further section of a long train; `sideways` moves it off the centre of the two tracks,
+        /// in widths of the drawn train; `size` shrinks one that is only coming into view.
+        func add(_ pose: VehiclePose, part: Int = 0, sideways: Double = 0, size: Double = 1, livery: Float? = nil) {
             let mercator = pose.coordinate.mercator
-            let east = (mercator.x - origin.x) * metersPerWorld
-            let north = -(mercator.y - origin.y) * metersPerWorld
+            var east = (mercator.x - origin.x) * metersPerWorld
+            var north = -(mercator.y - origin.y) * metersPerWorld
             let up = pose.elevation
             let clip = projection * SIMD4(east, north, up + 1.75, 1)
-            guard clip.w > 0 else { continue }
+            guard clip.w > 0 else { return }
             let ndc = clip / clip.w
-            guard abs(ndc.x) < 1.2, abs(ndc.y) < 1.2 else { continue }
+            guard abs(ndc.x) < 1.2, abs(ndc.y) < 1.2 else { return }
             let screen = CGPoint(x: (ndc.x + 1) * context.size.width / 2,
                                  y: (1 - ndc.y) * context.size.height / 2)
             let selected = pose.id == selectedID
@@ -397,13 +414,36 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             let screenLength = hypot((front.x / front.w - ndc.x) * context.size.width / 2,
                                      (front.y / front.w - ndc.y) * context.size.height / 2)
             let naturalLength = max(0.01, screenLength * 2)
-            let scale = Float(max(1, minimumLength / naturalLength))
+            let scale = Float(max(1, minimumLength / naturalLength) * size)
+            east += cos(angle) * sideways * Double(scale); north -= sin(angle) * sideways * Double(scale)
             let instance = Instance(position: SIMD4(Float(east), Float(north), Float(up), scale),
                                     style: SIMD4(Float(angle), selected ? selectionStrength : emphasized ? selectionStrength * 0.7 : 0,
-                                                 ghostTunnels && up < -3 ? 2 : pose.stale ? 1 : 0, trainMode ? trainLivery[pose.id] ?? Self.packedColor(RouteTint.general) :
+                                                 ghostTunnels && up < -3 ? 2 : pose.stale ? 1 : 0, trainMode ? livery ?? trainLivery[pose.id] ?? Self.packedColor(RouteTint.general) :
                                                     Float(pose.traveledDistance.truncatingRemainder(dividingBy: .pi * 0.98) / 0.49)))
             candidates.append((pose.id, instance, screen, max(22, min(38, screenLength + 8)),
-                               selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, selected || naturalLength >= 18))
+                               selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, selected || naturalLength >= 18, part == 0 ? pose.id : pose.id + "#\(part)"))
+        }
+        for pose in poses { add(pose) }
+        if trainMode, !scheduled.isEmpty {
+            let now = ScheduleClock.now
+            // How much a model is enlarged here: the same rule as in `add`, for the flat middle of the view.
+            let enlarged = max(1, minimumLength / (12 * worldSize / metersPerWorld))
+            for train in scheduled {
+                let chosen = train.id == selectedID || emphasizedIDs.contains(train.id)
+                let presence = chosen ? 1 : Self.presence(train.train.kind, zoom: context.zoomLevel)
+                guard presence > 0, let pose = train.pose(at: now), bounds.contains(pose.coordinate) || train.id == selectedID else { continue }
+                // Trains pass each other on the left of the railways' two tracks and on the right of the metros'.
+                let sideways = train.train.kind != nil ? -1.9 : 1.9, livery = scheduledLivery[train.train.lineID] ?? Self.packedColor(RouteTint.general)
+                // One model is 38 m of train: up close a long train is several of them, each on its own bit of track.
+                let section = 38.4 * enlarged, count = max(1, min(8, Int((train.train.length / section).rounded())))
+                for part in 0..<count {
+                    // The middle one comes first: the card and the camera hold on to it.
+                    let place = part % 2 == 1 ? Double(part + 1) / 2 : -Double(part) / 2
+                    let shift = (place - (count % 2 == 0 ? 0.5 : 0)) * section
+                    guard let piece = shift == 0 ? pose : train.pose(at: now, offset: shift) else { continue }
+                    add(piece, part: part, sideways: sideways, size: 0.55 + 0.45 * presence, livery: livery)
+                }
+            }
         }
         // How far the vehicles on screen actually moved since the last redraw: the next one comes
         // when the fastest has moved about 0.4 pt, which still looks continuous. A bus at a light,
@@ -413,11 +453,11 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         var fastest = 0.0
         if elapsed > 0.001, elapsed < 2 {
             for candidate in candidates {
-                guard let before = lastPoints[candidate.id] else { continue }
+                guard let before = lastPoints[candidate.key] else { continue }
                 fastest = max(fastest, hypot(candidate.point.x - before.x, candidate.point.y - before.y) / elapsed)
             }
         }
-        lastPoints = Dictionary(candidates.map { ($0.id, $0.point) }, uniquingKeysWith: { first, _ in first })
+        lastPoints = Dictionary(candidates.map { ($0.key, $0.point) }, uniquingKeysWith: { first, _ in first })
         let interval = fastest > 0 ? min(0.5, max(1 / 120, 0.4 / fastest)) : 0.5
         if trainMode { trainsOnScreen = candidates.count; lastTrainDraw = drawn; trainRedrawInterval = interval }
         else { busesOnScreen = candidates.count; lastBusDraw = drawn; busRedrawInterval = interval }
@@ -426,15 +466,16 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         let eligible = candidates.filter(\.detailed)
         let detailed = eligible.count <= Self.maximumDetailed ? eligible :
             Array(eligible.sorted { $0.score < $1.score }.prefix(Self.maximumDetailed))
-        let detailedIDs = Set(detailed.map(\.id))
+        let detailedIDs = Set(detailed.map(\.key))
         let compact = detailedIDs.isEmpty ? candidates.map(\.instance) :
-            candidates.compactMap { detailedIDs.contains($0.id) ? nil : $0.instance }
+            candidates.compactMap { detailedIDs.contains($0.key) ? nil : $0.instance }
         hitPoints = candidates.map { ($0.id, $0.point, $0.size) }
         var instances = compact + detailed.map(\.instance)
         let selected = candidates.first { $0.id == selectedID }
         onSelectedPoint?(selected?.point)
         let selectedOffset = instances.count * MemoryLayout<Instance>.stride
-        if let selected { instances.append(selected.instance) }
+        let selectedParts = candidates.filter { $0.id == selectedID }.map(\.instance)
+        instances += selectedParts
         let bytesNeeded = max(1, instances.count) * MemoryLayout<Instance>.stride
         if instanceBuffers[slot].length < bytesNeeded {
             guard let device = mapView.backendResource().device,
@@ -535,14 +576,14 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                 uniforms.mode.x = 1
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
                 encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount, instanceCount: 1)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount, instanceCount: selectedParts.count)
             }
             uniforms.mode.x = 2
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             encoder.setRenderPipelineState(outlinePipeline)
             encoder.setVertexBuffer(outlineBuffer, offset: 0, index: 0)
-            encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: outlineCount, instanceCount: 1)
+            encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: outlineCount, instanceCount: selectedParts.count)
         }
         renderedVehicleCount = candidates.count
         compactVehicleCount = compact.count

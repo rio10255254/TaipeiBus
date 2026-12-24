@@ -83,6 +83,14 @@ actor RailTimetableStore {
         }
         return Array(found.sorted { $0.departure < $1.departure }.prefix(limit))
     }
+    /// The timetables of the trains running at `date`; the evening before still runs after midnight.
+    func tables(at date: Date) async -> [RailTimetable] {
+        var found: [RailTimetable] = []
+        for offset in BusServiceWindow.secondsOfDay(at: date) < 4 * 3_600 ? [-1, 0] : [0] {
+            if let table = await table(RailTimetable.day(date, offset: offset)) { found.append(table) }
+        }
+        return found
+    }
     /// Every train around `date`: its day, with the evening before or the next morning when the trip may reach them.
     func planner(network: RailNetwork, at date: Date) async -> RailPlanner? {
         guard !network.stations.isEmpty else { return nil }
@@ -97,6 +105,38 @@ actor RailTimetableStore {
         let value = RailPlanner(network: network, timetables: found)
         if found.count == days.count { planner = (key, value) }
         return value
+    }
+}
+
+/// The moment the scheduled trains are drawn for: now, except in the interface checks, which run at any hour.
+enum ScheduleClock {
+#if DEBUG
+    static let shift: TimeInterval = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "--preview-train-hour"), arguments.indices.contains(at + 1), let hour = Double(arguments[at + 1]) else { return 0 }
+        return hour * 3_600 - BusServiceWindow.secondsOfDay(at: Date())
+    }()
+    static var now: Date { Date().addingTimeInterval(shift) }
+#else
+    static var now: Date { Date() }
+#endif
+}
+
+/// The trains running by the timetable, worked out off the main thread.
+actor ScheduleStore {
+    static let shared = ScheduleStore()
+    private var board: (key: String, value: ScheduleBoard, complete: Bool, builtAt: Date)?
+
+    func running(metro: MetroNetwork, rail: RailNetwork, at date: Date) async -> [RunningTrain] {
+        let early = BusServiceWindow.secondsOfDay(at: date) < 4 * 3_600
+        let days = early ? [date.addingTimeInterval(-86_400), date] : [date]
+        let key = ([metro.generatedAt, String(metro.heightProfiles.count), String(rail.stations.count)] + days.map { RailTimetable.day($0) }).joined(separator: "|")
+        // Without the railways' timetable the metros still run; it is asked for again every few minutes.
+        if let board, board.key == key, board.complete || date.timeIntervalSince(board.builtAt) < 300 { return board.value.running(at: date) }
+        let tables = rail.stations.isEmpty ? [] : await RailTimetableStore.shared.tables(at: date)
+        let value = ScheduleBoard(metro: metro, rail: rail, timetables: tables, days: days)
+        board = (key, value, tables.contains { $0.day == RailTimetable.day(date) }, date)
+        return value.running(at: date)
     }
 }
 

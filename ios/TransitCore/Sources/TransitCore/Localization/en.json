@@ -1244,5 +1244,7 @@
   "用地圖開車導航到%@": "Driving directions to %@",
   "開車導航": "Drive",
   "票價較低": "Lower fare",
-  "前往「%@」，搭 %@。": "Go to %@ and take %@."
+  "前往「%@」，搭 %@。": "Go to %@ and take %@.",
+  "依公告時刻推算，非即時位置": "Placed by published times, not live",
+  "依公告班距推算，非即時位置": "Placed by published frequency, not live"
 }
