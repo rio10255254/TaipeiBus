@@ -1012,6 +1012,8 @@ final class TransitAppModel: ObservableObject {
     @Published var stationMapResults: [Station] = []
     private var browseQuery = ""
     private(set) var mapCenter: Coordinate?
+    /// Whether the map is over a city whose buses the app follows; elsewhere their feed is nobody's concern.
+    @Published private(set) var mapShowsBuses = true
     @Published private(set) var favorites: Set<String>
     @Published private(set) var recentStationIDs: [String]
     @Published private(set) var recentRouteIDs: [String]
@@ -1346,7 +1348,8 @@ final class TransitAppModel: ObservableObject {
         if selectedStation.map({ $0.mode != .bus }) == true || selectedRoute.map({ $0.mode != .bus }) == true {
             return (false, false)
         }
-        return (true, selectedStation != nil || selectedRoute != nil)
+        let chosen = selectedStation != nil || selectedRoute != nil
+        return (chosen || mapShowsBuses, chosen)
     }
     private func applyLiveSettings(_ packet: LiveSettingsPacket) async {
         guard packet.settings.revision >= liveSettings.revision else { return }
@@ -1491,6 +1494,9 @@ final class TransitAppModel: ObservableObject {
     }
     func mapCenterChanged(_ point: Coordinate) {
         mapCenter = point
+        let catalog = RegionCatalog.shared
+        let buses = catalog.region(at: point).map { !catalog.sources(.bus, in: $0).isEmpty } ?? false
+        if buses != mapShowsBuses { mapShowsBuses = buses }
         if stationBrowsing, stationBrowseCenter.map({ $0.distance(to: point) > 30 }) ?? true { stationBrowseCenter = point }
     }
     func browseNearMe() {

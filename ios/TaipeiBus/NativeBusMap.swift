@@ -482,8 +482,11 @@ struct NativeBusMap: UIViewRepresentable {
                 DispatchQueue.main.async { [weak self] in self?.overlay.update(global, zoom: mapView.zoomLevel) }
             }
             style.addLayer(rail); trains = rail
-            // An elevated track is drawn as a solid: the station to board at is named over it, not under it.
+            // An elevated track is drawn as a solid: its stations are named over it, not under it.
             // The topmost layer is placed first, so the exit sign keeps its spot and the name moves aside.
+            for id in ["rail-station-names-minor", "rail-station-names-major", "metro-station-names"] {
+                if let names = style.layer(withIdentifier: id) { style.removeLayer(names); style.addLayer(names) }
+            }
             style.addLayer(localNames); style.addLayer(tripNames); style.addLayer(entranceSigns)
             installBikes(style)
             stationSource = addStationLayer(id: "selected-station", style: style)
