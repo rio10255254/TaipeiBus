@@ -57,11 +57,12 @@ vertex BusFragment busVertex(uint vertexID [[vertex_id]], uint instanceID [[inst
         local.yz = float2(pc * local.y - ps * local.z, ps * local.y + pc * local.z);
         normal.yz = float2(pc * normal.y - ps * normal.z, ps * normal.y + pc * normal.z);
     }
-    // A train seen from afar is drawn wider than life, on a plate of its line's colour that slides
-    // back under it up close. Its extra width travels in style.z: below 0, or past 2 in a tunnel.
+    // A train seen from afar is drawn wider than life. Its extra width travels in style.z: below 0, or
+    // past 2 in a tunnel. The round ends grow with it.
     if (bus.style.w > 15.5) {
-        local.x *= 1.0 + max(0.0, bus.style.z >= 2.0 ? bus.style.z - 2.0 : -bus.style.z);
-        if (v.normal.w > 3.5 && v.normal.w < 4.5 && uniforms.mode.x == 0) { local.xy *= mix(0.6, 1.0, uniforms.mode.y); }
+        const float broad = 1.0 + max(0.0, bus.style.z >= 2.0 ? bus.style.z - 2.0 : -bus.style.z);
+        local.x *= broad;
+        if (uniforms.mode.x == 0 && uniforms.mode.y > 0) { local.y += v.position.w * broad; }
     }
     // Local east/north/up, clockwise bearing. Camera handles pitch, rotation and scale.
     float3 p = float3(c * local.x + s * local.y, -s * local.x + c * local.y, local.z) + bus.position.xyz;
@@ -118,10 +119,12 @@ fragment float4 busFragment(BusFragment in [[stage_in]], constant BusUniforms &u
     // it read as vehicles rather than as gray road texture on the city map.
     if (uniforms.mode.x == 0 && uniforms.mode.y > 0) {
         if (in.tint.x >= 0) {
-            // Distant trains turn white on a rim of their line's colour: drawn in that colour alone
-            // they would vanish into the line they run on.
-            color = in.material > 3.5 && !saloon ? in.tint * (uniforms.viewDirection.w > 0 ? 0.9 : 0.72)
-                                      : mix(color, float3(1.04) * diffuse, uniforms.mode.y * 0.92);
+            // Distant trains are quiet grey bars; a hairline of the map's own ground parts them from their
+            // line, and turns blue round the chosen one.
+            const bool night = uniforms.viewDirection.w > 0;
+            const float3 ground = night ? float3(0.09, 0.10, 0.12) : float3(0.97);
+            color = in.material > 3.5 ? mix(ground, night ? float3(0.24, 0.64, 0.96) : float3(0.12, 0.46, 0.96), in.selection)
+                                      : (night ? float3(0.68, 0.70, 0.74) : float3(0.46, 0.48, 0.52)) * diffuse;
         } else {
             const float3 flow = uniforms.viewDirection.w > 0 ? float3(0.56, 0.69, 0.86) : float3(0.38, 0.53, 0.73);
             color = mix(color, flow * diffuse, uniforms.mode.y * 0.6);

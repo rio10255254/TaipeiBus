@@ -34,9 +34,10 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                     }
                     ranges.append((group.lineID, start..<vertices.count))
                 }
+                let built = vertices, stretches = ranges
                 DispatchQueue.main.async {
                     guard let self, self.structureKey == key else { return }
-                    self.structureVertices = vertices; self.structureRanges = ranges; self.structureBuffer = nil; self.structureCount = 0
+                    self.structureVertices = built; self.structureRanges = stretches; self.structureBuffer = nil; self.structureCount = 0
                     self.setNeedsDisplay()
                 }
             }
@@ -437,8 +438,8 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         let minimumLength = 5.5 + min(1, max(0, (context.zoomLevel - 11) / 3)) * 1.5
         // At street zoom a train in a tunnel is drawn as a translucent ghost.
         let ghostTunnels = trainMode && context.zoomLevel >= 15
-        // From afar a true-to-scale train is a hairline on its own line: it is widened to about 5.5 pt,
-        // and narrows to life size by the zoom where the viaducts stand up.
+        // From afar a true-to-scale train is a hairline on its own line: it is widened to a little more than
+        // that line, and narrows to life size by the zoom where the viaducts stand up.
         var widen = 1.0
         // How much a vehicle is enlarged in the flat middle of the view. At life size the real cars take over.
         let enlarged = max(1, minimumLength / (12 * worldSize / metersPerWorld)), close = trainMode && enlarged <= 1
@@ -446,7 +447,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         if trainMode {
             let perMeter = worldSize / metersPerWorld, natural = 2.8 * perMeter * max(1, minimumLength / (12 * perMeter))
             let near = min(1, max(0, (context.zoomLevel - 14) / 1.6))
-            widen = max(1, ((4.2 + 1.3 * min(1, max(0, context.zoomLevel - 11))) * (1 - near) + natural * near) / natural)
+            widen = max(1, ((3.2 + 0.5 * min(3, max(0, context.zoomLevel - 11))) * (1 - near) + natural * near) / natural)
         }
         /// `part` is a further section of a long train; `sideways` moves it off the centre of the two tracks,
         /// in widths of the drawn train; `size` shrinks one that is only coming into view.
@@ -485,7 +486,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                                selected ? -1 : ndc.x * ndc.x + ndc.y * ndc.y, trainMode ? model >= 0 : selected || naturalLength >= 18, part == 0 ? pose.id : pose.id + "#\(part)", model))
         }
         /// A whole train on its own bit of track. Up close every car stands on its two bogies, so the train
-        /// bends round a curve; from afar it is one plain model of 38 m, or several for a long one.
+        /// bends round a curve; from afar it is one plain bar of 38 m, or several joined end to end for a long one.
         func addTrain(_ id: String, _ style: TrainStyle, cars: Int, sideways: Double, size: Double = 1, livery: Float?, doors: Double, at pose: (Double) -> VehiclePose?) {
             if close {
                 // The middle one comes first: the card and the camera hold on to it.
@@ -502,7 +503,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             let section = 38.4 * enlarged, count = max(1, min(8, Int((style.length(cars) / section).rounded())))
             for part in 0..<count {
                 let place = part % 2 == 1 ? Double(part + 1) / 2 : -Double(part) / 2
-                guard let piece = pose((place - (count % 2 == 0 ? 0.5 : 0)) * section) else { continue }
+                guard let piece = pose((place - (count % 2 == 0 ? 0.5 : 0)) * section * size) else { continue }
                 add(piece, part: part, sideways: sideways, size: size, livery: livery)
             }
         }
@@ -614,15 +615,16 @@ final class NativeBusLayer: MLNCustomStyleLayer {
                 encoder.setVertexBuffer(structureBuffer, offset: 0, index: 0)
                 encoder.setVertexBytes(&identity, length: MemoryLayout<Instance>.stride, index: 2)
                 // Focused lines first so faded viaducts behind them never punch through.
-                let ordered = structureRanges.sorted { (focusLineIDs.contains($0.lineID) ? 0 : 1) < (focusLineIDs.contains($1.lineID) ? 0 : 1) }
-                for group in ordered where group.range.upperBound <= structureCount {
-                    let inFocus = focusLineIDs.isEmpty || focusLineIDs.contains(group.lineID)
+                let stretches = structureRanges, focus = focusLineIDs
+                for focused in focus.isEmpty ? [true] : [true, false] { for group in stretches where group.range.upperBound <= structureCount {
+                    let inFocus = focus.isEmpty || focus.contains(group.lineID)
+                    guard inFocus == focused else { continue }
                     var structureUniforms = uniforms
                     structureUniforms.mode = SIMD4(0, 0, 1, fade * (dimmed ? 0.45 : 1) * (inFocus ? 1 : 0.25))
                     encoder.setVertexBytes(&structureUniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
                     encoder.setFragmentBytes(&structureUniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
                     encoder.drawPrimitives(type: .triangle, vertexStart: group.range.lowerBound, vertexCount: group.range.count, instanceCount: 1)
-                }
+                } }
             }
         }
         if trainMode, context.zoomLevel >= 12.5, !railStretches.isEmpty {
@@ -718,8 +720,8 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             }
         }
         encoder.setCullMode(.none)
-        // Up close a chosen train stands on a band of light instead of in a frame.
-        if selected != nil, !close {
+        // A chosen train stands on a band of light up close and wears a blue rim from afar, instead of a frame.
+        if selected != nil, !trainMode {
             encoder.setVertexBuffer(buffer, offset: selectedOffset, index: 2)
             uniforms.mode.x = 2
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
@@ -864,32 +866,34 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         return vertices
     }
 
-    /// A train from afar: four plain cars on a plate of the line's colour. Up close `TrainModels` draws the real one.
+    /// A train from afar: one slim grey bar with round ends on a hairline rim. Up close `TrainModels` draws the
+    /// real one. `position.w` is how far a point reaches past the straight part: the shader widens it with
+    /// the bar, so the ends stay half circles and the bars of a long train meet in smooth joints.
     private func trainMesh() -> [Vertex] {
         var vertices: [Vertex] = []
-        func quad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, shade: SIMD3<Float>) {
-            let n = simd_normalize(simd_cross(b - a, c - a))
-            for p in [a, b, c, a, c, d] {
-                vertices.append(Vertex(position: SIMD4(p.x, p.y, p.z, 0), normal: SIMD4(n.x, n.y, n.z, 0), color: SIMD4(shade.x, shade.y, shade.z, 1)))
+        let straight: Float = 18.6, half: Float = 1.4, steps = 7
+        // Round the outline: a half circle at the front, then one at the back.
+        let outline = (0..<(2 * steps + 2)).map { i -> (across: Float, along: Float, end: Float) in
+            let front = i <= steps, angle = Float(front ? i : i - 1) * .pi / Float(steps)
+            return (cos(angle), sin(angle), front ? straight : -straight)
+        }
+        func point(_ i: Int, _ radius: Float, _ z: Float, lift: Float, material: Float = 0) -> Vertex {
+            let p = outline[i % outline.count], n = simd_normalize(SIMD3(p.across * (1 - lift), p.along * (1 - lift), lift))
+            return Vertex(position: SIMD4(p.across * radius, p.end, z, p.along * radius), normal: SIMD4(n.x, n.y, n.z, material), color: SIMD4(0.6, 0.6, 0.6, 1))
+        }
+        func lid(_ radius: Float, _ z: Float, material: Float = 0) {
+            for i in 1..<(outline.count - 1) { vertices += [0, i, i + 1].map { point($0, radius, z, lift: 1, material: material) } }
+        }
+        for i in outline.indices {
+            for (low, high) in [((half, Float(0.35), Float(0)), (half, Float(2.7), Float(0.35))), ((half, 2.7, 0.35), (half * 0.78, 3.35, 1))] {
+                let a = point(i, low.0, low.1, lift: low.2), b = point(i + 1, low.0, low.1, lift: low.2)
+                let c = point(i + 1, high.0, high.1, lift: high.2), d = point(i, high.0, high.1, lift: high.2)
+                vertices += [a, b, c, a, c, d]
             }
         }
-        let top = SIMD3<Float>(0.74, 0.76, 0.79), side = SIMD3<Float>(0.60, 0.62, 0.66), end = SIMD3<Float>(0.52, 0.54, 0.58)
-        let carLength: Float = 9.0, gap: Float = 0.6, halfWidth: Float = 1.4, floor: Float = 0.35, roof: Float = 3.35
-        let total = carLength * 4 + gap * 3
-        for car in 0..<4 {
-            let y0 = -total / 2 + Float(car) * (carLength + gap), y1 = y0 + carLength
-            let p = { (x: Float, y: Float, z: Float) in SIMD3<Float>(x, y, z) }
-            quad(p(-halfWidth, y0, roof), p(halfWidth, y0, roof), p(halfWidth, y1, roof), p(-halfWidth, y1, roof), shade: top)
-            quad(p(halfWidth, y0, floor), p(halfWidth, y1, floor), p(halfWidth, y1, roof), p(halfWidth, y0, roof), shade: side)
-            quad(p(-halfWidth, y1, floor), p(-halfWidth, y0, floor), p(-halfWidth, y0, roof), p(-halfWidth, y1, roof), shade: side)
-            quad(p(halfWidth, y1, floor), p(-halfWidth, y1, floor), p(-halfWidth, y1, roof), p(halfWidth, y1, roof), shade: end)
-            quad(p(-halfWidth, y0, floor), p(halfWidth, y0, floor), p(halfWidth, y0, roof), p(-halfWidth, y0, roof), shade: end)
-        }
-        // The plate; material 4 takes the line's colour.
-        let x = halfWidth + 0.62, y = total / 2 + 2, z = floor + 0.02
-        for corner in [(-x, -y), (x, -y), (x, y), (-x, -y), (x, y), (-x, y)] {
-            vertices.append(Vertex(position: SIMD4(corner.0, corner.1, z, 0), normal: SIMD4(0, 0, 1, 4), color: SIMD4(0.5, 0.5, 0.5, 1)))
-        }
+        lid(half * 0.78, 3.35)
+        // The rim; material 4.
+        lid(half + 0.4, 0.37, material: 4)
         return vertices
     }
     private func bodyRing(width: Float, length: Float, z: Float, y: Float = 0) -> [SIMD3<Float>] {
@@ -899,7 +903,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     }
 
     private func outline() -> [Vertex] {
-        let lower = bodyRing(width:trainMode ? 2.9 : 2.56,length:trainMode ? 37.9 : 11.81,z:trainMode ? 0.35 : 0.43), upper = bodyRing(width:trainMode ? 2.9 : 2.32,length:trainMode ? 37.9 : 11.56,z:trainMode ? 3.35 : 3.42)
+        let lower = bodyRing(width:2.56,length:11.81,z:0.43), upper = bodyRing(width:2.32,length:11.56,z:3.42)
         var edges: [(SIMD3<Float>,SIMD3<Float>)] = []
         for i in 0..<8 {
             edges.append((lower[i],lower[(i+1)%8])); edges.append((upper[i],upper[(i+1)%8]))
