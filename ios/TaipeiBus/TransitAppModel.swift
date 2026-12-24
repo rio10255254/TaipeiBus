@@ -913,6 +913,12 @@ final class TransitAppModel: ObservableObject {
             return (running, next.date)
         }.min { $0.1 < $1.1 }?.0
     }
+    /// Lets go of a tapped timetable train; the one the rider is on stays.
+    func releaseScheduledTrain() -> Bool {
+        guard boardedAt == nil, scheduledTrain(selectedTrainID) != nil else { return false }
+        selectedTrainID = nil; followingTrain = false
+        return true
+    }
     /// The camera follows a train by its timetable. Pro, or one of today's free trials.
     func followScheduledTrain(_ id: String, userInitiated: Bool = true) {
         guard scheduledTrain(id) != nil else { return }

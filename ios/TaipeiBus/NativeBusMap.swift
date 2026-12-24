@@ -2353,9 +2353,7 @@ struct NativeBusMap: UIViewRepresentable {
         /// selected stop, route or bus. A tap on empty map clears the current place.
         private func selectPlace(at point: CGPoint, map: MLNMapView) {
             // Tapping away from a timetable train closes its card.
-            if model.scheduledTrain(model.selectedTrainID) != nil, model.boardedAt == nil {
-                model.selectedTrainID = nil; model.followingTrain = false; return
-            }
+            if model.releaseScheduledTrain() { return }
             let browsing = model.selectedStationID == nil && model.selectedRouteID == nil &&
                 model.selectedVehicleID == nil && model.planner.selected == nil && !model.cityFleetMode
             // A station is a light selection, like a place or a YouBike dock: tapping empty map lets go of it.
