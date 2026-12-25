@@ -1004,7 +1004,8 @@ private struct JourneyDockHeader: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 2) {
                 Text(planner.destination?.localizedName ?? AppText.text("目的地")).liveFont(.headline, weight: .bold).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                if let option = planner.selected {
+                // Once there, nothing remains to count down under the banner's 「已抵達」.
+                if let option = planner.selected, !planner.arrived {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         if let duration = model.journeyDuration(option, at: timeline.date) {
                             let label = summary(duration)

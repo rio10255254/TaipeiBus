@@ -465,9 +465,10 @@ struct NativeBusMap: UIViewRepresentable {
             destinationNames.text = NSExpression(forKeyPath: "name")
             destinationNames.textFontSize = NSExpression(forConstantValue: 12)
             destinationNames.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-            // Above the flag, which stands 34 points tall on its place.
+            // Above the flag, which stands 34 points tall on its place. An offset, unlike a translation, also
+            // moves the space the name reserves, so shop names give way to it.
             destinationNames.textAnchor = NSExpression(forConstantValue: "bottom")
-            destinationNames.textTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -37)))
+            destinationNames.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -3.1)))
             style.insertLayer(destinationNames, above: waypointNames)
 
             let layer = NativeBusLayer(identifier: "native-buses")
