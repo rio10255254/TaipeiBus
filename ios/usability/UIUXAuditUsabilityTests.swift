@@ -190,8 +190,13 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         tap(button("map-location"), "recentre"); settle(3)
         if tap(nearest, "nearby stop shortcut", timeout: 30) {
             settle(3.5); review("audit-01j-nearby-stop-on-map")
+            let folded = app.descendants(matching: .any).matching(identifier: "map-station-inline-label").firstMatch.frame
             if tap(button("map-station-expand"), "station label: expand", timeout: 8) {
                 settle(1.5); review("audit-01k-station-label-expanded")
+                // Opened, the label grows upward; its pin below stays in view.
+                let lowest = button("map-station-details").frame.maxY
+                note("the opened label stays clear of its pin", lowest <= folded.maxY + 14, "bottom \(lowest), folded \(folded.maxY)")
+                XCTAssertLessThanOrEqual(lowest, folded.maxY + 14, "The opened label must not cover the stop's pin")
                 if tap(button("map-station-details"), "station label: details", timeout: 5) {
                     settle(3); review("audit-01l-station-details-sheet")
                     tap(button("transit-details-close"), "close station details", timeout: 5); settle(1.5)

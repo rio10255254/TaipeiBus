@@ -465,7 +465,9 @@ struct NativeBusMap: UIViewRepresentable {
             destinationNames.text = NSExpression(forKeyPath: "name")
             destinationNames.textFontSize = NSExpression(forConstantValue: 12)
             destinationNames.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-            destinationNames.textTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -16)))
+            // Above the flag, which stands 34 points tall on its place.
+            destinationNames.textAnchor = NSExpression(forConstantValue: "bottom")
+            destinationNames.textTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -37)))
             style.insertLayer(destinationNames, above: waypointNames)
 
             let layer = NativeBusLayer(identifier: "native-buses")

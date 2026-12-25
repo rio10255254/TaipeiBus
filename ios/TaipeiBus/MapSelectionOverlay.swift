@@ -98,12 +98,14 @@ struct MapContextLabels: View {
                         Haptics.selection()
                     }, showDetails: showDetails)
                     .equatable().frame(width: width).fixedSize(horizontal: false, vertical: true)
-                    .background { GeometryReader { body in Color.clear.preference(key: MapLabelSizeKey.self, value: body.size) } }
+                    // Measured on the label itself, so opening it moves it up and never down over its pin.
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        if size.height > 0, abs(size.height - labelSize.height) > 0.5 { labelSize = size }
+                    }
                     .position(x: placement.midX, y: placement.midY)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
         }
-        .onPreferenceChange(MapLabelSizeKey.self) { size in if size.height > 0, abs(size.height - labelSize.height) > 0.5 { labelSize = size } }
         .onChange(of: model.mapLabelStation?.id) { _, _ in expandedStationID = nil }
         .onChange(of: overlay.compactStation) { _, compact in if compact { expandedStationID = nil } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: overlay.windowPoint != nil)
@@ -344,9 +346,4 @@ private struct MapLabelSurface: ViewModifier {
 }
 private extension View {
     func mapLabelSurface() -> some View { modifier(MapLabelSurface()) }
-}
-
-private struct MapLabelSizeKey: PreferenceKey {
-    static let defaultValue: CGSize = .zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }

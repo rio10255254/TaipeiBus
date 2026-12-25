@@ -21,8 +21,10 @@ public enum MetroStructureMesh {
                                 lineColor: (MetroLine) -> (Float, Float, Float)) -> [Vertex] {
         viaductsByLine(network: network, origin: origin, metersPerWorld: metersPerWorld, lineColor: lineColor).flatMap(\.vertices)
     }
-    /// The same mesh grouped per line, so a line out of focus can be drawn faded.
+    /// The same mesh grouped per line, so a line out of focus can be drawn faded. Like the railways', a deck is
+    /// concrete with the line's colour along both edges: a 15 m bar of colour hid the station it belonged to.
     public static func viaductsByLine(network: MetroNetwork, origin: Coordinate, metersPerWorld: Double,
+                                      concrete: (Float, Float, Float) = concreteSide,
                                       lineColor: (MetroLine) -> (Float, Float, Float)) -> [(lineID: String, vertices: [Vertex])] {
         var groups: [String: [Vertex]] = [:]
         let base = origin.mercator
@@ -67,7 +69,8 @@ public enum MetroStructureMesh {
                 let nearStation = geometry.stationAlong.contains { abs($0 - (from + to) / 2) < 75 }
                 let half = (nearStation ? stationDeckWidth : deckWidth) / 2
                 let lx = -uy * half, ly = ux * half
-                deck(&vertices, a: pa, b: pb, h0: h0, h1: h1, side: (lx, ly), stripe: stripe)
+                deck(&vertices, a: pa, b: pb, h0: h0, h1: h1, side: (lx, ly), stripe: stripe,
+                     top: concrete, tracks: nearStation ? deckWidth / stationDeckWidth : 1, edge: 1.4 / half)
                 pierDebt += length
                 while pierDebt >= pierSpacing {
                     pierDebt -= pierSpacing
@@ -160,30 +163,26 @@ public enum MetroStructureMesh {
                               r: color.0, g: color.1, b: color.2, material: material))
         }
     }
-    /// Piers stay neutral concrete so the coloured deck reads as the line.
+    /// Piers stay neutral concrete so the coloured edges read as the line.
     public static let concreteSide: (Float, Float, Float) = (0.80, 0.81, 0.83)
 
     private static func deck(_ out: inout [Vertex], a: (Double, Double), b: (Double, Double), h0: Double, h1: Double,
                              side: (Double, Double), stripe: (Float, Float, Float),
-                             top: (Float, Float, Float)? = nil, tracks: Double = 1, edge: Double = 0) {
+                             top: (Float, Float, Float), tracks: Double, edge: Double) {
         let (lx, ly) = side
         let length = max(0.01, hypot(lx, ly))
         let left = (lx / length, ly / length, 0.0), right = (-lx / length, -ly / length, 0.0)
         // On the lowest part of a ramp the deck rests on the embankment rather than below the street.
         let floor0 = max(0, h0 - deckDepth), floor1 = max(0, h1 - deckDepth)
         func p(_ point: (Double, Double), _ s: Double, _ z: Double) -> (Double, Double, Double) { (point.0 + lx * s, point.1 + ly * s, z) }
-        // The deck is the line itself lifted into the air: its colour, a little lighter on top.
-        let surface = (stripe.0 + (1 - stripe.0) * 0.25, stripe.1 + (1 - stripe.1) * 0.25, stripe.2 + (1 - stripe.2) * 0.25)
         let shade = (stripe.0 * 0.7, stripe.1 * 0.7, stripe.2 * 0.7)
         func strip(_ from: Double, _ to: Double, _ color: (Float, Float, Float)) {
             quad(&out, [p(a, to, h0), p(b, to, h1), p(b, from, h1), p(a, from, h0)], normal: (0, 0, 1), color: color)
         }
-        if let top {
-            let platform = (top.0 + (1 - top.0) * 0.22, top.1 + (1 - top.1) * 0.22, top.2 + (1 - top.2) * 0.22), bed = min(tracks, 1 - edge)
-            strip(-bed, bed, top)
-            if bed < 1 - edge { strip(bed, 1 - edge, platform); strip(edge - 1, -bed, platform) }
-            strip(1 - edge, 1, stripe); strip(-1, edge - 1, stripe)
-        } else { strip(-1, 1, surface) }
+        let platform = (top.0 + (1 - top.0) * 0.22, top.1 + (1 - top.1) * 0.22, top.2 + (1 - top.2) * 0.22), bed = min(tracks, 1 - edge)
+        strip(-bed, bed, top)
+        if bed < 1 - edge { strip(bed, 1 - edge, platform); strip(edge - 1, -bed, platform) }
+        strip(1 - edge, 1, stripe); strip(-1, edge - 1, stripe)
         for (s, normal) in [(1.0, left), (-1.0, right)] {
             quad(&out, [p(a, s, h0), p(b, s, h1), p(b, s, floor1), p(a, s, floor0)], normal: normal, color: stripe)
         }

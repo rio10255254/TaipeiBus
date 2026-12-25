@@ -20,12 +20,12 @@ final class NativeBusLayer: MLNCustomStyleLayer {
         if key != structureKey {
             structureKey = key
             let metersPerWorld = Self.circumference * cos(Self.origin.latitude * .pi / 180)
-            let dark = darkAppearance
+            let dark = darkAppearance, concrete = Self.concrete(dark)
             let colors = Dictionary(network.lines.map { ($0.id, Self.rgb(RouteTint.mapHex(for: $0.name, dark: dark))) }, uniquingKeysWith: { a, _ in a })
             // About a hundred thousand vertices: built off the main thread, swapped in when ready.
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var vertices: [Vertex] = [], ranges: [(lineID: String, range: Range<Int>)] = []
-                for group in MetroStructureMesh.viaductsByLine(network: network, origin: Self.origin, metersPerWorld: metersPerWorld, lineColor: { line in
+                for group in MetroStructureMesh.viaductsByLine(network: network, origin: Self.origin, metersPerWorld: metersPerWorld, concrete: concrete, lineColor: { line in
                     colors[line.id] ?? (0.12, 0.44, 0.82)
                 }) {
                     let start = vertices.count
@@ -95,6 +95,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
     private var railBuffers: [String: (buffer: MTLBuffer, count: Int)] = [:]
     private var railPending: Set<String> = []
     private var railKey = ""
+    private static func concrete(_ dark: Bool) -> (Float, Float, Float) { rgb(dark ? "#4A4D53" : "#D5D8DC") }
     private func ingestRail(_ network: RailNetwork) {
         let key = "\(network.lines.count):\(network.stations.count):\(darkAppearance)"
         guard key != railKey else { return }
@@ -117,7 +118,7 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             railPending.formUnion(missing.map(\.id))
             let key = railKey, dark = darkAppearance
             let fast = Self.rgb(RouteTint.railHex(highSpeed: true, dark: dark)), slow = Self.rgb(RouteTint.railHex(highSpeed: false, dark: dark))
-            let concrete = Self.rgb(dark ? "#4A4D53" : "#D5D8DC")
+            let concrete = Self.concrete(dark)
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let built = missing.compactMap { stretch -> (String, MTLBuffer, Int)? in
                     let vertices = MetroStructureMesh.viaduct(stretch, metersPerWorld: metersPerWorld, color: stretch.isHighSpeed ? fast : slow, concrete: concrete).map { v in

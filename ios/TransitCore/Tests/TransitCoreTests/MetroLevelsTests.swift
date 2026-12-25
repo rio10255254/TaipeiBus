@@ -102,6 +102,15 @@ extension MetroLevelsTests {
         XCTAssertLessThan(mesh.count * 48, 12_000_000, "Static mesh stays a few megabytes")
         XCTAssertTrue(mesh.allSatisfy { $0.z >= -0.01 && $0.z < 40 }, "Viaducts are above ground")
         XCTAssertTrue(mesh.contains { $0.z == 0 }, "Piers reach the street")
+        // Seen from above a deck is concrete with the line's colour only along its edges.
+        var coloured: Float = 0, deck: Float = 0
+        for i in stride(from: 0, to: mesh.count, by: 3) where mesh[i].nz == 1 {
+            let (p, q, r) = (mesh[i], mesh[i + 1], mesh[i + 2])
+            let area = abs((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)) / 2
+            deck += area; if p.r == 1 && p.g == 0 { coloured += area }
+        }
+        XCTAssertGreaterThan(coloured / deck, 0.2, "The line can still be told by its colour")
+        XCTAssertLessThan(coloured / deck, 0.4, "but it does not cover the street in it")
         // Daan on the Wenhu line is elevated, Taipei Main is not (station points sit between platforms).
         func near(_ name: String, _ code: String) throws -> Bool {
             let station = try XCTUnwrap(metro.stations.first { $0.name == name && $0.code.hasPrefix(code) })

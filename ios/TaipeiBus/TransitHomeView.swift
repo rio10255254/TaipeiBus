@@ -950,6 +950,7 @@ private struct NearbyStationChips: View {
     private func chip(_ station: Station, next: (route: BusRoute, seconds: Int, label: String)?) -> some View {
         let distance = distanceLabel(position.distance(to: station.coordinate))
         let wait = next?.label ?? EstimateFeed.label(nil)
+        let shortWait = wait.replacingOccurrences(of: "分鐘", with: "分")
         // One line under the name: which side of the road, then the next bus, or how far when none is due.
         let place = station.mode != .bus ? model.metroLines(at: station) : live.language == .english ? station.bearing : station.localizedBearing
         return Button { model.selectStation(station) } label: {
@@ -965,7 +966,9 @@ private struct NearbyStationChips: View {
                         if !place.isEmpty { Text(place).foregroundStyle(.secondary) }
                         if let next {
                             Text(next.route.localizedName).fontWeight(.semibold).foregroundStyle(RouteTint.accent(for: next.route.name))
-                            Text(wait).fontWeight(.semibold).monospacedDigit().liveNumericText(wait, countsDown: true)
+                            // The time is what the chip is for: it is never the part cut short.
+                            Text(shortWait).fontWeight(.semibold).monospacedDigit().liveNumericText(shortWait, countsDown: true)
+                                .fixedSize().layoutPriority(1)
                         } else { Text(distance).foregroundStyle(.secondary).monospacedDigit() }
                     }.liveFont(.footnote).lineLimit(1).minimumScaleFactor(0.75)
                 }
