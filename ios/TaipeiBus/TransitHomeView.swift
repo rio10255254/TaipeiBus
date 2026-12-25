@@ -954,7 +954,7 @@ private struct NearbyStationChips: View {
         // One line under the name: which side of the road, then the next bus, or how far when none is due.
         let place = station.mode != .bus ? model.metroLines(at: station) : live.language == .english ? station.bearing : station.localizedBearing
         return Button { model.selectStation(station) } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: station.mode.symbol).liveFont(.caption, weight: .semibold)
                     .foregroundStyle(RouteTint.color(for: ""))
                     .frame(width: 28, height: 28)
@@ -962,7 +962,7 @@ private struct NearbyStationChips: View {
                 VStack(alignment: .leading, spacing: 2) {
                     // One name and a short bearing: the chip is half a phone wide.
                     Text(station.localizedName).liveFont(.subheadline, weight: .semibold).lineLimit(1).minimumScaleFactor(0.8)
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         if !place.isEmpty { Text(place).foregroundStyle(.secondary) }
                         if let next {
                             Text(next.route.localizedName).fontWeight(.semibold).foregroundStyle(RouteTint.accent(for: next.route.name))
@@ -973,7 +973,7 @@ private struct NearbyStationChips: View {
                     }.liveFont(.footnote).lineLimit(1).minimumScaleFactor(0.75)
                 }
                 Spacer(minLength: 0)
-            }.padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 8 * CGFloat(live.appearance.spacingScale))
+            }.padding(.leading, 10).padding(.trailing, 10).padding(.vertical, 8 * CGFloat(live.appearance.spacingScale))
                 .frame(maxWidth: .infinity, minHeight: 52)
         }
         .buttonStyle(PhonePressStyle()).foregroundStyle(.primary).phoneGlass(in: live.shape(.panel))
