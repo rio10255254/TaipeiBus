@@ -12,6 +12,11 @@ on:
         description: 'Optional bounded metro metadata endpoint subset'
         type: string
         default: ''
+      bus_city:
+        description: 'City for collect-city-bus'
+        type: choice
+        options: ['Taichung', 'Kaohsiung']
+        default: 'Taichung'
       route_ids:
         description: 'For official travel times: comma-separated published route IDs; empty uses every route'
         type: string
@@ -413,7 +418,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # Taichung's published bus network, six calls; no live data.
+  # A city's published bus network, six calls; no live data.
   city-bus:
     if: inputs.operation == 'collect-city-bus'
     runs-on: ubuntu-latest
@@ -424,7 +429,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Collect a bounded snapshot of the city's bus network
-        run: python3 ios/release/collect-city-bus.py --city Taichung --out "$RUNNER_TEMP/bus"
+        run: python3 ios/release/collect-city-bus.py --city "${{ inputs.bus_city }}" --out "$RUNNER_TEMP/bus"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
