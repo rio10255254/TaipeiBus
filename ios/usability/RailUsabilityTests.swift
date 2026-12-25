@@ -123,6 +123,39 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(app.descendants(matching: .any)["route-departures"].firstMatch.waitForExistence(timeout: 20), "The route shows when it leaves")
         capture("taichung-route")
     }
+    /// The airport line and its two kinds of train, the light rail, the gondola and Taoyuan's timetabled buses.
+    func testTheAirportLineLightRailsAndTaoyuan() {
+        plan("台北車站,25.0478,121.5170", "桃園機場第一航廈,25.0806,121.2386", depart: 10)
+        capture("north-airport-card")
+        XCTAssertTrue(options.contains { Set(self.modes($0)) == ["metro"] }, "\(options)")
+        openSteps(); capture("north-airport-steps")
+        app.terminate()
+        plan("大溪老街,24.8846,121.2880", "台北車站,25.0478,121.5170", depart: 10)
+        capture("north-daxi-card")
+        XCTAssertTrue(modes(options.first ?? [:]).contains("bus"), "\(options)")
+        XCTAssertEqual(options.first?["unknown"] as? Int ?? -1, 0, "Its waits are known: \(options.first ?? [:])")
+        openSteps(); capture("north-daxi-steps")
+        app.terminate()
+        for (id, name) in [("metro:TYMC:A1", "airport"), ("TAO-4288", "daxi")] {
+            launch(["--test-map-controls", "--preview-station", id])
+            let expand = app.buttons["map-station-expand"]
+            XCTAssertTrue(expand.waitForExistence(timeout: 120), id); sleep(4)
+            capture("north-stop-map-" + name)
+            expand.tap()
+            if !app.buttons["map-station-details"].waitForExistence(timeout: 5) { print("TOUCH_LOST map-station-expand"); expand.tap() }
+            if app.buttons["map-station-details"].waitForExistence(timeout: 5) { app.buttons["map-station-details"].tap() }
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "station-route-")).firstMatch.waitForExistence(timeout: 30), id)
+            capture("north-stop-board-" + name)
+            app.terminate()
+        }
+        for (name, view) in [("airport-line", "25.045,121.33,10.6,0,0"), ("sanchong-3d", "25.0555,121.4840,15.2,55,250"), ("linkou-3d", "25.0660,121.3610,14.6,50,300"), ("danhai", "25.1900,121.4330,13.4,0,0"),
+                             ("ankeng", "24.9560,121.5000,13.2,0,0"), ("gondola", "24.9780,121.5880,13.2,0,0")] {
+            launch(["--test-map-controls", "--preview-camera", view, "--preview-train-hour", "9"])
+            XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60)); sleep(20)
+            capture("north-map-" + name)
+            app.terminate()
+        }
+    }
     func testStationBoardsAndTheRailwayOnTheMap() {
         launch(["--test-map-controls", "--preview-station", "rail:THSR:1040"])
         // The station is chosen after the first live poll, which takes up to a minute on a busy machine.
@@ -146,7 +179,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
             let placed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 guard let data = self.app.staticTexts["map-camera-state"].label.data(using: .utf8),
                       let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-                return abs((value["zoom"] as? Double ?? 0) - zoom) < 0.3 && value["metroLines"] as? Int == 11
+                return abs((value["zoom"] as? Double ?? 0) - zoom) < 0.3 && value["metroLines"] as? Int == 16
             }, object: nil)
             XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60))
             XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 60), .completed, "The map shows " + name)

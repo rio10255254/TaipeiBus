@@ -86,7 +86,7 @@ on:
       usability_scope:
         description: 'For usability previews: all journeys, map/search controls, or routing data only'
         type: choice
-        options: ['dynamic-island', 'rail', 'all', 'uiux-audit', 'metro', 'metro-routing', 'mixed-route-menu', 'mixed-route-additions', 'experience-polish', 'planning-engine', 'route-reliability', 'street-probe', 'preview-boundary', 'map-controls', 'journey-selection', 'youbike', 'routing-only', 'app-store', 'app-store-features', 'app-store-home', 'app-store-bike', 'app-store-3d', 'app-store-preview', 'city-fleet', 'navigation-appearance', 'navigation-readiness', 'continuous-gps', 'navigation-optimization', 'navigation-details', 'navigation-onboard', 'english-mode', 'english-final', 'english-motion', 'walking-clarity', 'walking-controls', 'stop-focus', 'release-readiness', 'clear-journey', 'clear-copy', 'zoom-performance', 'zoom-fix', 'zoom-controls', 'tap-reliability']
+        options: ['dynamic-island', 'rail', 'rail-north', 'all', 'uiux-audit', 'metro', 'metro-routing', 'mixed-route-menu', 'mixed-route-additions', 'experience-polish', 'planning-engine', 'route-reliability', 'street-probe', 'preview-boundary', 'map-controls', 'journey-selection', 'youbike', 'routing-only', 'app-store', 'app-store-features', 'app-store-home', 'app-store-bike', 'app-store-3d', 'app-store-preview', 'city-fleet', 'navigation-appearance', 'navigation-readiness', 'continuous-gps', 'navigation-optimization', 'navigation-details', 'navigation-onboard', 'english-mode', 'english-final', 'english-motion', 'walking-clarity', 'walking-controls', 'stop-focus', 'release-readiness', 'clear-journey', 'clear-copy', 'zoom-performance', 'zoom-fix', 'zoom-controls', 'tap-reliability']
         default: 'all'
       content_revision_after:
         description: 'For live-settings verification: next live content revision'
@@ -175,7 +175,7 @@ jobs:
   simulator:
     if: inputs.usability_scope != 'route-reliability' && inputs.usability_scope != 'street-probe' && inputs.usability_scope != 'dynamic-island'
     runs-on: macos-15
-    timeout-minutes: ${{ inputs.usability_scope == 'uiux-audit' && 80 || (inputs.usability_scope == 'planning-engine' || inputs.usability_scope == 'mixed-route-menu') && 70 || (inputs.usability_scope == 'rail' || inputs.usability_scope == 'tap-reliability' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'metro' || inputs.usability_scope == 'english-mode' || inputs.usability_scope == 'english-final' || inputs.usability_scope == 'english-motion' || inputs.usability_scope == 'walking-clarity' || inputs.usability_scope == 'stop-focus' || inputs.usability_scope == 'release-readiness' || inputs.usability_scope == 'clear-journey' || inputs.usability_scope == 'continuous-gps' || inputs.usability_scope == 'app-store-preview') && 45 || inputs.billing_tests && 60 || 30 }}
+    timeout-minutes: ${{ inputs.usability_scope == 'uiux-audit' && 80 || (inputs.usability_scope == 'planning-engine' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'rail') && 70 || (inputs.usability_scope == 'rail-north' || inputs.usability_scope == 'tap-reliability' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'metro' || inputs.usability_scope == 'english-mode' || inputs.usability_scope == 'english-final' || inputs.usability_scope == 'english-motion' || inputs.usability_scope == 'walking-clarity' || inputs.usability_scope == 'stop-focus' || inputs.usability_scope == 'release-readiness' || inputs.usability_scope == 'clear-journey' || inputs.usability_scope == 'continuous-gps' || inputs.usability_scope == 'app-store-preview') && 45 || inputs.billing_tests && 60 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - name: Xcode and core tests
@@ -241,7 +241,7 @@ jobs:
             "$RUNNER_TEMP/TaipeiBus-simulator.app.zip"
       - name: Compile release app for iPhone
         # UI-only readiness reruns reuse the separate PR's device-build verification.
-        if: inputs.usability_scope != 'routing-only' && inputs.usability_scope != 'metro-routing' && ((inputs.usability_scope != 'navigation-readiness' && inputs.usability_scope != 'experience-polish' && inputs.usability_scope != 'rail' && inputs.usability_scope != 'uiux-audit') || inputs.billing_tests)
+        if: inputs.usability_scope != 'routing-only' && inputs.usability_scope != 'metro-routing' && ((inputs.usability_scope != 'navigation-readiness' && inputs.usability_scope != 'experience-polish' && inputs.usability_scope != 'rail' && inputs.usability_scope != 'rail-north' && inputs.usability_scope != 'uiux-audit') || inputs.billing_tests)
         run: |
           set -euo pipefail
           xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBus \
@@ -716,6 +716,10 @@ jobs:
           fi
           if [ '${{ inputs.usability_scope }}' = 'rail' ]; then
             selection=('-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests')
+          fi
+          if [ '${{ inputs.usability_scope }}' = 'rail-north' ]; then
+            selection=('-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testTheAirportLineLightRailsAndTaoyuan'
+              '-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testEverySystemHasItsOwnTrain')
           fi
           if [ '${{ inputs.usability_scope }}' = 'map-controls' ]; then
             selection+=('-only-testing:TaipeiBusUsabilityTests/MapAndSearchUsabilityTests')
