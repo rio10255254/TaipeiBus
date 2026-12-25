@@ -33,7 +33,7 @@ public struct TrainTripPlanner: Sendable {
         let distance: Double
         let seconds: Double
         /// How much later than expected it may well be: a train does not wait.
-        let margin: Double
+        var margin: Double
         var effort = 0.0
     }
     public let rail: RailPlanner
@@ -70,10 +70,10 @@ public struct TrainTripPlanner: Sendable {
             }
         }
         var offers: [RailJourney] = []
-        for round in 0..<6 {
+        for round in 0..<8 {
             guard !Task.isCancelled else { return [] }
             // The last round keeps to the stations already planned, so no guess is left in the answer.
-            let settled = round == 5
+            let settled = round >= 5
             offers = rail.offers(from: ways(settled ? starts.filter { access[$0.station.id] != nil } : starts, known: access, transit: transit.from),
                                  to: ways(settled ? ends.filter { egress[$0.station.id] != nil } : ends, known: egress, transit: transit.to),
                                  at: date, deadline: deadline)
@@ -90,6 +90,21 @@ public struct TrainTripPlanner: Sendable {
                 if egress[to] == nil, let item = ends.first(where: { $0.station.id == to }) {
                     egress[to] = way(from: item.station.coordinate, to: destination, distance: item.distance, at: journey.legs.last!.arrival,
                                      now: false, estimates: .init(), transit: transit.to, city: city); changed = true
+                }
+            }
+            // A rare bus to the station may come in minutes after the train has left: then it is a later train, not none.
+            if !changed || settled {
+                changed = false
+                for journey in offers where round < 7 {
+                    let from = journey.legs[0].from
+                    guard let a = access[from], let b = egress[journey.legs.last!.to], a.trip != nil, let trip = join(a, journey, b) else { continue }
+                    let soon = now && journey.leave.timeIntervalSince(date) < TripRanking.shortestHold
+                    let timing = TripRanking.assessment(trip, estimates: soon ? estimates : .init(), at: date, preferences: preferences)
+                    guard timing.unavailable, let train = trip.trainIndexes.first, timing.waits.count > train else { continue }
+                    // When that bus does bring the rider to the platform, counted from now.
+                    let there = trip.planningWalkSeconds.prefix(train + 1).reduce(0, +) + trip.rideSeconds.prefix(train).reduce(0, +)
+                        + timing.waits.prefix(train).map(\.seconds).reduce(0, +)
+                    access[from]!.margin = max(a.margin + 300, there - a.seconds + 60); changed = true
                 }
             }
             if !changed { break }

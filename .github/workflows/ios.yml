@@ -890,7 +890,7 @@ jobs:
             [[ "$BUS_UI_TEST_FILTER" =~ ^TaipeiBusUsabilityTests/[A-Za-z0-9_]+(/[A-Za-z0-9_]+)?$ ]] || { echo 'Invalid UI test filter'; exit 1; }
             selection=("-only-testing:$BUS_UI_TEST_FILTER")
           fi
-          if [ '${{ inputs.usability_scope }}' = 'rail' ]; then ios/usability/launch-samples.sh "$RUNNER_TEMP/launch-samples" "$RUNNER_TEMP/usability-tests.log" & fi
+          if [[ '${{ inputs.usability_scope }}' = rail* ]]; then ios/usability/launch-samples.sh "$RUNNER_TEMP/launch-samples" "$RUNNER_TEMP/usability-tests.log" & fi
           # A filter chooses the tests, not the build: the planning engine is still measured optimized.
           selection+=(${optimization[@]+"${optimization[@]}"})
           if [ '${{ inputs.usability_scope }}' = 'app-store-preview' ]; then

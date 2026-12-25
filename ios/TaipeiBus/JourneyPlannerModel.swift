@@ -794,7 +794,8 @@ final class JourneyPlannerModel: ObservableObject {
                 walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingOnTheWay,
                 transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
-                transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense, coach: !option.coaches.isEmpty))
+                transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense, coach: !option.coaches.isEmpty,
+                drives: option.walks.contains(where: \.drives)))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })
         var ranked = JourneyChoiceRanking.recommended(metrics).compactMap { byID[$0] }

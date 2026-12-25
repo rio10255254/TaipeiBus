@@ -103,6 +103,11 @@ final class TimetabledCityTests: XCTestCase {
         let train = choice("hsr", 80, expense: 4_200, fare: 700)
         XCTAssertEqual(JourneyChoiceRanking.recommended([train, choice("coach", 170, expense: 2_000, coach: true), choice("slower", 175, expense: 2_000, coach: true)]), ["hsr", "coach"])
         XCTAssertEqual(JourneyChoiceRanking.recommended([train, choice("coach", 260, expense: 2_000, coach: true)]), ["hsr"], "Not at three times the time")
+        // Where the best way begins with a taxi, the best one without stands beside it.
+        func way(_ id: String, _ minutes: Double, drives: Bool) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: 600, waiting: 300, transfers: drives ? 0 : 1, rentals: 0, unknownWaits: 0, drives: drives)
+        }
+        XCTAssertEqual(JourneyChoiceRanking.recommended([way("taxi", 100, drives: true), way("bus", 150, drives: false), way("slow bus", 170, drives: false)]), ["taxi", "bus"])
         XCTAssertEqual(JourneyChoiceRanking.recommended([train, choice("bus", 170, expense: 0)]), ["hsr"])
     }
 

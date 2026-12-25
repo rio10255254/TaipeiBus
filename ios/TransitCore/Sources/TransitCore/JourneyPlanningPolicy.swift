@@ -63,11 +63,13 @@ public struct JourneyChoice: Sendable {
     public let expense: Double
     /// Rides a coach from city to city: the slow and cheap way, weighed against a train's fare as well as its time.
     public let coach: Bool
+    /// Needs a car or taxi for a part of the way.
+    public let drives: Bool
     public init(id: String, group: String, elapsed: Double, walking: Double, waiting: Double,
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
-                fare: Int? = nil, expense: Double = 0, coach: Bool = false) {
-        self.coach = coach; self.fare = fare; self.expense = max(0, expense)
+                fare: Int? = nil, expense: Double = 0, coach: Bool = false, drives: Bool = false) {
+        self.coach = coach; self.drives = drives; self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
         self.transitLed = transitLed
@@ -184,6 +186,7 @@ public enum JourneyChoiceRanking {
             !ordered.contains { b in
                 b.id != a.id && b.elapsed <= a.elapsed && b.walking <= a.walking && b.transfers <= a.transfers &&
                 b.rentals <= a.rentals && b.unknownWaits <= a.unknownWaits && b.supplyRisk <= a.supplyRisk && b.expense <= a.expense &&
+                (!b.drives || a.drives) &&
                 (b.elapsed < a.elapsed - 30 || b.walking < a.walking - 30 || b.transfers < a.transfers ||
                  b.rentals < a.rentals || b.unknownWaits < a.unknownWaits || b.supplyRisk < a.supplyRisk - 30)
             }
@@ -203,6 +206,8 @@ public enum JourneyChoiceRanking {
             result.append(choice)
         }
         append(best)
+        // Not everyone has a car or gets a taxi there: the way without one stands beside it.
+        if best.drives { append(ordered.first { !$0.drives && $0.transitLed && $0.elapsed <= best.elapsed * 3 }) }
         if fastest.transitLed, fastest.elapsed < best.elapsed - 60 { append(fastest) }
         let transit = reasonable.filter(\.transitLed)
         append(transit.min { $0.walking < $1.walking })
