@@ -15,7 +15,7 @@ on:
       bus_city:
         description: 'City for collect-city-bus'
         type: choice
-        options: ['Taichung', 'Kaohsiung', 'Taoyuan', 'Keelung', 'Taipei', 'NewTaipei']
+        options: ['Taichung', 'Kaohsiung', 'Taoyuan', 'Keelung', 'Taipei', 'NewTaipei', 'Others']
         default: 'Taichung'
       route_ids:
         description: 'For official travel times: comma-separated published route IDs; empty uses every route'
@@ -422,7 +422,7 @@ jobs:
   city-bus:
     if: inputs.operation == 'collect-city-bus'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
       TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
