@@ -122,7 +122,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
                        "The stationary sensor fixture must keep sending fresh fixes (last age \(camera()["userFixAge"] ?? "none"))")
         XCTAssertGreaterThanOrEqual(dismiss.frame.width,44);XCTAssertGreaterThanOrEqual(dismiss.frame.height,44)
         capture("journey-alternative-optional")
-        dismiss.tap()
+        XCTAssertTrue(tapMiddle("journey-alternative-dismiss", dismisses: dismiss))
         waitFor("Dismiss keeps navigation and the selected route") {
             let value = self.state()
             return value["suggestion"] as? String == "" && value["selected"] as? String == selected &&
@@ -143,7 +143,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertFalse(proposed.isEmpty);XCTAssertNotEqual(initial["selected"] as? String,proposed)
         XCTAssertEqual(accept.label,"Switch");XCTAssertTrue(accept.isHittable)
         capture("journey-alternative-en-before-switch")
-        accept.tap()
+        XCTAssertTrue(tapMiddle("journey-alternative-accept", dismisses: accept))
         waitFor("Only an explicit tap replaces the remaining trip") {
             let value = self.state()
             return value["selected"] as? String == proposed && value["started"] as? Bool == true &&

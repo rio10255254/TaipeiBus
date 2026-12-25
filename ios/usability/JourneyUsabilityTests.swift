@@ -168,20 +168,27 @@ class JourneyUsabilityTestBase: XCTestCase {
     }
     /// Taps the middle of a control and waits for what it leads to. A tap is given again only when the touch
     /// log proves the simulator itself withdrew it: a cancellation stamped before the touch had even reached
-    /// the app, or the very first touch after the launch cancelled where it would have been lifted. All fifteen
+    /// the app, or the very first touch after the launch cancelled where it would have been lifted. All sixteen
     /// cancellations on record were first touches, on every kind of view, the bare map included. Any other
     /// touch the app received and did not act on still fails.
     func tapMiddle(_ id: String, leadsTo next: String, timeout: TimeInterval = 10) -> Bool {
         tapMiddle(id, shows: button(next), timeout: timeout)
     }
     func tapMiddle(_ id: String, shows next: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        tapMiddle(id) { next.waitForExistence(timeout: timeout) }
+    }
+    /// The same for a control that takes something away: `gone` waits for that.
+    func tapMiddle(_ id: String, dismisses gone: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        tapMiddle(id) { gone.waitForNonExistence(timeout: timeout) }
+    }
+    private func tapMiddle(_ id: String, answered: () -> Bool) -> Bool {
         let middle = CGVector(dx: 0.5, dy: 0.5)
         button(id).coordinate(withNormalizedOffset: middle).tap()
-        if next.waitForExistence(timeout: timeout) { return true }
+        if answered() { return true }
         guard touchWithdrawnBeforeArrival() else { return false }
         print("TAP_WITHDRAWN_BY_SYSTEM \(id)"); capture("withdrawn-tap-" + id)
         button(id).coordinate(withNormalizedOffset: middle).tap()
-        return next.waitForExistence(timeout: timeout)
+        return answered()
     }
     private func touchWithdrawnBeforeArrival() -> Bool {
         guard let data = app.staticTexts["touch-log"].label.data(using: .utf8),
