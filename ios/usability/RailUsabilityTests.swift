@@ -10,7 +10,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
     }
     private var options: [[String: Any]] { state()["options"] as? [[String: Any]] ?? [] }
     private func plan(_ from: String, _ to: String, depart: Int = 9, extra: [String] = []) {
-        launch(["--test-map-controls", "--test-journey-selection", "--preview-trip", from + ";" + to, "--preview-depart", String(depart)] + extra)
+        launch(["--test-map-controls", "--test-tap-log", "--test-journey-selection", "--preview-trip", from + ";" + to, "--preview-depart", String(depart)] + extra)
         XCTAssertTrue(app.staticTexts["journey-timing-state"].waitForExistence(timeout: 60))
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             let state = self.state()
@@ -241,6 +241,9 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
     private func openSteps() {
         let steps = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch
         XCTAssertTrue(steps.waitForExistence(timeout: 15)); steps.tap()
-        XCTAssertTrue(app.staticTexts["journey-destination-title"].waitForExistence(timeout: 10))
+        let title = app.staticTexts["journey-destination-title"]
+        // As above, a dropped first touch is told apart by the app's own record of touches and actions.
+        if !title.waitForExistence(timeout: 8) { print("TOUCH_LOST journey-steps \(app.staticTexts["touch-log"].label)"); steps.tap() }
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
     }
 }

@@ -6,7 +6,7 @@ on:
       operation:
         description: 'Check account, register App ID, upload, or finish an existing upload'
         type: choice
-        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-preview', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-rail-data', 'collect-rail-checks', 'collect-rail-north', 'collect-city-bus', 'publish-rail-timetables', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
+        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-preview', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-rail-data', 'collect-rail-checks', 'collect-rail-north', 'collect-city-bus', 'check-bike-feeds', 'publish-rail-timetables', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
         default: 'check-only'
       metro_endpoints:
         description: 'Optional bounded metro metadata endpoint subset'
@@ -59,7 +59,7 @@ env:
 
 jobs:
   release:
-    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-rail-data' && inputs.operation != 'collect-rail-checks' && inputs.operation != 'collect-rail-north' && inputs.operation != 'collect-city-bus' && inputs.operation != 'publish-rail-timetables' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
+    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-rail-data' && inputs.operation != 'collect-rail-checks' && inputs.operation != 'collect-rail-north' && inputs.operation != 'collect-city-bus' && inputs.operation != 'check-bike-feeds' && inputs.operation != 'publish-rail-timetables' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -437,6 +437,22 @@ jobs:
           path: ${{ runner.temp }}/bus
           if-no-files-found: ignore
           retention-days: 30
+
+  # The cities' public bike files, twice; no key.
+  bike-feeds:
+    if: inputs.operation == 'check-bike-feeds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download each city's public bike file twice
+        run: python3 ios/release/check-bike-feeds.py --out "$RUNNER_TEMP/bikes"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bike-feeds
+          path: ${{ runner.temp }}/bikes
+          retention-days: 14
 
   # Four weeks of TRA and high-speed trains for phones, until rail-timetables.yml runs daily from the default branch.
   rail-timetables:
