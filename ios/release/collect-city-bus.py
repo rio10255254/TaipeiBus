@@ -19,7 +19,7 @@ def read(url, headers=None, data=None):
 
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--city', choices=['Taichung', 'Kaohsiung', 'Taipei', 'NewTaipei'], required=True)
+    parser.add_argument('--city', choices=['Taichung', 'Kaohsiung', 'Taoyuan', 'Keelung', 'Taipei', 'NewTaipei'], required=True)
     args = parser.parse_args(); args.out.mkdir(parents=True, exist_ok=True)
     payload = urllib.parse.urlencode({'grant_type': 'client_credentials', 'client_id': os.environ['TDX_CLIENT_ID'],
                                       'client_secret': os.environ['TDX_CLIENT_SECRET']}).encode()
