@@ -1619,7 +1619,13 @@ struct JourneyOptionsView: View {
             HStack(spacing: 4) {
                 duration
                 Spacer(minLength: 0)
-                if let fare = model.fareLabel(option) { Text(fare).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
+                if let fare = model.fareLabel(option) {
+                    // Whole or not at all: 「車資 2…」 says nothing.
+                    ViewThatFits(in: .horizontal) {
+                        Text(fare).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).monospacedDigit().lineLimit(1).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
                 Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(MapChrome.secondaryText)
             }
             HStack(spacing: 4) {
@@ -1675,7 +1681,9 @@ struct JourneyOptionsView: View {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text(timing?.conciseLabel ?? AppText.text("確認接駁中"))
                     .liveFont(compact ? .title2 : .title3, weight: .bold, design: .rounded)
-                    .monospacedDigit().fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                    // Beside a wide tag it gets a little smaller rather than dropping its last word to a second line.
+                    .monospacedDigit().lineLimit(spacious ? nil : 1).minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     .accessibilityIdentifier("journey-preview-duration-" + option.id)
                     .liveNumericText(timing?.conciseLabel, countsDown: true)
                 if let news {
@@ -2191,8 +2199,8 @@ struct JourneyArrivalView: View {
                 }
                 let others = otherVariants, name = ride.route.localizedDisplayName
                 if !others.isEmpty {
-                    // Where the variants share one name, the name tells the rider nothing: the stop does.
-                    Text(others.contains { $0.localizedDisplayName == name } ? AppText.text("有些 %@ 不到「%@」，上車前請確認。", name, ride.alighting.localizedName)
+                    // Beside a 308A, 「308」 tells the rider nothing about which one this is: the stop does.
+                    Text(others.contains { $0.localizedDisplayName.hasPrefix(name) } ? AppText.text("有些 %@ 不到「%@」，上車前請確認。", name, ride.alighting.localizedName)
                          : AppText.text("上車前請確認「%@」走法。", name)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                 }
                 if let eta, eta >= 0, let duration = walk?.duration, duration > Double(eta) + 45 {

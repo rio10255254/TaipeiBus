@@ -26,7 +26,7 @@ extension TransitTrip {
 public struct TrainTripPlanner: Sendable {
     /// The city planner: trips from, to, leaving at; `now` when it leaves right away and may use live arrivals.
     /// Called from several threads at once.
-    public typealias City = (_ from: Coordinate, _ to: Coordinate, _ at: Date, _ now: Bool) -> [TransitTrip]
+    public typealias City = @Sendable (_ from: Coordinate, _ to: Coordinate, _ at: Date, _ now: Bool) -> [TransitTrip]
     /// The way between a door and a station: by local transit, on foot, or by car where there is neither.
     private struct Way {
         let trip: TransitTrip?

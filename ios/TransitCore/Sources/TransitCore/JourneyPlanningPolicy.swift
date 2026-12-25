@@ -65,11 +65,13 @@ public struct JourneyChoice: Sendable {
     public let coach: Bool
     /// Needs a car or taxi for a part of the way.
     public let drives: Bool
+    /// Time at home before setting out, counted in `elapsed`: hours for a trip of the next morning.
+    public let idle: Double
     public init(id: String, group: String, elapsed: Double, walking: Double, waiting: Double,
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
-                fare: Int? = nil, expense: Double = 0, coach: Bool = false, drives: Bool = false) {
-        self.coach = coach; self.drives = drives; self.fare = fare; self.expense = max(0, expense)
+                fare: Int? = nil, expense: Double = 0, coach: Bool = false, drives: Bool = false, idle: Double = 0) {
+        self.coach = coach; self.drives = drives; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
         self.transitLed = transitLed
@@ -209,7 +211,8 @@ public enum JourneyChoiceRanking {
         // Not everyone has a car or gets a taxi there: the way without one stands beside it.
         if best.drives { append(ordered.first { !$0.drives && $0.transitLed && $0.elapsed <= best.elapsed * 3 }) }
         // Beside a coach stands the best train, as the coach does beside the trains: one seat and no traffic, for a little longer.
-        if best.coach { append(ordered.first { !$0.coach && $0.fare != nil && $0.transitLed && $0.drives == best.drives && $0.elapsed <= best.elapsed * 1.6 }) }
+        // At night it is the morning's: hours asleep at home are not hours on the way.
+        if best.coach { append(ordered.first { !$0.coach && $0.fare != nil && $0.transitLed && $0.drives == best.drives && $0.elapsed - $0.idle <= (best.elapsed - best.idle) * 1.6 }) }
         if fastest.transitLed, fastest.elapsed < best.elapsed - 60 { append(fastest) }
         let transit = reasonable.filter(\.transitLed)
         append(transit.min { $0.walking < $1.walking })

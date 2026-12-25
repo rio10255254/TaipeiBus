@@ -1,6 +1,15 @@
 import XCTest
 @testable import TransitCore
 
+/// What the planner's searches write down: they run on several threads at once.
+private final class Notes<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: Value
+    init(_ value: Value) { kept = value }
+    var value: Value { lock.lock(); defer { lock.unlock() }; return kept }
+    func note(_ change: (inout Value) -> Void) { lock.lock(); defer { lock.unlock() }; change(&kept) }
+}
+
 final class TrainTripPlannerTests: XCTestCase {
     private static let shared: (metadata: TransitMetadata, rail: RailPlanner, city: MultimodalPlanner) = {
         let test = URL(fileURLWithPath: #filePath), app = test.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("TaipeiBus")
@@ -15,11 +24,11 @@ final class TrainTripPlannerTests: XCTestCase {
     private let sunMoonLake = Coordinate(latitude: 23.8650, longitude: 120.9116)
     private func at(_ time: String) -> Date { ISO8601DateFormatter().date(from: "2026-12-25T\(time):00+08:00")! }
     private func plan(_ from: Coordinate, _ to: Coordinate, _ time: String, deadline: Date? = nil, now: Bool = true, calls: ((Int) -> Void)? = nil) -> [TransitTrip] {
-        let s = Self.shared; var count = 0
+        let s = Self.shared; let count = Notes(0)
         let trips = TrainTripPlanner(rail: s.rail, metadata: s.metadata).plan(from: from, to: to, at: at(time), deadline: deadline, now: now) { a, b, date, _ in
-            count += 1; return s.city.plan(from: a, to: b, at: date)
+            count.note { $0 += 1 }; return s.city.plan(from: a, to: b, at: date)
         }
-        calls?(count); return trips
+        calls?(count.value); return trips
     }
 
     func testTheMetroTakesRidersToTheHighSpeedTrainAndOnFromIt() throws {
@@ -42,14 +51,14 @@ final class TrainTripPlannerTests: XCTestCase {
 
     /// Two trains to the same station hours apart: the local bus on from it is the one that meets each of them.
     func testTheWayOnFromTheStationIsPlannedForEachTrainsOwnArrival() throws {
-        let s = Self.shared; var asked: [String: Set<Date>] = [:]
+        let s = Self.shared, pier2 = pier2; let asked = Notes<[String: Set<Date>]>([:])
         let trips = TrainTripPlanner(rail: s.rail, metadata: s.metadata).plan(from: taipei101, to: pier2, at: at("09:00")) { a, b, date, _ in
-            if b == self.pier2 { asked["\(a.latitude),\(a.longitude)", default: []].insert(date) }
+            if b == pier2 { asked.note { $0["\(a.latitude),\(a.longitude)", default: []].insert(date) } }
             return s.city.plan(from: a, to: b, at: date)
         }
         for trip in trips where trip.trainIndexes.last! < trip.rides.count - 1 {
             let train = trip.rides[trip.trainIndexes.last!], place = train.alighting.coordinate, arrival = train.train!.arrival
-            let times = asked.filter { key, _ in
+            let times = asked.value.filter { key, _ in
                 let v = key.split(separator: ",").compactMap { Double($0) }
                 return Coordinate(latitude: v[0], longitude: v[1]).distance(to: place) < 300
             }.flatMap(\.value)

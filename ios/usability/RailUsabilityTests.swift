@@ -51,12 +51,12 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         app.swipeUp()
         capture("rail-kaohsiung-steps-end")
     }
-    /// Asked at eleven at night: the first trains of the morning, and a card with four rides that keeps its first line.
+    /// Asked at eleven at night: the night coach is there first, and the first train of the morning stands beside it.
     func testLateAtNightTheMorningTrainIsOffered() {
         plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23)
         capture("rail-night-card")
-        XCTAssertTrue(modes(options.first ?? [:]).contains("train"))
-        XCTAssertTrue((options.first?["arrival_label"] as? String ?? "").contains(" 08:") || (options.first?["arrival_label"] as? String ?? "").contains(" 09:"), "\(options.first ?? [:])")
+        let morning = options.first { modes($0).contains("train") }?["arrival_label"] as? String ?? ""
+        XCTAssertTrue(morning.contains(" 08:") || morning.contains(" 09:"), "\(options)")
         openSteps(); capture("rail-night-steps")
         app.terminate()
         plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
@@ -76,7 +76,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
     }
     /// More rides than one line has room for: the train keeps its name, the others are counted.
     func testMoreRidesThanFitAreCounted() {
-        plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["--test-narrow-chain"])
+        plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", extra: ["--test-narrow-chain"])
         capture("rail-many-rides-card")
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-option-")).firstMatch
         XCTAssertTrue(card.label.contains("高鐵"), card.label)
