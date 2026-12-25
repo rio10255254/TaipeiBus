@@ -65,6 +65,23 @@ final class TripRankingTests: XCTestCase {
         let day = night.addingTimeInterval(9 * 3_600)
         XCTAssertEqual(TripRanking.recommended([unknown, morning], estimates: .init(), at: day, limit: 3, diverse: false).count, 2)
     }
+    func testByDayABusOfUnknownHoursBeatsTheOneOfTomorrow() {
+        let day = night.addingTimeInterval(9 * 3_600)
+        let unknown = buses("unknown", [("社區巴士", [], 900)]), tomorrow = buses("tomorrow", [("791", [500], 900)])
+        XCTAssertEqual(TripRanking.recommended([tomorrow, unknown], estimates: .init(), at: day, limit: 3).map(\.id), [unknown.id])
+    }
+    func testALateFirstRideDoesNotAddItsDelayToAFrequentConnection() {
+        let hours = BusServiceWindow(first: "0500", last: "2330")
+        var first = BusDayService(window: hours, headway: BusHeadway(published: "1040"))
+        let frequent = BusDayService(window: hours, headway: BusHeadway(published: "0404"))
+        let value = TripRanking.assess(riding: [1_800, 600], walking: [0, 0, 0], arrivals: [nil, nil], services: [first, frequent], at: night.addingTimeInterval(9 * 3_600))
+        XCTAssertGreaterThan(value.upperSeconds - value.lowerSeconds, 1_200, "The first one may come late")
+        XCTAssertLessThan(value.waits[1].seconds, 300, "The next bus is waited for just as long whenever the rider gets there")
+        // A bus that runs once a day is what the trip is for: it is not put off to tomorrow because the first may be late.
+        first.headway = BusHeadway(published: "2040")
+        let once = TripRanking.assess(riding: [1_800, 600], walking: [0, 0, 0], arrivals: [nil, nil], services: [first, BusDayService(departures: [645])], at: night.addingTimeInterval(9 * 3_600))
+        XCTAssertLessThan(once.elapsedSeconds, 2 * 3_600)
+    }
     func testTonightsLastBusSaysNothingAboutTheMorning() {
         let services = [BusDayService(departures: [360, 370]), BusDayService(departures: [370, 385, 400])]
         let value = TripRanking.assess(riding: [600, 600], walking: [300, 60, 60], arrivals: [nil, -3], services: services, at: night)

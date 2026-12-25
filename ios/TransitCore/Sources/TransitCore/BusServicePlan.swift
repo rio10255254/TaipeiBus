@@ -25,6 +25,13 @@ public struct BusHeadway: Equatable, Sendable {
     public var midpoint: Double { (lowerSeconds + upperSeconds) / 2 }
 }
 
+/// How often a bus leaves the first stop between two times of day, in minutes; `end` may lie past midnight.
+public struct BusHeadwayBand: Equatable, Sendable {
+    public let first: Int
+    public let end: Int
+    public let headway: BusHeadway
+}
+
 public struct BusDayService: Sendable {
     public var window: BusServiceWindow?
     public var headway: BusHeadway?
@@ -33,6 +40,10 @@ public struct BusDayService: Sendable {
     public var atStop = false
     /// The city says this route rests on such a day.
     public var rests = false
+    /// The headways by time of day, when they are published so. `headway` is then the one of the time asked for.
+    public var bands: [BusHeadwayBand] = []
+    /// The ride before the first stop, for the way back of a bus that is published from its terminal only.
+    public var approachSeconds = 0.0
     public init(window: BusServiceWindow? = nil, headway: BusHeadway? = nil, departures: [Int] = [], atStop: Bool = false) {
         self.window = window; self.headway = headway; self.departures = departures.sorted(); self.atStop = atStop
     }
@@ -74,11 +85,40 @@ public struct BusDayService: Sendable {
 public struct BusServicePlan: Sendable {
     public var weekday: BusDayService
     public var holiday: BusDayService
+    /// Every day of the week from Sunday, when they are published one by one. A public holiday runs as a Sunday.
+    public private(set) var week: [BusDayService] = []
+    init(week: [BusDayService]) {
+        precondition(week.count == 7)
+        weekday = week[3]; holiday = week[0]; self.week = week
+    }
     public init(weekday: BusDayService = .init(), holiday: BusDayService = .init()) {
         self.weekday = weekday; self.holiday = holiday
     }
     public func service(at date: Date) -> BusDayService {
-        TransitServiceCalendar.isHoliday(date) ? holiday : weekday
+        guard !week.isEmpty else { return TransitServiceCalendar.isHoliday(date) ? holiday : weekday }
+        let seconds = Int(date.timeIntervalSince1970.rounded(.down)) + 28_800, minute = seconds % 86_400 / 60
+        func service(on date: Date, _ day: Int) -> BusDayService {
+            // 1 January 1970 was a Thursday.
+            let index = (day + 4) % 7
+            return week[(1...5).contains(index) && TransitServiceCalendar.isHoliday(date) ? 0 : index]
+        }
+        var today = service(on: date, seconds / 86_400)
+        // In the small hours yesterday's last buses are still under way, also those of a route that rests today.
+        if minute < 180 {
+            let yesterday = service(on: date.addingTimeInterval(-86_400), seconds / 86_400 - 1)
+            let late = yesterday.departures.filter { $0 >= 1_260 }, bands = yesterday.bands.filter { $0.end >= 1_440 + minute }
+            if today.rests, !late.isEmpty || !bands.isEmpty { today = yesterday; today.departures = []; today.bands = [] }
+            if !late.isEmpty { today.departures = Set(today.departures + late).sorted() }
+            today.bands += bands.map { BusHeadwayBand(first: $0.first - 1_440, end: $0.end - 1_440, headway: $0.headway) }
+        }
+        guard !today.bands.isEmpty else { return today }
+        if let now = today.bands.first(where: { $0.first <= minute && minute < $0.end }) { today.headway = now.headway }
+        else if let next = today.bands.filter({ $0.first > minute }).min(by: { $0.first < $1.first }) {
+            // Between the morning and the evening buses: it opens again.
+            today.headway = next.headway
+            if let window = today.window { today.window = BusServiceWindow(firstMinute: next.first % 1_440, lastMinute: window.lastMinute) }
+        }
+        return today
     }
 }
 
@@ -140,13 +180,15 @@ public enum BoardingTime {
                 upperSeconds: wait + bus.spread, evidence: .gps, missedNext: missed, departureSeconds: bus.seconds)
         }
         if let service, !service.departures.isEmpty {
-            // After the last one of the day comes the first one of tomorrow.
+            // After the last one of the day comes the first one of tomorrow; before it, the last ones of yesterday.
             let today = service.departures.map { Double($0 * 60) + (service.atStop ? 0 : boardingOffset) - secondsOfDay }
-            let times = service.atStop ? today : today + today.map { $0 + 86_400 }
-            if let arrival = times.first(where: { $0 >= safe }) {
+            let times = service.atStop ? today : today.map { $0 - 86_400 } + today + today.map { $0 + 86_400 }
+            // The bus that is about to leave without the rider is one of these; the next one is the one after it.
+            let gone = missed ? times.min { abs($0 - Double(official!)) < abs($1 - Double(official!)) } : nil
+            if let arrival = times.first(where: { $0 >= safe && $0 > (gone ?? -.infinity) }) {
                 let wait = arrival - ready
                 // The further along the route, the less the time at the first stop says about this one.
-                let along = service.atStop ? 0 : max(0, boardingOffset)
+                let along = service.atStop ? 0 : max(0, boardingOffset) + service.approachSeconds
                 return BoardingWait(seconds: wait, lowerSeconds: max(0, wait - max(60, along * 0.15)), upperSeconds: wait + max(120, along * 0.3),
                     evidence: .timetable, missedNext: missed, untilOpening: service.atStop && service.window == nil)
             }
@@ -176,7 +218,8 @@ public enum BoardingTime {
             return BoardingWait(seconds: max(expected, lower), lowerSeconds: lower, upperSeconds: upper, evidence: .headway, missedNext: missed)
         }
         // A conservative comparison cost, never a claimed actual departure or an exact arrival clock.
-        let fallback = max(official == -1 ? 900 : 480, opening, buffer)
+        // Half of the buses nobody says anything about take longer than this.
+        let fallback = max(official == -1 ? 1_500 : 1_200, opening, buffer)
         return BoardingWait(seconds: fallback, lowerSeconds: max(buffer, opening, 300),
             upperSeconds: max(opening, fallback + 900), evidence: .unknown, missedNext: missed)
     }

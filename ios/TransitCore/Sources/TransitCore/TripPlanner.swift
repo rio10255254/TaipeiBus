@@ -169,7 +169,7 @@ public struct TripPlanner: Sendable {
             guard route.mode == .bus else { continue }
             // These have special tickets or a restricted trip purpose. They remain
             // searchable, but are not interchangeable with ordinary city buses.
-            guard !route.name.contains("觀光巴士"), !route.name.hasPrefix("懷恩專車") else { continue }
+            guard !route.isPartial, !route.name.contains("觀光巴士"), !route.name.hasPrefix("懷恩專車") else { continue }
             for direction in ["0", "1"] {
                 let stops = metadata.orderedStops(routeID: route.id, direction: direction)
                 guard stops.count >= 2 else { continue }

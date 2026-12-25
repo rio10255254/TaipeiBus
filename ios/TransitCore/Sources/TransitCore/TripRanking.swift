@@ -90,13 +90,25 @@ public enum TripRanking {
             let arrival = overnight ? nil : live
             let buffer = boardingBuffers.indices.contains(index) ? max(0, boardingBuffers[index]) :
                 ConnectionTiming.buffer(first: index == 0, walking: walks[index])
-            let ready = index > 0 && upper - lower > 120 ? upper : elapsed
-            let result = BoardingTime.wait(official: arrival, readyAt: ready, buffer: buffer,
-                service: services.indices.contains(index) ? services[index] : nil,
-                secondsOfDay: timeOfDay,
-                boardingOffset: boardingOffsets.indices.contains(index) ? boardingOffsets[index] : 0,
-                minimumServiceWait: minimumServiceWaits.indices.contains(index) ? minimumServiceWaits[index] : 0,
-                departures: departures.indices.contains(index) ? departures[index] : [])
+            func boarding(readyAt ready: Double) -> BoardingWait {
+                BoardingTime.wait(official: arrival, readyAt: ready, buffer: buffer,
+                    service: services.indices.contains(index) ? services[index] : nil,
+                    secondsOfDay: timeOfDay,
+                    boardingOffset: boardingOffsets.indices.contains(index) ? boardingOffsets[index] : 0,
+                    minimumServiceWait: minimumServiceWaits.indices.contains(index) ? minimumServiceWaits[index] : 0,
+                    departures: departures.indices.contains(index) ? departures[index] : [])
+            }
+            // When the rides before may run late, count on the bus that is caught even then. Only one particular bus
+            // can be missed, though: a line that comes every few minutes is waited for just as long whenever the
+            // rider gets there, and adding the whole delay too made every trip with a transfer look slower than it is.
+            var ready = index > 0 && upper - lower > 120 ? upper : elapsed
+            var result = boarding(readyAt: ready)
+            if ready > elapsed, (arrival ?? -1) < 0 {
+                // By day a rare bus that the usual run catches is what the trip is for, not the one of tomorrow; the last
+                // one at night is not to be counted on.
+                let usual = boarding(readyAt: elapsed), delay = result.seconds + ready - usual.seconds - elapsed
+                if result.evidence != .timetable || delay <= 900 || (delay > longWait && !Night.late(at: date.addingTimeInterval(elapsed))) { ready = elapsed; result = usual }
+            }
             if index == 0 && result.missedNext { missed = true }
             if result.isEstimated { unknown += 1 }
             let before = elapsed, beforeLower = lower, beforeUpper = upper
@@ -114,12 +126,12 @@ public enum TripRanking {
                 spread += rideSpread
                 elapsed = ready + result.seconds + ride
                 lower = ready + result.lowerSeconds + ride
-                upper = ready + result.upperSeconds + ride
+                upper = max(ready, beforeUpper) + result.upperSeconds + ride
             } else {
                 spread += rideSpread
                 elapsed = ready + result.seconds + ride
                 lower = beforeLower + result.lowerSeconds + ride
-                upper = ready + result.upperSeconds + ride
+                upper = max(ready, beforeUpper) + result.upperSeconds + ride
             }
             waits.append(BoardingWait(seconds: wait,
                 lowerSeconds: max(0, lower - ride - beforeUpper),
@@ -159,19 +171,27 @@ public enum TripRanking {
         let known: Bool, rides: Bool
         /// That is the wait for the first service of the day, not for a rare bus.
         let opening: Bool
+        /// Asked in the hours when buses do not run as a matter of course.
+        let late: Bool
+        static func late(at date: Date) -> Bool {
+            let hour = BusServiceWindow.secondsOfDay(at: date) / 3_600
+            return hour >= 22.5 || hour < 5.5
+        }
     }
     /// Trips that strand the rider for hours, where another gets there no later than that wait is long, and trips
     /// of tomorrow morning where another has arrived before they even begin. Nor does anyone go out at night for a bus
-    /// whose hours nobody knows, when the first trips of the morning are known.
+    /// whose hours nobody knows, when the first trips of the morning are known. By day such a bus does run: it is taken
+    /// today rather than one with known hours tomorrow.
     static func strands(_ trip: Night, among others: [Night]) -> Bool {
-        (trip.stranded > 0 && others.contains { $0.stranded == 0 && $0.known && $0.total <= trip.total + trip.stranded }) ||
-            (trip.idle > 0 && others.contains { $0.stranded == 0 && $0.known && $0.rides && $0.total <= trip.idle }) ||
-            (!trip.known && trip.rides && others.contains { $0.idle > 0 && $0.opening && $0.known && $0.stranded == 0 })
+        let night = 28_800.0
+        return (trip.stranded > 0 && others.contains { $0.stranded == 0 && ($0.known || !trip.late || trip.total > night) && $0.total <= trip.total + trip.stranded }) ||
+            (trip.idle > 0 && others.contains { $0.stranded == 0 && ($0.known || !trip.late || trip.idle > night) && $0.rides && $0.total <= trip.idle }) ||
+            (trip.late && !trip.known && trip.rides && others.contains { $0.idle > 0 && $0.idle <= night && $0.opening && $0.known && $0.stranded == 0 })
     }
     /// The trips to leave out for that reason, by id.
     public static func stranding(_ trips: [(id: String, timing: JourneyDuration)]) -> [String] {
         let nights = trips.map { Night(total: $0.timing.totalSeconds, stranded: $0.timing.strandedSeconds, idle: $0.timing.morningSeconds,
-                                       known: $0.timing.unknownWaits == 0, rides: !$0.timing.waits.isEmpty, opening: $0.timing.waits.first?.untilOpening == true) }
+                                       known: $0.timing.unknownWaits == 0, rides: !$0.timing.waits.isEmpty, opening: $0.timing.waits.first?.untilOpening == true, late: Night.late(at: $0.timing.referenceDate)) }
         return zip(trips, nights).filter { strands($0.1, among: nights) }.map(\.0.id)
     }
     /// From here on a rider waits at home, not at the station.
@@ -276,7 +296,7 @@ public enum TripRanking {
         let totals = usable.map { trip in
             let value = scores[trip.id]!
             return Night(total: value.elapsedSeconds, stranded: value.strandedSeconds, idle: value.morningSeconds,
-                         known: value.unknownWaits == 0, rides: !value.waits.isEmpty, opening: value.waits.first?.untilOpening == true)
+                         known: value.unknownWaits == 0, rides: !value.waits.isEmpty, opening: value.waits.first?.untilOpening == true, late: Night.late(at: date))
         }
         let ordered = usable.enumerated().filter { !strands(totals[$0.offset], among: totals) }.map(\.element).sorted {
             let a = scores[$0.id]!.score, b = scores[$1.id]!.score

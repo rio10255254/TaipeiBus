@@ -225,6 +225,7 @@ actor TransitService {
         if let bundledMetadata { return bundledMetadata }
         var result = (try? FeedDecoder.metadata(sources: busSources.map { (source: $0.id, feeds: bundledFeeds($0)) })) ?? TransitMetadata()
         result.officialTravelTimes = (bundledOfficialTravelTimes() ?? .init()).matching(result)
+        result.apply(Self.bundledSchedules)
         installMetro(in:&result)
         bundledMetadata = result
         metadata = result
@@ -258,6 +259,7 @@ actor TransitService {
         let cached = (try? Data(contentsOf: cacheDirectory.appendingPathComponent("OfficialTravelTimes.json")))
             .flatMap { try? OfficialTravelTimes(data: $0) }
         loaded.officialTravelTimes = (preferredOfficial(cached, bundledOfficialTravelTimes()) ?? .init()).matching(loaded)
+        loaded.apply(Self.bundledSchedules)
         installMetro(in: &loaded)
         metadata = loaded
         return loaded
@@ -305,6 +307,7 @@ actor TransitService {
         }
         var decoded = decodedBus
         decoded.officialTravelTimes = await official.matching(decoded)
+        decoded.apply(Self.bundledSchedules)
         installMetro(in: &decoded)
         if decoded.lines.isEmpty || decoded.paths.isEmpty { notices.append(AppText.text("路線軌跡／站序")) }
         metadata = decoded
@@ -330,6 +333,12 @@ actor TransitService {
         }
     }
 
+    /// When the buses of both cities leave their terminals (BusMetadata/BusSchedules.gz).
+    private static let bundledSchedules: BusSchedules = {
+        guard let url = Bundle.main.url(forResource: "BusSchedules", withExtension: "gz", subdirectory: "BusMetadata"),
+              let compressed = try? Data(contentsOf: url), let bytes = try? Gzip.inflate(compressed) else { return BusSchedules() }
+        return (try? BusSchedules(data: bytes)) ?? BusSchedules()
+    }()
     private func bundledOfficialTravelTimes() -> OfficialTravelTimes? {
         guard !checkedBundledOfficial else { return bundledOfficial }
         checkedBundledOfficial = true

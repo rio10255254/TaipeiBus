@@ -3,6 +3,7 @@ import Foundation
 public struct BusServiceWindow: Sendable {
     public let firstMinute: Int
     public let lastMinute: Int
+    init(firstMinute: Int, lastMinute: Int) { self.firstMinute = firstMinute; self.lastMinute = lastMinute }
     public init?(first: String, last: String) {
         func minutes(_ text: String) -> Int? {
             let digits = text.filter(\.isNumber)

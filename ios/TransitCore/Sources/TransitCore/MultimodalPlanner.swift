@@ -62,6 +62,8 @@ public struct MultimodalPlanner: Sendable {
         var livePatterns: [Pattern] = []
     }
     private struct Segment: Sendable { let pattern: Int; let first: Int; let last: Int }
+    /// Every change on foot by station number, for the search that joins any rides (`anyRides`).
+    private struct Walkway: Sendable { let node: Int; let distance: Double; let seconds: Double; let indoors: Bool }
     private struct Link: Sendable { let id: String; let distance: Double; let seconds: Double; let internalWalk: Bool }
     /// A class, so pools and candidates share a label instead of copying its arrays. A label is
     /// only changed while it is being made, before any pool or other thread can see it.
@@ -103,13 +105,17 @@ public struct MultimodalPlanner: Sendable {
     private let stationStops: [String: BusStop]
     private let busPlanner: TripPlanner
     private let timing = TimingCache()
+    /// Stations by number, the numbers each pattern calls at, and the walkways between them.
+    private let nodes: [BusStop]
+    private let calls: [[Int]]
+    private let walkways: [[Walkway]]
 
     public init(metadata: TransitMetadata) {
         self.metadata = metadata; busPlanner = TripPlanner(metadata: metadata)
         var patterns: [Pattern] = [], stationStops: [String: BusStop] = [:]
         let tuning = ForecastTuning.current
         for route in metadata.routes.values.sorted(by: { $0.id < $1.id }) {
-            guard !route.name.contains("觀光巴士"), !route.name.hasPrefix("懷恩專車") else { continue }
+            guard !route.isPartial, !route.name.contains("觀光巴士"), !route.name.hasPrefix("懷恩專車") else { continue }
             for direction in ["0", "1"] {
                 let stops = metadata.orderedStops(routeID: route.id, direction: direction)
                 guard stops.count > 1 else { continue }
@@ -137,9 +143,12 @@ public struct MultimodalPlanner: Sendable {
         func cell(_ c: Coordinate) -> String { "\(Int(floor(c.longitude / 0.003))):\(Int(floor(c.latitude / 0.003)))" }
         let grid = Dictionary(grouping: stationStops.values, by: { cell($0.coordinate) })
         var links: [String: [Link]] = [:]
+        let ids = stationStops.keys.sorted(), number = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($0.element, $0.offset) })
+        var walkways = [[Walkway]](repeating: [], count: ids.count)
         for (id, stop) in stationStops {
             let x = Int(floor(stop.coordinate.longitude / 0.003)), y = Int(floor(stop.coordinate.latitude / 0.003))
             let platformWalk = metadata.metro.transfers.first { $0.from == id && $0.to == id }?.seconds ?? 60
+            var further: [Walkway] = []
             var adjacent = [Link(id: id, distance: 0, seconds: stop.mode == .bus ? 0 : platformWalk, internalWalk: stop.mode != .bus)]
             for dx in -2...2 { for dy in -2...2 {
                 for other in grid["\(x + dx):\(y + dy)"] ?? [] where other.stationID != id {
@@ -148,8 +157,11 @@ public struct MultimodalPlanner: Sendable {
                     let to = other.mode == .bus ? other.coordinate : metadata.metro.nearestExit(stationID: other.stationID, to: from)?.coordinate ?? other.coordinate
                     let distance = from.distance(to: to)
                     let maximum = stop.mode == .bus && other.mode == .bus ? 220.0 : 450.0
+                    let stationAccess = (stop.mode != .bus ? 120.0 : 0) + (other.mode != .bus ? 120.0 : 0)
+                    if distance > maximum, distance <= 320 {
+                        further.append(Walkway(node: number[other.stationID]!, distance: distance, seconds: distance * 1.25 / 1.2, indoors: false))
+                    }
                     if distance <= maximum {
-                        let stationAccess = (stop.mode != .bus ? 120.0 : 0) + (other.mode != .bus ? 120.0 : 0)
                         adjacent.append(Link(id: other.stationID, distance: distance, seconds: distance * 1.25 / 1.2 + stationAccess, internalWalk: false))
                     }
                 }
@@ -160,8 +172,167 @@ public struct MultimodalPlanner: Sendable {
                     seconds: official.seconds, internalWalk: !official.external))
             }
             links[id] = adjacent.sorted { $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds < $1.seconds }
+            walkways[number[id]!] = links[id]!.map { Walkway(node: number[$0.id]!, distance: $0.distance, seconds: $0.seconds, indoors: $0.internalWalk) }
+                + further.sorted { $0.seconds == $1.seconds ? $0.node < $1.node : $0.seconds < $1.seconds }
         }
-        self.links = links
+        self.links = links; self.walkways = walkways
+        nodes = ids.map { stationStops[$0]! }
+        calls = patterns.map { pattern in pattern.stops.map { number[$0.stationID]! } }
+    }
+
+    private func ride(_ segment: Segment, patterns: [Pattern], at date: Date) -> TransitRide {
+        let p = patterns[segment.pattern], stops = Array(p.stops[segment.first...segment.last])
+        var coordinates: [Coordinate] = []
+        if let line = metadata.line(p.route.id, direction: p.direction),
+           let journey = metadata.journey(routeID: p.route.id, direction: p.direction),
+           let from = journey.anchors.first(where: { $0.stop.id == stops[0].id }),
+           let to = journey.anchors.first(where: { $0.stop.id == stops.last!.id }) {
+            coordinates = line.slice(from: from.match, to: to.match)
+        }
+        return TransitRide(route: p.route, direction: p.direction, stops: stops, coordinates: coordinates,
+            fullRouteSeconds: p.cumulative.last ?? 0, boardingOffsetSeconds: p.cumulative[segment.first],
+            railService: p.route.mode != .bus ? metadata.metro.combinedService(routeID: p.route.id, direction: p.direction,
+                from: stops[0].stationID, to: stops.last!.stationID, at: date) : nil,
+            boardingAccessSeconds: p.route.mode != .bus ? 120 : 0, alightingAccessSeconds: p.route.mode != .bus ? 90 : 0)
+    }
+    private static func seconds(_ segment: Segment, patterns: [Pattern]) -> Double {
+        let p = patterns[segment.pattern], dwell = segment.first > 0 && p.dwell.indices.contains(segment.first) ? p.dwell[segment.first] : 0
+        return p.cumulative[segment.last] - p.cumulative[segment.first] - dwell
+    }
+
+    /// One way of reaching a station after some rides, for `anyRides`. A class, so the pools share it.
+    private final class Reach {
+        let elapsed: Double, cost: Double, foot: Double, node: Int, previous: Reach?
+        /// The ride that led here, or nil for a walk of `distance`.
+        let segment: Segment?, distance: Double, seconds: Double
+        init(elapsed: Double, cost: Double, foot: Double = 0, node: Int, previous: Reach?, segment: Segment? = nil, distance: Double = 0, seconds: Double = 0) {
+            self.elapsed = elapsed; self.cost = cost; self.foot = foot; self.node = node; self.previous = previous
+            self.segment = segment; self.distance = distance; self.seconds = seconds
+        }
+    }
+    final class Cancellation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return value }
+        func cancel() { lock.lock(); value = true; lock.unlock() }
+    }
+    /// Up to four rides on foot in between, whichever they are: three buses in a row out in the hills, or two and then
+    /// the metro, which the bus planner (one change) and the search around the metro (one bus on either side) leave out.
+    /// It keeps only what is quickest or least trouble at every station, so it finds those trips, not every platform
+    /// from which to make them; the other two do that.
+    private func anyRides(from origin: Coordinate, to destination: Coordinate, maximumWalk: Double, patterns: [Pattern],
+                          preferences: LiveSettings.Planning, estimates: EstimateFeed, at date: Date, cancellation: Cancellation) -> [TransitTrip] {
+        let walkCost = 1 + max(0, preferences.walkingWeight - 1 + 0.35), waitCost = preferences.waitingWeight, change = preferences.effectiveTransferPenaltySeconds
+        let secondsOfDay = BusServiceWindow.secondsOfDay(at: date)
+        // A stop a little further off counts too, at the price of the walk: with a hard limit, moving the start by one
+        // street could change the answer by half an hour.
+        let maximumWalk = maximumWalk * 1.4
+        func street(_ stop: BusStop, _ place: Coordinate) -> Double {
+            let direct = stop.coordinate.distance(to: place)
+            guard stop.mode != .bus, direct <= maximumWalk + 600 else { return direct }
+            return (metadata.metro.nearestExit(stationID: stop.stationID, to: place)?.coordinate ?? stop.coordinate).distance(to: place)
+        }
+        func add(_ value: Reach, to pool: inout [Reach], keeping limit: Int) {
+            if pool.contains(where: { $0.elapsed <= value.elapsed && $0.cost <= value.cost }) { return }
+            pool.removeAll { value.elapsed <= $0.elapsed && value.cost <= $0.cost }
+            pool.append(value)
+            // Along the trade-off between time and trouble the ends stay, the middle goes.
+            if pool.count > limit { pool.sort { $0.cost < $1.cost }; pool.remove(at: pool.count / 2) }
+        }
+        var reached = [[Reach]](repeating: [], count: nodes.count), egress = [Double?](repeating: nil, count: nodes.count)
+        for (index, stop) in nodes.enumerated() {
+            let access = street(stop, origin), leaving = street(stop, destination)
+            if access <= maximumWalk {
+                let walk = access * 1.25 / 1.2 + (stop.mode != .bus ? 120 : 0)
+                reached[index] = [Reach(elapsed: walk, cost: walk * walkCost, foot: walk, node: index, previous: nil, distance: access, seconds: walk)]
+            }
+            if leaving <= maximumWalk { egress[index] = leaving }
+        }
+        guard egress.contains(where: { $0 != nil }) else { return [] }
+        let minimumWaits = patterns.map { $0.route.minimumServiceWait(direction: $0.direction, at: date, fullRouteSeconds: $0.cumulative.last ?? 0) }
+        var services: [Int: BusDayService] = [:]
+        func service(_ index: Int, _ stop: Int, ready: Double) -> BusDayService {
+            let pattern = patterns[index], rail = pattern.route.mode != .bus
+            let key = (index * 512 + (rail ? stop : 0)) * 64 + min(63, Int(ready / 300))
+            if let value = services[key] { return value }
+            let time = date.addingTimeInterval(ready)
+            let value = rail ? metadata.metro.combinedService(routeID: pattern.route.id, direction: pattern.direction, from: pattern.stops[stop].stationID, at: time)
+                : pattern.route.servicePlans[pattern.direction]?.service(at: time)
+            services[key] = value ?? .init(); return value ?? .init()
+        }
+        var arrivals: [Reach] = [], quickest = Double.infinity, easiest = Double.infinity
+        for round in 0..<4 {
+            var next = [[Reach]](repeating: [], count: nodes.count)
+            for (index, pattern) in patterns.enumerated() {
+                if index % 64 == 0, cancellation.isCancelled { return [] }
+                let calls = calls[index], rail = pattern.route.mode != .bus
+                // Aboard: when and at what cost the ride would have begun at the first stop.
+                var aboard: [(from: Reach, stop: Int, elapsed: Double, cost: Double)] = []
+                for stop in calls.indices {
+                    let run = pattern.cumulative[stop]
+                    for ride in aboard {
+                        let elapsed = ride.elapsed + run, cost = ride.cost + run
+                        if elapsed > quickest + 1_200, cost > easiest + 900 { continue }
+                        if next[calls[stop]].contains(where: { $0.elapsed <= elapsed && $0.cost <= cost }) { continue }
+                        add(Reach(elapsed: elapsed, cost: cost, node: calls[stop], previous: ride.from,
+                            segment: Segment(pattern: index, first: ride.stop, last: stop)), to: &next[calls[stop]], keeping: 8)
+                    }
+                    guard stop < calls.count - 1 else { continue }
+                    for from in reached[calls[stop]] {
+                        if from.elapsed > quickest + 900, from.cost > easiest + 600 { continue }
+                        let last = from.previous?.segment.map { patterns[$0.pattern].route }
+                        if let last, last.parentID == pattern.route.parentID { continue }
+                        let service = service(index, stop, ready: from.elapsed)
+                        let official = estimates.value(routeID: pattern.route.parentID, stopID: pattern.stops[stop].id, at: date) ?? (service.rests ? -4 : nil)
+                        if let official, official < -1 { continue }
+                        if rail, official == nil, service.headway == nil { continue }
+                        let buffer = ConnectionTiming.buffer(first: round == 0, walking: from.foot, from: last?.mode, to: pattern.route.mode)
+                        let wait = BoardingTime.wait(official: official, readyAt: from.elapsed, buffer: buffer, service: service, secondsOfDay: secondsOfDay,
+                            boardingOffset: run, minimumServiceWait: minimumWaits[index])
+                        // Nobody needs three buses to find out that one of them only comes tonight.
+                        guard wait.seconds < TripRanking.longWait else { continue }
+                        if rail, wait.evidence != .official {
+                            guard pattern.windows.indices.contains(stop), let window = pattern.windows[stop] else { continue }
+                            let time = (secondsOfDay + from.elapsed + wait.seconds).truncatingRemainder(dividingBy: 86_400)
+                            let first = Double(window.firstMinute * 60), last = Double(window.lastMinute * 60)
+                            if first <= last ? time < first || time > last : time < first && time > last { continue }
+                        }
+                        let dwell = stop > 0 && pattern.dwell.indices.contains(stop) ? pattern.dwell[stop] : 0
+                        let elapsed = from.elapsed + wait.seconds - run - dwell
+                        let cost = from.cost + wait.seconds * waitCost + (wait.evidence == .unknown ? 180 : 0) + (round > 0 ? change : 0) - run - dwell
+                        if aboard.contains(where: { $0.elapsed <= elapsed && $0.cost <= cost }) { continue }
+                        aboard.removeAll { elapsed <= $0.elapsed && cost <= $0.cost }
+                        aboard.append((from, stop, elapsed, cost))
+                        if aboard.count > 5 { aboard.sort { $0.cost < $1.cost }; aboard.remove(at: 2) }
+                    }
+                }
+            }
+            reached = [[Reach]](repeating: [], count: nodes.count)
+            for index in nodes.indices { for from in next[index] {
+                if let distance = egress[index] {
+                    let walk = distance * 1.25 / 1.2 + (nodes[index].mode != .bus ? 90 : 0)
+                    add(Reach(elapsed: from.elapsed + walk, cost: from.cost + walk * walkCost, node: index, previous: from, distance: distance, seconds: walk), to: &arrivals, keeping: 24)
+                    quickest = min(quickest, from.elapsed + walk); easiest = min(easiest, from.cost + walk * walkCost)
+                }
+                guard round < 3 else { continue }
+                for way in walkways[index] {
+                    add(Reach(elapsed: from.elapsed + way.seconds, cost: from.cost + way.seconds * walkCost, foot: way.seconds, node: way.node, previous: from,
+                              distance: way.distance, seconds: way.seconds), to: &reached[way.node], keeping: 6)
+                }
+            } }
+        }
+        return arrivals.sorted { $0.cost < $1.cost }.map { arrival in
+            var segments: [Segment] = [], distances: [Double] = [], seconds: [Double] = [], access = 0.0, step = arrival.previous
+            while let value = step {
+                if let segment = value.segment { segments.insert(segment, at: 0) }
+                else if value.previous == nil { access = value.distance }
+                else { distances.insert(value.distance, at: 0); seconds.insert(value.seconds, at: 0) }
+                step = value.previous
+            }
+            return TransitTrip(rides: segments.map { ride($0, patterns: patterns, at: date) }, accessDistance: access, egressDistance: arrival.distance,
+                transferDistance: distances.reduce(0, +), score: arrival.cost, rideSeconds: segments.map { Self.seconds($0, patterns: patterns) },
+                transferDistances: distances, transferSeconds: seconds)
+        }
     }
 
     private func timedPatterns(at date: Date, estimates: EstimateFeed? = nil) -> [Pattern] {
@@ -223,8 +394,11 @@ public struct MultimodalPlanner: Sendable {
         let began = ProcessInfo.processInfo.systemUptime
         let cycling = preferences.bikeRouting && !bikeNetwork.stations.isEmpty && bikeAvailability != nil
         guard !metadata.metro.patterns.isEmpty || cycling else {
-            return busPlanner.plan(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit,
+            let bus = busPlanner.plan(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit,
                 preferences: preferences, estimates: estimates, at: date, preservePlatforms: true)
+            guard bus.isEmpty, !Task.isCancelled else { return bus }
+            return Array(anyRides(from: origin, to: destination, maximumWalk: maximumWalk, patterns: timedPatterns(at: date, estimates: estimates),
+                                  preferences: preferences, estimates: estimates, at: date, cancellation: Cancellation()).prefix(limit))
         }
         let patterns = timedPatterns(at: date, estimates: estimates)
         let budget = JourneySearchBudget(distance: origin.distance(to: destination), cycling: cycling)
@@ -266,10 +440,20 @@ public struct MultimodalPlanner: Sendable {
                 if let value = item.egress { egressBikes[item.id] = value }
             } }
         }
+        // Beside the bus planner, on another core.
+        final class Found: @unchecked Sendable { var trips: [TransitTrip] = [] }
+        let any = Found(), stop = Cancellation(), group = DispatchGroup()
+        DispatchQueue.global(qos: .userInitiated).async(group: group) {
+            any.trips = anyRides(from: origin, to: destination, maximumWalk: maximumWalk, patterns: patterns, preferences: preferences,
+                                 estimates: estimates, at: date, cancellation: stop)
+        }
         let bus = busPlanner.plan(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit,
             preferences: preferences, estimates: estimates, at: date, preservePlatforms: true,
             accessConnections: accessBikes.compactMapValues(\.first), egressConnections: egressBikes.compactMapValues(\.first),
             bikeAvailability: bikeAvailability)
+        if Task.isCancelled { stop.cancel() }
+        group.wait()
+        if Task.isCancelled { return [] }
         if profile { print("PLANNING_PHASE endpoints_bus seconds=\(ProcessInfo.processInfo.systemUptime - began) access=\(accessBikes.count) egress=\(egressBikes.count) bus=\(bus.count)") }
         var previous: [String: [Label]] = [:]
         for (id, stop) in stationStops {
@@ -293,6 +477,9 @@ public struct MultimodalPlanner: Sendable {
             }
         }
         var candidates: [Candidate] = []
+        // Nothing here covers ground faster than 100 km/h: what is left of the way takes at least this long, so a ride
+        // the wrong way is given up long before it has used the whole allowance.
+        let remaining = patterns.map { $0.stops.map { $0.coordinate.distance(to: destination) / 28 } }
         let secondsOfDay = BusServiceWindow.secondsOfDay(at: date)
         let minimumWaits = patterns.map { $0.route.minimumServiceWait(direction: $0.direction, at: date, fullRouteSeconds: $0.cumulative.last ?? 0) }
         // The patterns of a round are expanded in parallel, in fixed groups. Each group keeps its
@@ -434,25 +621,8 @@ public struct MultimodalPlanner: Sendable {
                 Array(representative.filter { $0.label.bikes.isEmpty && $0.bike == nil }.dropFirst(plainCount).prefix(max(0, spare)))
             let results = retained.map { candidate -> TransitTrip in
                 let label = candidate.label
-                let rides = label.segments.map { segment -> TransitRide in
-                    let p = patterns[segment.pattern], stops = Array(p.stops[segment.first...segment.last])
-                    var coordinates: [Coordinate] = []
-                    if let line = metadata.line(p.route.id,direction:p.direction),
-                       let journey = metadata.journey(routeID:p.route.id,direction:p.direction),
-                       let from = journey.anchors.first(where:{ $0.stop.id == stops[0].id }),
-                       let to = journey.anchors.first(where:{ $0.stop.id == stops.last!.id }) {
-                        coordinates = line.slice(from:from.match,to:to.match)
-                    }
-                    return TransitRide(route:p.route,direction:p.direction,stops:stops,coordinates:coordinates,
-                        fullRouteSeconds:p.cumulative.last ?? 0,boardingOffsetSeconds:p.cumulative[segment.first],
-                        railService:p.route.mode != .bus ? metadata.metro.combinedService(routeID:p.route.id,direction:p.direction,
-                            from:stops[0].stationID,to:stops.last!.stationID,at:date) : nil,
-                        boardingAccessSeconds:p.route.mode != .bus ? 120 : 0,alightingAccessSeconds:p.route.mode != .bus ? 90 : 0)
-                }
-                let times = label.segments.map { s -> Double in
-                    let p = patterns[s.pattern], dwell = s.first > 0 && p.dwell.indices.contains(s.first) ? p.dwell[s.first] : 0
-                    return p.cumulative[s.last] - p.cumulative[s.first] - dwell
-                }
+                let rides = label.segments.map { ride($0, patterns: patterns, at: date) }
+                let times = label.segments.map { Self.seconds($0, patterns: patterns) }
                 var trip = TransitTrip(rides:rides,accessDistance:label.access,egressDistance:candidate.egress,
                     transferDistance:label.distances.reduce(0,+),score:candidate.score,rideSeconds:times,
                     transferDistances:label.distances,transferSeconds:label.transferSeconds)
@@ -470,8 +640,8 @@ public struct MultimodalPlanner: Sendable {
             // A completed itinerary is an upper bound. Continue to keep a generous
             // convenience window, with a separate no-rental bound so a quick bicycle
             // estimate can never eliminate every walk-to-transit alternative.
-            let allBest = min(bus.map(\.score).min() ?? .infinity, candidates.map(\.score).min() ?? .infinity)
-            let footBest = min(bus.filter { $0.bikeConnections.isEmpty }.map(\.score).min() ?? .infinity,
+            let allBest = min(bus.map(\.score).min() ?? .infinity, any.trips.first?.score ?? .infinity, candidates.map(\.score).min() ?? .infinity)
+            let footBest = min(bus.filter { $0.bikeConnections.isEmpty }.map(\.score).min() ?? .infinity, any.trips.first?.score ?? .infinity,
                 candidates.filter { $0.label.bikes.isEmpty && $0.bike == nil }.map(\.score).min() ?? .infinity)
             func ceiling(_ label: Label) -> Double {
                 let best = label.bikes.isEmpty ? footBest : allBest
@@ -551,7 +721,8 @@ public struct MultimodalPlanner: Sendable {
                                 let boardingDwell = boarded.index > 0 && pattern.dwell.indices.contains(boarded.index) ? pattern.dwell[boarded.index] : 0
                                 seconds = pattern.cumulative[index] - pattern.cumulative[boarded.index] - boardingDwell
                                 let fixedCost = source.cost + seconds + (boarded.unknown ? 180 : 0) + (round > 0 ? preferences.effectiveTransferPenaltySeconds : 0)
-                                if fixedCost + boarded.wait * preferences.waitingWeight > ceiling(source) { continue }
+                                let ahead = remaining[pIndex][index]
+                                if fixedCost + ahead + boarded.wait * preferences.waitingWeight > ceiling(source) { continue }
                                 // Short-turn trains that stop short of this stop do not help: wait for
                                 // the sparser service that does reach it.
                                 var wait = boarded.wait
@@ -561,7 +732,7 @@ public struct MultimodalPlanner: Sendable {
                                 let elapsed = source.elapsed + wait + seconds
                                 guard elapsed.isFinite, elapsed < 4 * 3600 else { continue }
                                 let cost = fixedCost + wait * preferences.waitingWeight
-                                if cost > ceiling(source) { continue }
+                                if cost + ahead > ceiling(source) { continue }
                                 let label = Label(segments: source.segments + [Segment(pattern: pIndex, first: boarded.index, last: index)],
                                     access: source.access, distances: source.distances, transferSeconds: source.transferSeconds,
                                     elapsed: elapsed, walking: source.walking,
@@ -719,7 +890,7 @@ public struct MultimodalPlanner: Sendable {
             if profile { print("PLANNING_PHASE round=\(round) seconds=\(ProcessInfo.processInfo.systemUptime - began) nodes=\(previous.count) candidates=\(candidates.count) transfer_nodes=\(streetLinks.count)") }
         }
         let results = materialize(candidates, maximum: max(36, limit * 2))
-        let unique = Dictionary((bus + results).map { ($0.id, $0) }, uniquingKeysWith: { a, b in a.score < b.score ? a : b })
+        let unique = Dictionary((bus + results + any.trips).map { ($0.id, $0) }, uniquingKeysWith: { a, b in a.score < b.score ? a : b })
         if profile { print("PLANNING_PHASE complete seconds=\(ProcessInfo.processInfo.systemUptime - began) materialized=\(unique.count)") }
         let ordered = TripRanking.recommended(Array(unique.values), estimates: estimates, at: date, preferences: preferences,
                                               limit: unique.count, diverse: false)

@@ -29,6 +29,8 @@ public struct BusRoute: Identifiable, Sendable {
     public var lineColor: String = ""
     /// The bus source the route came from (`tpe`, `ntpc`); empty for metro and fixtures.
     public var source: String = ""
+    /// Part of another variant of the same route under a number of its own; trips are planned on the whole one.
+    public var isPartial = false
     public var displayName: String { variantName.isEmpty ? name : variantName }
     public var localizedName: String { AppLanguage.current == .english && !englishName.isEmpty ? englishName : name }
     public var localizedDisplayName: String {
