@@ -135,6 +135,9 @@ public struct TrainTripPlanner: Sendable {
         }
         func trip(_ journey: RailJourney, planning: Bool = false) -> TransitTrip? {
             guard let a = access[journey.legs[0].from], let b = wayOn(journey, planning: planning) else { return nil }
+            // A train that ends further off than it began took the rider the wrong way.
+            if let first = starts.first(where: { $0.station.id == journey.legs[0].from }), let last = ends.first(where: { $0.station.id == journey.legs.last!.to }),
+               last.distance >= first.station.coordinate.distance(to: destination) { return nil }
             // Driving most of the distance to sit in a train for the rest is a drive.
             let driven = (a.drives ? a.distance : 0) + (b.drives ? b.distance : 0)
             guard max(a.drives ? a.distance : 0, b.drives ? b.distance : 0) <= Self.longestDrive else { return nil }

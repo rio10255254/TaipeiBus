@@ -1067,6 +1067,8 @@
   "好，改到%@。": "OK, going to %@ instead.",
   "車資 %@ 元": "Fare NT$%@",
   "車資 %@ 元起": "Fare from NT$%@",
+  "車資 %@ 元＋客運": "Fare NT$%@ + coach",
+  "有些 %@ 不到「%@」，上車前請確認。": "Some %@ buses do not go to %@. Check before boarding.",
   "TPASS 月票涵蓋": "Covered by TPASS",
   "TPASS 涵蓋部分路段": "Partly covered by TPASS",
   "車資": "Fares",

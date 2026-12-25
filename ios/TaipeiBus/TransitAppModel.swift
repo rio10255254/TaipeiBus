@@ -1892,7 +1892,7 @@ final class TransitAppModel: ObservableObject {
     }
 
     /// The official fare of an option's rides for the rider's ticket type, electronic ticket, after the
-    /// metro↔bus transfer discount: 「車資 35 元」, or 「車資 35 元起」 when a ride's fare is not known. With
+    /// metro↔bus transfer discount: 「車資 35 元」, or 「車資 35 元起」 when a ride's fare is not known (「＋客運」 for a coach). With
     /// a TPASS pass that covers the rides it reads 「TPASS 月票涵蓋」. Nil for walking or YouBike alone.
     func fareLabel(_ option: JourneyOption) -> String? {
         // walks[i + 1] is the way from ride i to the next; a YouBike ride there breaks the transfer.
@@ -1900,7 +1900,9 @@ final class TransitAppModel: ObservableObject {
         guard let fare = FareTable.shared.estimate(option.rides, metadata: metadata, cycledAfter: cycled,
                                                    fareClass: fareClass, pass: tpassOn) else { return nil }
         if tpassOn, fare.total == 0 { return fare.complete ? AppText.text("TPASS 月票涵蓋") : AppText.text("TPASS 涵蓋部分路段") }
-        return fare.complete ? AppText.text("車資 %@ 元", String(fare.total)) : AppText.text("車資 %@ 元起", String(fare.total))
+        if fare.complete { return AppText.text("車資 %@ 元", String(fare.total)) }
+        // A coach costs far more than the metro ride before it: 「20 元起」 would read as the price of the trip.
+        return option.coaches.isEmpty ? AppText.text("車資 %@ 元起", String(fare.total)) : AppText.text("車資 %@ 元＋客運", String(fare.total))
     }
 
     /// What the fare labels are worked out for, in Chinese for the voice assistant to say with them:

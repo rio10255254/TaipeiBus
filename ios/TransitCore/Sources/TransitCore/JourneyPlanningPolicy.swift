@@ -208,6 +208,8 @@ public enum JourneyChoiceRanking {
         append(best)
         // Not everyone has a car or gets a taxi there: the way without one stands beside it.
         if best.drives { append(ordered.first { !$0.drives && $0.transitLed && $0.elapsed <= best.elapsed * 3 }) }
+        // Beside a coach stands the best train, as the coach does beside the trains: one seat and no traffic, for a little longer.
+        if best.coach { append(ordered.first { !$0.coach && $0.fare != nil && $0.transitLed && $0.drives == best.drives && $0.elapsed <= best.elapsed * 1.6 }) }
         if fastest.transitLed, fastest.elapsed < best.elapsed - 60 { append(fastest) }
         let transit = reasonable.filter(\.transitLed)
         append(transit.min { $0.walking < $1.walking })

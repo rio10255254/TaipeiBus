@@ -2168,10 +2168,11 @@ struct JourneyArrivalView: View {
     @ObservedObject var model: TransitAppModel
     let ride: TransitRide
     var walk: WalkingLeg?
-    private var requiresVariantConfirmation: Bool {
-        guard !ride.route.isLoop else { return false }
+    /// Variants that stop here too but do not go where this ride does.
+    private var otherVariants: [BusRoute] {
+        guard !ride.route.isLoop else { return [] }
         let allowed = model.metadata.routeIDs(serving: ride)
-        return model.metadata.variants(routeID: ride.route.id).contains { variant in
+        return model.metadata.variants(routeID: ride.route.id).filter { variant in
             !allowed.contains(variant.id) && model.metadata.orderedStops(routeID: variant.id, direction: ride.direction)
                 .contains { $0.id == ride.boarding.id || $0.stationID == ride.boarding.stationID }
         }
@@ -2188,8 +2189,11 @@ struct JourneyArrivalView: View {
                     .accessibilityLabel(ride.route.mode == .bus ? AppText.text("路線到站：%@", wait) : wait)
                     .liveFont(.subheadline, weight: .medium).monospacedDigit()
                 }
-                if requiresVariantConfirmation {
-                    Text(AppText.text("上車前請確認「%@」走法。", ride.route.localizedDisplayName)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                let others = otherVariants, name = ride.route.localizedDisplayName
+                if !others.isEmpty {
+                    // Where the variants share one name, the name tells the rider nothing: the stop does.
+                    Text(others.contains { $0.localizedDisplayName == name } ? AppText.text("有些 %@ 不到「%@」，上車前請確認。", name, ride.alighting.localizedName)
+                         : AppText.text("上車前請確認「%@」走法。", name)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                 }
                 if let eta, eta >= 0, let duration = walk?.duration, duration > Double(eta) + 45 {
                     Text(live.text("步行時間較長，這班可能趕不上。")).liveFont(.caption).foregroundStyle(MapChrome.caution)
