@@ -32,7 +32,7 @@ def layer(tags):
     try: return int(float(tags.get('layer', '0')))
     except ValueError: return 0
 
-def height(tags):
+def height(tags, south):
     tunnel = tags.get('tunnel') not in (None, 'no')
     bridge = tags.get('bridge') not in (None, 'no')
     level = layer(tags)
@@ -40,11 +40,14 @@ def height(tags):
         tunnel = level < 0
     if tunnel or (level < 0 and not bridge):
         return -(10 + 8 * max(1, abs(level)))
-    if bridge:
+    if bridge and tags.get('railway') == 'light_rail' and south:
+        return 5.0  # Kaohsiung's light rail runs in the street and only crosses the river on low bridges
+    # Taichung's and Kaohsiung's station tracks on viaducts often carry the layer alone.
+    if bridge or (south and level > 0):
         return 9 + 4 * max(1, level)
     return 0.0
 
-SKIP = ('機廠', '袋狀軌', '袋形軌', '測試軌', '卸載軌', '機場捷運', 'Crossover')
+SKIP = ('機廠', '袋狀軌', '袋形軌', '測試軌', '卸載軌', 'Crossover')
 segments = []  # (a, b, height, bearing, name)
 for way in tracks['elements']:
     tags = way.get('tags', {})
@@ -52,7 +55,7 @@ for way in tracks['elements']:
     if tags.get('service') in ('yard', 'siding', 'spur') or any(word in name for word in SKIP):
         continue
     points = [(p['lat'], p['lon']) for p in way.get('geometry', [])]
-    h = height(tags)
+    h = height(tags, south=bool(points) and points[0][0] < 24.5)
     for a, b in zip(points, points[1:]):
         segments.append((a, b, h, bearing(a, b), name))
 
@@ -116,7 +119,12 @@ def keyframes(samples, step, grade=0.05):
     frames = [[0.0, frames[0][1]]] + [[round(x, 1), h] for x, h in frames] + [[round(len(heights) * step, 1), frames[-1][1]]]
     return frames, len(known) / len(samples)
 
-lines = {line['id']: line['name'] for line in network['lines']}
+# Taichung's Green Line runs on a viaduct everywhere but at its depot terminus, 北屯總站; the track
+# into 高鐵臺中站 carries no tag at all.
+TMRT_DEPOT = next((s['coordinate']['latitude'], s['coordinate']['longitude']) for s in network['stations'] if s['name'] == '北屯總站')
+
+# OpenStreetMap names the airport line's track once for both services.
+lines = {line['id']: line['name'].removesuffix('普通車').removesuffix('直達車') for line in network['lines']}
 profiles, audit = {}, {}
 STEP = 10.0
 for pattern in network['patterns']:
@@ -132,8 +140,12 @@ for pattern in network['patterns']:
         span = cumulative[segment + 1] - cumulative[segment]
         t = 0 if span == 0 else (distance_along - cumulative[segment]) / span
         point = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-        samples.append(classify(point, bearing(a, b), lines.get(pattern['lineID'], '')))
+        level = classify(point, bearing(a, b), lines.get(pattern['lineID'], ''))
+        if ':TMRT:' in pattern['id'] and level == 0 and distance(point, TMRT_DEPOT) > 700: level = 13
+        samples.append(level)
         distance_along += STEP
+    # The gondola hangs from its cable: it has no viaduct to draw.
+    if ':TRTCMG:' in pattern['id']: samples = [0.0] * len(samples)
     frames, coverage = keyframes(samples, STEP)
     key = pattern['id'] + '|' + pattern['direction']
     profiles[key] = frames

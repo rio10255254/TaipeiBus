@@ -455,8 +455,11 @@ enum RouteTint {
     static let general = "#1F6FD1"
     static func hex(for name: String) -> String {
         let metro = ["文湖線":"#b57a25", "板南線":"#0a59ae", "淡水信義線":"#d90023", "松山新店線":"#107547", "中和新蘆線":"#f5a818", "環狀線":"#fedb00", "三鶯線":"#47C1E1",
-            "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1"]
-        if let color = metro[name] { return color }
+            "紅線":"#E20B65", "橘線":"#FAA73F", "環狀輕軌":"#5BA83B", "綠線":"#84BD00", "Red Line":"#E20B65", "Orange Line":"#FAA73F", "Circular Light Rail":"#5BA83B", "Green Line":"#84BD00",
+            "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1",
+            "機場捷運普通車":"#8246AF", "機場捷運直達車":"#8246AF", "淡海輕軌":"#E63A1E", "安坑輕軌":"#9E925E", "貓空纜車":"#4E8A3C",
+            "Airport MRT Commuter":"#8246AF", "Airport MRT Express":"#8246AF", "Danhai Light Rail":"#E63A1E", "Ankeng Light Rail":"#9E925E", "Maokong Gondola":"#4E8A3C"]
+        if let color = metro[name] ?? train(name)?.color { return color }
         let value = name.trimmingCharacters(in: .whitespaces)
         let lower = value.lowercased()
         func starts(_ chinese: String, _ english: String) -> Bool { value.hasPrefix(chinese) || lower.hasPrefix(english) }
@@ -470,9 +473,16 @@ enum RouteTint {
         if value.contains("幹線") || lower.contains("metro bus") { return "#6E3FA3" }
         return general
     }
+    /// 「自強3000 125」: the kind of train and its number.
+    static func train(_ name: String) -> RailTrainKind? {
+        let parts = name.split(separator: " ")
+        guard parts.count >= 2, parts.last!.first!.isNumber else { return nil }
+        let kind = parts.dropLast().joined(separator: " ")
+        return RailTrainKind.allCases.first { $0.name == kind || $0.englishName == kind }
+    }
     static func color(for name: String) -> Color { Color(liveHex: hex(for: name)) }
     static func darkInk(for name: String) -> Bool {
-        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line"].contains(name)
+        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line","橘線","綠線","Orange Line","Green Line","安坑輕軌","Ankeng Light Rail"].contains(name)
     }
     static func signInk(for name: String) -> Color { darkInk(for: name) ? .black : .white }
     /// The route colour for text and lines on a sheet, lifted in dark mode to stay readable.
@@ -480,6 +490,10 @@ enum RouteTint {
         Color(uiColor: UIColor { UIColor(liveHex: mapHex(for: name, dark: $0.userInterfaceStyle == .dark)) })
     }
     /// Map lines draw on a dark basemap in dark mode, so lift them toward white.
+    /// The railways' own tracks on the map, 高鐵 orange and 台鐵 slate.
+    static func railHex(highSpeed: Bool, dark: Bool) -> String {
+        highSpeed ? mapHex(for: "高鐵 1", dark: dark) : dark ? "#8D99AB" : "#55647A"
+    }
     static func mapHex(for name: String, dark: Bool) -> String {
         guard dark else { return hex(for: name) }
         let base = UIColor(liveHex: hex(for: name))
@@ -715,7 +729,54 @@ struct SettingsIcon: View {
     }
 }
 
+/// A metro exit as its sign in the station: black on yellow, with a person walking in or out when
+/// it is part of a route. The same plate stands on the map, so it can be matched at a glance.
+struct ExitSign: View {
+    @Environment(\.liveSettings) private var live
+    static let yellow = "#FFD400", ink = "#1A1A1A"
+    nonisolated static var unnumbered: String { AppText.text("出口") }
+    let number: String?
+    var entering: Bool? = nil
+    var spoken: String? = nil
+    init(number: String?) { self.number = number }
+    init(access: StationAccess) { number = access.exit; entering = access.entering; spoken = access.text }
+    nonisolated static func symbol(entering: Bool) -> String { entering ? "figure.walk.arrival" : "figure.walk.departure" }
+    var body: some View {
+        HStack(spacing: 4) {
+            if let entering { Image(systemName: Self.symbol(entering: entering)) }
+            Text(number ?? Self.unnumbered).monospacedDigit()
+        }
+        .liveFont(.subheadline, weight: .bold, design: .rounded).lineLimit(1).fixedSize()
+        .foregroundStyle(Color(liveHex: Self.ink))
+        .padding(.horizontal, 7).padding(.vertical, 2).frame(minWidth: 26)
+        .background(Color(liveHex: Self.yellow), in: live.shape(.badgeCompact))
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(spoken ?? (number.map { Self.unnumbered + " " + $0 } ?? Self.unnumbered))
+    }
+}
+
+/// From the boarding stop (ring) to the alighting stop (dot), as in the trip's timeline.
+struct RideSpan: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Circle().strokeBorder(.white, lineWidth: 2).frame(width: 9, height: 9)
+            Rectangle().fill(.white).frame(width: 12, height: 2.5)
+            Circle().fill(.white).frame(width: 9, height: 9)
+        }.accessibilityHidden(true)
+    }
+}
+
 /// A Settings row label: the coloured tile and the title in the primary colour, also inside links and buttons.
+/// The one close control of cards, sheets and prompts: a small cross on a quiet disc, as on Apple Maps.
+/// The disc is 30 points; the tap area around it is the full 44.
+struct CloseGlyph: View {
+    var body: some View {
+        Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
+            .frame(width: 30, height: 30).background(Circle().fill(Color.secondary.opacity(0.14)))
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+}
+
 struct SettingsLabel: View {
     let title: String
     let symbol: String

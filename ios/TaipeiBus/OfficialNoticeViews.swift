@@ -51,16 +51,14 @@ struct OfficialNoticesView: View {
     }
     var body: some View {
         List {
-            Section {
-                Text(AppText.text("來源：臺北市公共運輸處新聞稿。發布日期不等於管制日期；請核對原文及附件。公告可能包含已結束的措施，未列出也不代表沒有異動。"))
-                    .font(.footnote).foregroundStyle(.secondary)
-                if let date = store.fetchedAt { Text(AppText.text("取得時間：%@", date.formatted(date: .abbreviated, time: .shortened))) }
-                if store.failed {
+            if store.failed {
+                Section {
                     Text(AppText.text("無法更新公告；下列內容可能不是最新資料，請查看官網。"))
                     Button(AppText.text("重試")) { Task { await store.load() } }
                 }
-                Link(AppText.text("公運處公告原文"), destination: OfficialNotices.newsURL)
             }
+            // The notices come first; where they are from and what they leave out follows them.
+            Section {
             if filtered.isEmpty {
                 // The first load holds the list's shape; afterwards say why nothing is listed.
                 if store.loading {
@@ -79,10 +77,17 @@ struct OfficialNoticesView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(notice.title)
-                        Text(notice.publishedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        Text(notice.publishedAt.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
+            } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let date = store.fetchedAt { Text(AppText.text("取得時間：%@", date.formatted(date: .abbreviated, time: .shortened))) }
+                    Text(AppText.text("來源：臺北市公共運輸處新聞稿。發布日期不等於管制日期；請核對原文及附件。公告可能包含已結束的措施，未列出也不代表沒有異動。"))
+                }.padding(.top, 6)
+            }
+            Section { Link(AppText.text("公運處公告原文"), destination: OfficialNotices.newsURL) }
         }.navigationTitle(AppText.text("交通公告")).navigationBarTitleDisplayMode(.inline)
             .modifier(SolidListTop())
             .searchable(text: $query, prompt: AppText.text("路線或公告關鍵字"))
@@ -111,31 +116,29 @@ private struct OfficialNoticeDetail: View {
         List {
             Section {
                 Text(notice.title).font(.headline)
-                Text(notice.publishedAt.formatted(date: .abbreviated, time: .shortened))
+                Text(notice.publishedAt.formatted(date: .abbreviated, time: .omitted))
                 Link(AppText.text("完整公告與附件"), destination: notice.source)
             }
+            // Without the reader there is nothing to offer, and the whole notice follows anyway.
+            if OnlineJourneyReader.enabled, document.canSummarize {
             Section {
-                if !OnlineJourneyReader.enabled {
-                    Text(AppText.text("重點摘錄目前無法使用，仍可閱讀下方全文。"))
-                }
-                else if document.canSummarize {
                     Button(AppText.text("擷取原文重點")) {
                         operation?.cancel(); busy = true; failed = false
                         operation = Task { @MainActor in
                             do {
                                 let result = try await OnDeviceJourneyAssistant.excerpt(document)
-                                try Task.checkCancellation(); excerpts = result.paragraphs; credit = result.credit
-                            } catch { if !Task.isCancelled { failed = true } }
+                                try Task.checkCancellation(); excerpts = result.paragraphs; credit = result.credit; Haptics.success()
+                            } catch { if !Task.isCancelled { failed = true; Haptics.warning() } }
                             busy = false
                         }
                     }.disabled(busy)
-                }
                 if busy { ProgressView() }
                 if failed { Text(AppText.text("暫時無法擷取重點，請閱讀下方原文。")) }
                 ForEach(Array(excerpts.enumerated()), id: \.offset) { Text($0.element) }
                 if let credit, !excerpts.isEmpty { ModelCredit(text: AppText.text("由 %@ 產生", credit)) }
             } header: { Text(AppText.text("原文重點摘錄")) }
-            footer: { Text(AppText.text("模型僅選取原文段落（同意線上理解時由 Anthropic 的 Claude 或 Groq 上的開源模型，否則在手機上），可能省略重要條件；請務必核對全文、管制日期、方向及附件。摘錄不會更動路線規劃或到站時間。")) }
+            footer: { Text(AppText.text("摘錄由 AI 從原文選出段落，可能漏掉重要條件；請核對全文、管制日期、方向及附件。")) }
+            }
             Section(AppText.text("公告全文")) { Text(notice.body).textSelection(.enabled) }
         }.navigationTitle(AppText.text("交通公告")).navigationBarTitleDisplayMode(.inline)
             .onDisappear { operation?.cancel() }

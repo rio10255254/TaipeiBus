@@ -57,10 +57,7 @@ struct BikeStationCard: View {
                             .liveFont(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    Button(action: close) {
-                        Image(systemName: "xmark").liveFont(.caption, weight: .bold).foregroundStyle(.secondary)
-                            .frame(width: 30, height: 30).background(Circle().fill(Color.secondary.opacity(0.14)))
-                    }.buttonStyle(.plain).accessibilityLabel(live.text("關閉")).frame(width: 36, height: 44)
+                    Button(action: close) { CloseGlyph() }.buttonStyle(.plain).accessibilityLabel(live.text("關閉"))
                         .accessibilityIdentifier("bike-station-close")
                 }
                 HStack(spacing: 14) {
@@ -84,14 +81,14 @@ struct BikeStationCard: View {
                             }
                             Text(AppText.text(returning ? "附近可還 %@ · %@" : "最近可借 %@ · %@", nearest.station.localizedName, distanceLabel(nearest.distance)))
                                 .liveFont(.subheadline, weight: .semibold).lineLimit(1)
-                        }.padding(.horizontal, 14).frame(minHeight: 40)
+                        }.padding(.horizontal, 14).frame(minHeight: 44)
                     }
                     .buttonStyle(MapActionStyle())
                     .accessibilityIdentifier("bike-station-alternative")
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
-            .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 10)
+            .padding(.leading, 12).padding(.trailing, 0).padding(.vertical, 10)
             .modifier(BikeStationSurface(embedded: embedded, shape: live.shape(.panel)))
             .accessibilityElement(children: .contain).accessibilityIdentifier("bike-station-card")
             .accessibilityLabel(AppText.text("YouBike %@，可借 %@，可還 %@", station.localizedName,
@@ -125,19 +122,33 @@ private struct BikeStationSurface: ViewModifier {
 private struct BikeStationDetailsPresentation: ViewModifier {
     @ObservedObject var model: TransitAppModel
     let active: Bool
+    /// The sheet is as tall as what it says, so the counts never float in an empty half screen.
+    @State private var height: CGFloat = 190
     func body(content: Content) -> some View {
         content.sheet(isPresented: Binding(get: { active && model.selectedBikeStation != nil },
             set: { if !$0 && active { model.selectedBikeStationID = nil } })) {
             if let station = model.selectedBikeStation {
                 BikeStationCard(model: model, station: station, distance: nil,
                     close: { model.selectedBikeStationID = nil }, returning: model.selectedBikeStationReturning, embedded: true)
-                    .padding(18)
-                    .presentationDetents([.height(260), .medium])
+                    .padding(18).padding(.top, 8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background { GeometryReader { card in Color.clear.preference(key: BikeSheetHeightKey.self, value: card.size.height) } }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .onPreferenceChange(BikeSheetHeightKey.self) { value in
+                        guard value > 0, abs(value - height) > 1 else { return }
+                        DispatchQueue.main.async { height = value }
+                    }
+                    .presentationDetents([.height(height)])
                     .presentationDragIndicator(.visible)
                     .presentationBackground(.regularMaterial)
             }
         }
     }
+}
+
+private struct BikeSheetHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 extension View {
@@ -168,7 +179,12 @@ struct JourneyBikeStations: View {
             }
         }
     }
-    private func station(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
+    @ViewBuilder private func station(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
+        // Two lines of station name wrap inside a capsule; in the itinerary each station is a full row.
+        if compact { stationButton(station, returning: returning, at: date).buttonStyle(MapActionStyle(tint: Color.primary)) }
+        else { stationButton(station, returning: returning, at: date).buttonStyle(PhonePressStyle()) }
+    }
+    private func stationButton(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
         let dock = model.bikeDock(station.id)
         let count = dock?.availableCount(returning: returning, at: date)
         let tint = Color(liveHex: NativeBusMap.Coordinator.bikeTint(BikeSupply.level(dock, at: date, returning: returning), dark: colorScheme == .dark))
@@ -181,15 +197,18 @@ struct JourneyBikeStations: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         Text(AppText.text(returning ? "還車" : "借車")).liveFont(.caption).foregroundStyle(.secondary)
-                        if compact { Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint) }
+                        if compact { Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint).liveNumericText(count) }
                     }
                     Text(station.localizedName).liveFont(compact ? .caption : .subheadline, weight: .medium)
                         .lineLimit(compact ? 1 : 2).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !compact { Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint).fixedSize() }
+                if !compact { Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint).fixedSize().liveNumericText(count) }
                 Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(.secondary)
-            }.padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 48)
-        }.buttonStyle(MapActionStyle())
+            }.padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(Color.primary)
+                // Neutral, so the counts carry the only colour: enough, few or none.
+                .background(compact ? Color.clear : Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+        }
             .accessibilityIdentifier("journey-bike-\(returning ? "dropoff" : "pickup")-\(index)")
             .accessibilityLabel(AppText.text(returning ? "還車站 %@，%@" : "借車站 %@，%@", station.localizedName, status))
     }

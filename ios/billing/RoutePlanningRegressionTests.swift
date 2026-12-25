@@ -46,9 +46,47 @@ import XCTest
         XCTAssertEqual(p.selectedID,green.id)
         XCTAssertFalse(p.started)
     }
-    func testVisibleFirstChoiceKeepsItsActionWhenALaterRouteIsOnlySlightlyBetter() async {
-        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2050)
+    func testUntouchedCardGivesWayToTheRecommendationOnceEverythingIsCompared() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2020)
         let p = planner([bus]); p.retainVisiblePreview()
+        p.auditVerifyAdditionalChoices([other])
+        XCTAssertEqual(p.selectedID, bus.id, "Nothing moves while routes are still being compared")
+        await waitForChoices(p)
+        XCTAssertEqual(p.selectedID, other.id, "Three minutes are enough when nobody has chosen a route")
+        XCTAssertEqual(p.promoted, JourneyPlannerModel.BetterRoute(id: other.id, gain: AppText.text("快 %@ 分", 3)))
+        XCTAssertTrue(p.justPromoted, "A tap aimed at the card that left must not start the new one")
+        XCTAssertNil(p.better); XCTAssertFalse(p.comparisonChanged); XCTAssertFalse(p.started)
+        let shown = p.promoted!
+        XCTAssertTrue(p.shouldAlert(shown)); XCTAssertFalse(p.shouldAlert(shown), "One tap for each route")
+        p.finishPromotion(shown)
+        XCTAssertNil(p.promoted); XCTAssertEqual(p.selectedID, other.id)
+    }
+    func testChosenRouteStaysAndTheBetterOneIsPointedOutUntilLookedAt() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2020)
+        let p = planner([bus]); p.select(bus)
+        p.auditVerifyAdditionalChoices([other])
+        XCTAssertNil(p.better)
+        await waitForChoices(p)
+        XCTAssertEqual(p.selectedID, bus.id)
+        XCTAssertEqual(p.better, JourneyPlannerModel.BetterRoute(id: other.id, gain: AppText.text("快 %@ 分", 3))); XCTAssertNil(p.promoted)
+        p.select(bus)
+        XCTAssertEqual(p.better?.id, other.id, "Opening the steps of the card in view does not turn the better route down")
+        p.select(other); p.select(bus)
+        XCTAssertNil(p.better, "Coming back from the better route is an answer")
+        p.updateSettings(.defaults)
+        XCTAssertNil(p.better, "And it is not asked twice")
+        XCTAssertEqual(p.selectedID, bus.id)
+    }
+    func testARouteThatGainsNothingWorthSayingIsNotAnnounced() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2170)
+        let p = planner([bus]); p.select(bus)
+        p.auditVerifyAdditionalChoices([other])
+        await waitForChoices(p)
+        XCTAssertEqual(p.selectedID, bus.id); XCTAssertNil(p.better)
+    }
+    func testChosenRouteKeepsItsActionWhenALaterRouteIsBetter() async {
+        let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2050)
+        let p = planner([bus]); p.select(bus)
         let revision = p.mapRevision
         p.auditVerifyAdditionalChoices([other])
         await waitForChoices(p)
@@ -160,8 +198,8 @@ import XCTest
         let entry=try XCTUnwrap(metadata.metro.nearestExit(stationID:trip.rides[0].boarding.stationID,to:start))
         let exit=try XCTUnwrap(metadata.metro.nearestExit(stationID:trip.rides[0].alighting.stationID,to:end))
         let option=JourneyOption(id:trip.id,trip:trip,walks:[
-            WalkingLeg(from:start,to:entry.coordinate,stationSeconds:trip.rides[0].boardingAccessSeconds,stationInstruction:entry.name),
-            WalkingLeg(from:exit.coordinate,to:end,stationSeconds:trip.rides[0].alightingAccessSeconds,stationInstruction:exit.name)])
+            WalkingLeg(from:start,to:entry.coordinate,stationSeconds:trip.rides[0].boardingAccessSeconds,stationAccess:StationAccess(text:entry.name)),
+            WalkingLeg(from:exit.coordinate,to:end,stationSeconds:trip.rides[0].alightingAccessSeconds,stationAccess:StationAccess(text:exit.name))])
         let p=JourneyPlannerModel(), verified=try await p.auditEnrich(option,metadata:metadata)
         XCTAssertTrue(verified.verified);XCTAssertNil(verified.walkIssue)
         let timing=try XCTUnwrap(p.duration(verified,at:date))

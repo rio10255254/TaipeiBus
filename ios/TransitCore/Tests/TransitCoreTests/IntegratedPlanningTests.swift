@@ -208,6 +208,17 @@ final class IntegratedPlanningTests: XCTestCase {
         XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:metro,versus:transfer),"不用轉乘，慢 4 分")
         XCTAssertNil(JourneyChoiceRanking.tradeoff(for:metro,versus:metro))
     }
+    func testABetterRouteIsAnnouncedWithTheDifferenceTheCardsShow() {
+        func choice(_ id: String, _ elapsed: Double, walking: Double = 300, transfers: Int = 0, rentals: Int = 0) -> JourneyChoice {
+            JourneyChoice(id:id,group:id,elapsed:elapsed,walking:walking,waiting:120,transfers:transfers,rentals:rentals,unknownWaits:0)
+        }
+        // 21 分 and 18 分 on the cards, although the seconds are only 2.6 minutes apart.
+        XCTAssertEqual(JourneyChoiceRanking.headline(for:choice("rail",1_050),versus:choice("bike",1_206,rentals:1)),"快 3 分")
+        XCTAssertEqual(JourneyChoiceRanking.headline(for:choice("rail",1_200),versus:choice("bike",1_190,rentals:1)),"不用借還車")
+        XCTAssertEqual(JourneyChoiceRanking.headline(for:choice("direct",1_200),versus:choice("change",1_200,transfers:1)),"不用轉乘")
+        XCTAssertEqual(JourneyChoiceRanking.headline(for:choice("near",1_200),versus:choice("far",1_200,walking:720)),"少走 7 分")
+        XCTAssertNil(JourneyChoiceRanking.headline(for:choice("a",1_200),versus:choice("b",1_230)))
+    }
     func testAlternativeSuggestionsRequireMeaningfulSavingsOrAnUnavailableConnection() {
         XCTAssertFalse(JourneyRevisionPolicy.shouldOffer(current:1800,alternative:1740,currentUsable:true))
         XCTAssertTrue(JourneyRevisionPolicy.shouldOffer(current:1800,alternative:1500,currentUsable:true))

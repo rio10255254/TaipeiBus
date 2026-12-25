@@ -70,13 +70,14 @@ public struct VehicleArrivalDisplay: Equatable, Sendable {
 /// A whole-ride planning estimate, never the official arrival time of a named bus.
 public struct RidingTimeEstimate: Equatable, Sendable {
     public enum Evidence: String, Sendable {
-        case stationHistory, officialProfile, officialEstimates, railProfile, recentTraffic, typical
+        case stationHistory, officialProfile, officialEstimates, railProfile, railTimetable, recentTraffic, typical
         /// Share of the ride time it may plausibly run early or late, by how the time was obtained.
         /// Calibrated remotely (ForecastTuning) against recorded arrivals.
         public var spreadFraction: Double {
             let tuning = ForecastTuning.current
             switch self {
             case .railProfile: return tuning.railSpread
+            case .railTimetable: return 0
             case .stationHistory: return tuning.stationHistorySpread
             // Official arrival estimates measured as close to actual times as the profiles (TravelTimeModel).
             case .officialProfile, .officialEstimates: return tuning.officialProfileSpread
@@ -94,7 +95,7 @@ public struct RidingTimeEstimate: Equatable, Sendable {
     public var spreadSeconds: Double { seconds * evidence.spreadFraction }
     /// What a whole journey's riding rests on: its weakest ride's evidence.
     public static func weakest(_ estimates: [RidingTimeEstimate]) -> Evidence {
-        let order: [Evidence] = [.typical, .recentTraffic, .officialEstimates, .officialProfile, .railProfile]
+        let order: [Evidence] = [.typical, .recentTraffic, .officialEstimates, .officialProfile, .railProfile, .railTimetable]
         return order.first { kind in estimates.contains { $0.evidence == kind } } ?? .stationHistory
     }
     public var sourceLabel: String {
@@ -103,6 +104,7 @@ public struct RidingTimeEstimate: Equatable, Sendable {
         case .officialProfile: return AppText.text("依官方分時段車程")
         case .officialEstimates: return AppText.text("依官方到站預估")
         case .railProfile: return AppText.text("依官方捷運站間車程")
+        case .railTimetable: return AppText.text("依時刻表")
         case .recentTraffic: return AppText.text("依目前路線車流")
         case .typical: return AppText.text("一般車程估計")
         }
@@ -291,11 +293,30 @@ public struct VehicleArrivalForecast: Sendable {
         let route = metadata.route(bus.routeID) ?? BusRoute(id: bus.routeID, parentID: bus.parentRouteID, name: "", variantName: "", departure: "", destination: "")
         let inService = movingHistory || (bus.hasSpeed && bus.speed >= 5) || along > firstAlong + 150
         let live = TravelTimeModel.liveEstimates(estimates, at: date)
+        /// What a time to a stop `distance` metres ahead rests on, when each segment is timed by the shared rule
+        /// and this bus's own pace.
+        func ownEvidence(seconds: Double, distance: Double, learned: Int, profiled: Int, estimated: Int,
+                         fallback: Int) -> VehicleArrivalPrediction.Evidence {
+            // A short movement sample cannot describe distant traffic or extrapolate a terminal dwell over the whole route.
+            let withinObservedHorizon = seconds <= 900 && distance <= max(1_200, observedDistance * 4 + 40)
+            // One fresh moving GPS report can provide a short-range estimate before
+            // history matures. Never extend a terminal layover or a 50-minute crawl
+            // across the route, and never use a straight-line distance to the stop.
+            let localGPS = age <= 30 && inService && bus.hasSpeed && (5...80).contains(bus.speed) &&
+                seconds <= 600 && distance <= 2_500
+            return age > 30 ? .limited :
+                fallback == 0 && profiled + estimated > 0 ? (estimated > profiled ? .officialEstimates : .officialProfile) :
+                learned > 0 && fallback == 0 ? .roadHistory : matureHistory && withinObservedHorizon ? .recentMovement :
+                localGPS ? .routeProgress : .limited
+        }
         // One walk along the remaining segments by the shared rule. Segments without crossings, an official
         // profile or official estimates take this bus's own pace, or with `cityPace` the city's pace for the hour.
         func walk(cityPace: Bool) -> (seconds: Double, variance: Double, learned: Int, profiled: Int, estimated: Int,
-                                      fallback: Int, paced: Double)? {
+                                      fallback: Int, paced: Double, reached: Double)? {
             var seconds = 0.0, variance = 0.0, learned = 0, profiled = 0, estimated = 0, fallback = 0, paced = 0.0
+            // The time to the last stop before the target that this bus's own evidence still describes.
+            var reached = 0.0
+            let leads = along < firstAlong
             for index in journey.anchors.indices.dropFirst().prefix(target) {
                 let start = journey.anchors[index - 1].match.along * Double(journey.direction)
                 let end = journey.anchors[index].match.along * Double(journey.direction)
@@ -337,30 +358,30 @@ public struct VehicleArrivalForecast: Sendable {
                 case .cityPace: fallback += 1; paced += segment.seconds
                 }
                 seconds += segment.seconds; variance += segment.margin * segment.margin
+                if !cityPace, index < target, ownEvidence(seconds: seconds, distance: end - along, learned: learned, profiled: profiled,
+                                                          estimated: estimated, fallback: fallback + (leads ? 1 : 0)) != .limited {
+                    reached = seconds
+                }
             }
             if target == 0 || along < firstAlong {
                 guard let pace = speed ?? (allowTypicalWhenStopped || cityPace ? tuning.typicalSpeed : nil) else { return nil }
                 let leading = (target == 0 ? progress.distance : firstAlong - along) * tuning.paceFactor(at: date.addingTimeInterval(seconds))
                 seconds += leading / pace; variance += pow(leading / pace * speedVariation, 2); fallback += 1
+                if reached > 0 { reached += leading / pace }
             }
-            return seconds > 0 ? (seconds, variance, learned, profiled, estimated, fallback, paced) : nil
+            return seconds > 0 ? (seconds, variance, learned, profiled, estimated, fallback, paced, reached) : nil
         }
         guard var timed = walk(cityPace: false) else { return nil }
-        // A short movement sample cannot describe distant traffic or extrapolate a terminal dwell over the whole route.
-        let withinObservedHorizon = timed.seconds <= 900 && progress.distance <= max(1_200, observedDistance * 4 + 40)
-        // One fresh moving GPS report can provide a short-range estimate before
-        // history matures. Never extend a terminal layover or a 50-minute crawl
-        // across the route, and never use a straight-line distance to the stop.
-        let localGPS = age <= 30 && inService && bus.hasSpeed && (5...80).contains(bus.speed) &&
-            timed.seconds <= 600 && progress.distance <= 2_500
-        var evidence: VehicleArrivalPrediction.Evidence = age > 30 ? .limited :
-            timed.fallback == 0 && timed.profiled + timed.estimated > 0 ? (timed.estimated > timed.profiled ? .officialEstimates : .officialProfile) :
-            timed.learned > 0 && timed.fallback == 0 ? .roadHistory : matureHistory && withinObservedHorizon ? .recentMovement :
-            localGPS ? .routeProgress : .limited
+        var evidence = ownEvidence(seconds: timed.seconds, distance: progress.distance, learned: timed.learned,
+            profiled: timed.profiled, estimated: timed.estimated, fallback: timed.fallback)
         if evidence == .limited, isUnderWay(bus, journey: journey, at: date), let city = walk(cityPace: true) {
             // This bus's own pace would be extrapolated past what it describes (a bus held at a light made
             // distant stops 5–12 minutes late): the segments without evidence take the city's pace instead.
+            // A bus slower than the city would then reach this stop before a nearer one timed by its own pace,
+            // so the change of rule never goes back behind that stop.
+            let reached = timed.reached
             timed = city; evidence = .cityPace
+            timed.seconds = max(city.seconds, reached)
         }
         // Do not count down a stopped bus, or manufacture an arrival after GPS updates cease.
         let elapsed = bus.hasSpeed && bus.speed >= 5 ? min(age, 15, timed.seconds * 0.1) : 0
@@ -485,6 +506,10 @@ public struct VehicleArrivalForecast: Sendable {
         let tuning = ForecastTuning.current
         let riderProgress = progress?.rideID == ride.id ? progress : nil
         let targetID = stopID ?? ride.alighting.id
+        if let train = ride.train {
+            let index = stopID.flatMap { id in ride.stops.firstIndex { $0.id == id } } ?? train.arrivals.count - 1
+            return RidingTimeEstimate(seconds: max(0, train.arrivals[index].timeIntervalSince(train.departure)), evidence: .railTimetable, observedVehicles: 0)
+        }
         if ride.route.mode != .bus, let seconds = metadata.metro.ridingSeconds(routeID: ride.route.id, direction: ride.direction,
             from: ride.boarding.stationID, to: ride.alighting.stationID) {
             return RidingTimeEstimate(seconds: seconds, evidence: .railProfile, observedVehicles: 0)
@@ -493,13 +518,13 @@ public struct VehicleArrivalForecast: Sendable {
         let live = TravelTimeModel.liveEstimates(estimates, at: start)
         var seconds = 0.0, sources: [TravelTimeModel.Source] = []
         func time(_ from: String, _ to: String, meters: Double, fraction: Double, crossings: (seconds: [Double], vehicles: Int) = ([], 0),
-                  pace: TravelTimeModel.Pace, correction: Double = 1) {
+                  scheduled: Double?, pace: TravelTimeModel.Pace, correction: Double = 1) {
             let at = start.addingTimeInterval(seconds)
             guard let segment = TravelTimeModel.segment(route: ride.route, meters: meters, fraction: fraction, crossings: crossings,
                 official: { metadata.officialTravelTimes.seconds(route: ride.route.parentID, subroute: ride.route.id,
                     direction: ride.direction, from: from, to: to, travellingAt: at, observedAt: date) },
                 estimates: { live.flatMap { TravelTimeModel.estimated($0, parentRouteID: ride.route.parentID, from: from, to: to) } },
-                pace: pace, travellingAt: at, correction: correction, tuning: tuning) else { return }
+                scheduled: scheduled, pace: pace, travellingAt: at, correction: correction, tuning: tuning) else { return }
             seconds += segment.seconds; sources.append(segment.source)
         }
         guard let journey = metadata.journey(routeID: ride.route.id, direction: ride.direction),
@@ -510,7 +535,8 @@ public struct VehicleArrivalForecast: Sendable {
                 let from = ride.stops[index - 1], to = ride.stops[index]
                 let fraction: Double = riderProgress?.remainingSegmentFraction(from: from.id, to: to.id) ?? (riderProgress?.remainingFraction ?? 1.0)
                 guard fraction > 0 else { continue }
-                time(from.id, to.id, meters: TravelTimeModel.meters(from: from, to: to, along: [:]) * fraction, fraction: fraction, pace: .city)
+                time(from.id, to.id, meters: TravelTimeModel.meters(from: from, to: to, along: [:]) * fraction, fraction: fraction,
+                     scheduled: TravelTimeModel.scheduled(from: from, to: to), pace: .city)
             }
             return RidingTimeEstimate(seconds: seconds, evidence: Self.rideEvidence(sources), observedVehicles: 0)
         }
@@ -522,7 +548,8 @@ public struct VehicleArrivalForecast: Sendable {
             let key = segmentKey(ride.route.id, ride.direction, journey, index, metadata)
             let distance = abs(journey.anchors[index].match.along - journey.anchors[index - 1].match.along)
             time(journey.anchors[index - 1].stop.id, journey.anchors[index].stop.id, meters: distance * fraction, fraction: fraction,
-                 crossings: recentCrossings(key, at: date), pace: traffic.map { .fleet(metersPerSecond: $0.speed) } ?? .city,
+                 crossings: recentCrossings(key, at: date),
+                 scheduled: TravelTimeModel.scheduled(from: journey.anchors[index - 1].stop, to: journey.anchors[index].stop), pace: traffic.map { .fleet(metersPerSecond: $0.speed) } ?? .city,
                  correction: timingFeedback.factor(for: key, at: date))
         }
         return RidingTimeEstimate(seconds: seconds, evidence: Self.rideEvidence(sources), observedVehicles: traffic?.count ?? 0)

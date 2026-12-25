@@ -595,7 +595,10 @@ final class VoiceConversation: ObservableObject {
             // all could be said is the rider told so.
             if let failure = answer.refused, answer.spoken.isEmpty {
                 let fallback: String
-                if case .unknownSlot = failure { fallback = phrase("這個我現在查不到，可以換個方式問嗎？") }
+                let planning = reply.actions.contains { if case .planTrip = $0 { true } else { false } }
+                // The words failed, not what was asked: a trip already being planned is not "can't find it".
+                if planning { fallback = phrase("好，我來規劃。") }
+                else if case .unknownSlot = failure, !compact { fallback = phrase("這個我現在查不到，可以換個方式問嗎？") }
                 else { fallback = phrase("結果在畫面上，請看一下。") }
                 speak(fallback)
                 said += fallback
@@ -965,10 +968,10 @@ final class VoiceConversation: ObservableObject {
         var found: [(query: String, places: [TravelPlace])] = []
         for name in names {
             if let early = model.assistant.lookedAhead(name), let places = try? await early.value {
-                found.append((name, Array(places.filter { $0.coordinate.isInServiceArea }.prefix(4))))
+                found.append((name, Array(places.filter { $0.coordinate.isInTaiwan }.prefix(4))))
                 continue
             }
-            let places = ((try? await finder.find(text: name, queryLimit: 3, timeout: 4)) ?? []).filter { $0.coordinate.isInServiceArea }
+            let places = ((try? await finder.find(text: name, queryLimit: 3, timeout: 4)) ?? []).filter { $0.coordinate.isInTaiwan }
             found.append((name, Array(JourneyAssistantSession.withStations(places, words: name, metadata: model.metadata).prefix(4))))
         }
         return found
@@ -1128,7 +1131,7 @@ struct VoiceStateBuilder {
             names.append(station.localizedName)
             for row in StationArrival.rows(station: station, metadata: model.metadata, snapshot: model.snapshot, now: now).prefix(6) {
                 guard let route = row.route else { continue }
-                let label = route.mode == .bus ? EstimateFeed.label(row.estimateSeconds)
+                let label = route.mode == .bus ? row.busLabel
                     : model.metroStationWaitLabel(serviceID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID, at: now)
                 names.append(route.localizedName)
                 items.append(("\(route.localizedName) 往 \(route.localizedDestination(direction: row.stop.direction)) 在 \(station.localizedName) 的到站", label))
@@ -1204,7 +1207,7 @@ struct VoiceStateBuilder {
     }
 
     private var nearbyStations: [Station] {
-        guard let position = model.location.usableCoordinate, position.isInServiceArea else { return [] }
+        guard let position = model.location.usableCoordinate, position.isInTaiwan else { return [] }
         return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 600 }
             .sorted { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }.prefix(3).map { $0 }
     }
@@ -1310,7 +1313,7 @@ final class NavigationVoice {
         switch planner.currentStep {
         case .walk?:
             if let ride = planner.activeRide {
-                return AppText.text("走到「%@」，搭 %@。", ride.boarding.localizedName, ride.route.localizedName)
+                return AppText.text(planner.driving ? "前往「%@」，搭 %@。" : "走到「%@」，搭 %@。", ride.boarding.localizedName, ride.route.localizedName)
             }
             return AppText.text("走到「%@」。", planner.destination?.localizedName ?? AppText.text("目的地"))
         case .ride?:

@@ -39,9 +39,9 @@ on:
         type: boolean
         default: false
       native_suite:
-        description: 'All hosted checks, or feature regressions after the live walking suite has passed'
+        description: 'All hosted checks, or feature regressions after the live walking suite has passed; memory also stops at the first bad memory access, races reports memory touched by two threads at once; both in the rail scope too'
         type: choice
-        options: ['all', 'features', 'navigation']
+        options: ['all', 'features', 'navigation', 'memory', 'races']
         default: 'all'
       street_repeat:
         description: 'Opt-in probe of the previous repeated-search request burst; stops on the first limit'
@@ -86,7 +86,7 @@ on:
       usability_scope:
         description: 'For usability previews: all journeys, map/search controls, or routing data only'
         type: choice
-        options: ['dynamic-island', 'all', 'uiux-audit', 'metro', 'metro-routing', 'mixed-route-menu', 'mixed-route-additions', 'experience-polish', 'planning-engine', 'route-reliability', 'street-probe', 'preview-boundary', 'map-controls', 'journey-selection', 'youbike', 'routing-only', 'app-store', 'app-store-features', 'app-store-home', 'app-store-bike', 'app-store-3d', 'city-fleet', 'navigation-appearance', 'navigation-readiness', 'continuous-gps', 'navigation-optimization', 'navigation-details', 'navigation-onboard', 'english-mode', 'english-final', 'english-motion', 'walking-clarity', 'walking-controls', 'stop-focus', 'release-readiness', 'clear-journey', 'clear-copy', 'zoom-performance', 'zoom-fix', 'zoom-controls']
+        options: ['dynamic-island', 'rail', 'rail-north', 'rail-island', 'all', 'uiux-audit', 'metro', 'metro-routing', 'mixed-route-menu', 'mixed-route-additions', 'experience-polish', 'planning-engine', 'route-reliability', 'street-probe', 'preview-boundary', 'map-controls', 'journey-selection', 'youbike', 'routing-only', 'app-store', 'app-store-features', 'app-store-home', 'app-store-bike', 'app-store-3d', 'app-store-preview', 'city-fleet', 'navigation-appearance', 'navigation-readiness', 'continuous-gps', 'navigation-optimization', 'navigation-details', 'navigation-onboard', 'english-mode', 'english-final', 'english-motion', 'walking-clarity', 'walking-controls', 'stop-focus', 'release-readiness', 'clear-journey', 'clear-copy', 'zoom-performance', 'zoom-fix', 'zoom-controls', 'tap-reliability']
         default: 'all'
       content_revision_after:
         description: 'For live-settings verification: next live content revision'
@@ -129,7 +129,7 @@ jobs:
   bike_behavior:
     if: github.event_name == 'workflow_dispatch' && inputs.billing_tests && (inputs.usability_scope == 'youbike' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'planning-engine' || inputs.usability_scope == 'route-reliability' || inputs.usability_scope == 'navigation-readiness')
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Verify real planner, Taipei cycling source, and StoreKit behavior
@@ -146,9 +146,11 @@ jobs:
           if [ '${{ inputs.usability_scope }}' = 'route-reliability' ] && [ '${{ inputs.native_suite }}' != 'navigation' ]; then
             selection+=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule')
           fi
-          if [ '${{ inputs.native_suite }}' = 'features' ]; then
+          if [ '${{ inputs.native_suite }}' = 'features' ] || [ '${{ inputs.native_suite }}' = 'memory' ] || [ '${{ inputs.native_suite }}' = 'races' ]; then
             selection+=('-skip-testing:TaipeiBusBillingTests/RouteReliabilityTests')
           fi
+          if [ '${{ inputs.native_suite }}' = 'memory' ]; then selection+=('-enableAddressSanitizer' 'YES'); fi
+          if [ '${{ inputs.native_suite }}' = 'races' ]; then selection+=('-enableThreadSanitizer' 'YES'); fi
           if [ '${{ inputs.native_suite }}' = 'navigation' ]; then
             selection+=('-only-testing:TaipeiBusBillingTests/NavigationLifecycleTests' '-only-testing:TaipeiBusBillingTests/ContinuousNavigationTests')
           fi
@@ -157,18 +159,23 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/BusBuild" -resultBundlePath "$RUNNER_TEMP/billing.xcresult" \
             ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO "${selection[@]}" test \
             | tee "$RUNNER_TEMP/billing-tests.log"
+      # A crash report names a place in this very build.
+      - name: Keep the tested app when it failed
+        if: failure()
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/BusBuild/Build/Products/Debug-iphonesimulator/TaipeiBus.app" "$RUNNER_TEMP/tested-app.zip"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bike-planner-and-purchases
           path: |
             ${{ runner.temp }}/billing-tests.log
+            ${{ runner.temp }}/tested-app.zip
             ${{ runner.temp }}/billing.xcresult
           retention-days: 14
   simulator:
     if: inputs.usability_scope != 'route-reliability' && inputs.usability_scope != 'street-probe' && inputs.usability_scope != 'dynamic-island'
     runs-on: macos-15
-    timeout-minutes: ${{ inputs.usability_scope == 'uiux-audit' && 80 || inputs.usability_scope == 'planning-engine' && 60 || (inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'metro' || inputs.usability_scope == 'english-mode' || inputs.usability_scope == 'english-final' || inputs.usability_scope == 'english-motion' || inputs.usability_scope == 'walking-clarity' || inputs.usability_scope == 'stop-focus' || inputs.usability_scope == 'release-readiness' || inputs.usability_scope == 'clear-journey') && 45 || inputs.billing_tests && 60 || 30 }}
+    timeout-minutes: ${{ inputs.usability_scope == 'uiux-audit' && 80 || (inputs.usability_scope == 'planning-engine' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'rail') && 70 || (inputs.usability_scope == 'rail-north' || inputs.usability_scope == 'rail-island' || inputs.usability_scope == 'tap-reliability' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'metro' || inputs.usability_scope == 'english-mode' || inputs.usability_scope == 'english-final' || inputs.usability_scope == 'english-motion' || inputs.usability_scope == 'walking-clarity' || inputs.usability_scope == 'stop-focus' || inputs.usability_scope == 'release-readiness' || inputs.usability_scope == 'clear-journey' || inputs.usability_scope == 'continuous-gps' || inputs.usability_scope == 'app-store-preview') && 45 || inputs.billing_tests && 60 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - name: Xcode and core tests
@@ -180,6 +187,7 @@ jobs:
           ruby -c ios/apple-connect.rb
           ruby ios/release/apple_client_test.rb
           python3 ios/release/official_times_test.py
+          python3 ios/release/rail_timetable_test.py
           python3 ios/release-check.py
           python3 ios/localization-check.py
           python3 ios/live-update.py validate runtime/settings.json
@@ -233,7 +241,7 @@ jobs:
             "$RUNNER_TEMP/TaipeiBus-simulator.app.zip"
       - name: Compile release app for iPhone
         # UI-only readiness reruns reuse the separate PR's device-build verification.
-        if: inputs.usability_scope != 'routing-only' && inputs.usability_scope != 'metro-routing' && ((inputs.usability_scope != 'navigation-readiness' && inputs.usability_scope != 'experience-polish' && inputs.usability_scope != 'uiux-audit') || inputs.billing_tests)
+        if: inputs.usability_scope != 'routing-only' && inputs.usability_scope != 'metro-routing' && ((inputs.usability_scope != 'navigation-readiness' && inputs.usability_scope != 'experience-polish' && inputs.usability_scope != 'rail' && inputs.usability_scope != 'rail-north' && inputs.usability_scope != 'uiux-audit') || inputs.billing_tests)
         run: |
           set -euo pipefail
           xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBus \
@@ -397,11 +405,20 @@ jobs:
           fi
           if [[ '${{ inputs.usability_scope }}' = app-store* ]]; then
             device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
+            # Store captures show Taipei's clock: on a UTC runner the status bar read 12:12 beside
+            # an arrival at 08:53, and every time carried a 「台北時間」 note.
+            sudo systemsetup -settimezone Asia/Taipei || true
           fi
           device=$(xcrun simctl create TaipeiBus-preview "$device_type" "$runtime")
           echo "BUS_SIM_DEVICE=$device" >> "$GITHUB_ENV"
           sim boot "$device"
           sim bootstatus "$device" -b
+          if [ '${{ inputs.usability_scope }}' = 'app-store-preview' ]; then
+            # A simulator has no carrier, and its empty signal dots would be in every frame of the video.
+            xcrun simctl status_bar "$device" override --cellularMode active --cellularBars 4 --wifiBars 3 --batteryState charged --batteryLevel 100 || true
+            # A new simulator greets the first keyboard with a panel about swipe typing, over half the screen.
+            xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          fi
           # CoreSimulator is already booted. simctl screenshots and XCTest do not
           # need a desktop Simulator window, whose LaunchServices RPC can stall.
           sim install "$device" "$RUNNER_TEMP/BusBuild/Build/Products/Debug-iphonesimulator/TaipeiBus.app"
@@ -694,6 +711,20 @@ jobs:
               '-only-testing:TaipeiBusUsabilityTests/JourneyUsabilityTests/testTransferShowsTheNextBus')
             xcrun simctl ui "$BUS_SIM_DEVICE" appearance light
           fi
+          if [ '${{ inputs.usability_scope }}' = 'tap-reliability' ]; then
+            selection=('-only-testing:TaipeiBusUsabilityTests/TapReliabilityUsabilityTests')
+          fi
+          if [ '${{ inputs.usability_scope }}' = 'rail' ]; then
+            selection=('-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests')
+          fi
+          if [ '${{ inputs.usability_scope }}' = 'rail-north' ]; then
+            selection=('-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testTheAirportLineLightRailsAndTaoyuan'
+              '-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testEverySystemHasItsOwnTrain')
+          fi
+          if [ '${{ inputs.usability_scope }}' = 'rail-island' ]; then
+            selection=('-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testCoachesAndTheOtherCounties'
+              '-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testTaipeiToHualienByExpress')
+          fi
           if [ '${{ inputs.usability_scope }}' = 'map-controls' ]; then
             selection+=('-only-testing:TaipeiBusUsabilityTests/MapAndSearchUsabilityTests')
           fi
@@ -819,6 +850,14 @@ jobs:
           if [ '${{ inputs.usability_scope }}' = 'app-store-bike' ]; then
             selection+=('-only-testing:TaipeiBusUsabilityTests/AppStoreScreenshotTests/testStoreRealYouBikeConnection')
           fi
+          if [ '${{ inputs.usability_scope }}' = 'app-store-preview' ]; then
+            # Footage for the store's app preview: real screens at a viewer's pace, recorded whole.
+            selection+=('-only-testing:TaipeiBusUsabilityTests/AppStoreScreenshotTests/testPreviewReel1LiveBus'
+              '-only-testing:TaipeiBusUsabilityTests/AppStoreScreenshotTests/testPreviewReel2PlanTrip'
+              '-only-testing:TaipeiBusUsabilityTests/AppStoreScreenshotTests/testPreviewReel3StationWalk'
+              '-only-testing:TaipeiBusUsabilityTests/AppStoreScreenshotTests/testPreviewReel4RouteSearch')
+            export TEST_RUNNER_BUS_STORE_VEHICLE_ROUTE=__live__
+          fi
           # macOS Bash 3.2 treats an empty array as unset under set -u.
           recorder=(env)
           if [ '${{ inputs.usability_scope }}' = 'planning-engine' ] && [ '${{ inputs.usability_first_pass }}' = 'suggestions' ]; then
@@ -842,12 +881,43 @@ jobs:
           if [ '${{ inputs.usability_scope }}' = 'planning-engine' ]; then
             optimization=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule')
           fi
+          if [ '${{ inputs.native_suite }}' = 'memory' ]; then
+            optimization=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule' '-enableAddressSanitizer' 'YES')
+          elif [ '${{ inputs.native_suite }}' = 'races' ]; then
+            optimization=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule' '-enableThreadSanitizer' 'YES')
+          fi
           if [ -n "$BUS_UI_TEST_FILTER" ]; then
             [[ "$BUS_UI_TEST_FILTER" =~ ^TaipeiBusUsabilityTests/[A-Za-z0-9_]+(/[A-Za-z0-9_]+)?$ ]] || { echo 'Invalid UI test filter'; exit 1; }
             selection=("-only-testing:$BUS_UI_TEST_FILTER")
           fi
+          if [[ '${{ inputs.usability_scope }}' = rail* ]]; then ios/usability/launch-samples.sh "$RUNNER_TEMP/launch-samples" "$RUNNER_TEMP/usability-tests.log" & fi
           # A filter chooses the tests, not the build: the planning engine is still measured optimized.
           selection+=(${optimization[@]+"${optimization[@]}"})
+          if [ '${{ inputs.usability_scope }}' = 'app-store-preview' ]; then
+            # Each walkthrough is recorded on its own, and run again if its file did not close:
+            # the simulator's recorder sometimes stops writing part-way and leaves frames with no index.
+            build=(-project ios/TaipeiBus.xcodeproj -scheme TaipeiBusUsability -configuration Debug
+              -destination "platform=iOS Simulator,id=$BUS_SIM_DEVICE" -derivedDataPath "$RUNNER_TEMP/BusBuild"
+              -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO)
+            xcodebuild "${build[@]}" build-for-testing | tee "$RUNNER_TEMP/usability-tests.log"
+            missing=0
+            for reel in testPreviewReel1LiveBus testPreviewReel2PlanTrip testPreviewReel3StationWalk testPreviewReel4RouteSearch; do
+              recorded=false
+              for attempt in 1 2 3; do
+                export BUS_INTERACTION_RECORDING_NAME="preview-$reel.mp4"
+                # The second try uses the recorder's own default codec, in case the fault is the encoder's.
+                if [ "$attempt" = 2 ]; then export BUS_INTERACTION_RECORDING_CODEC=hevc; else export BUS_INTERACTION_RECORDING_CODEC=h264; fi
+                if python3 ios/usability/record-run.py xcodebuild "${build[@]}" \
+                    "-only-testing:TaipeiBusUsabilityTests/AppStoreScreenshotTests/$reel" test-without-building \
+                    > "$RUNNER_TEMP/preview-$reel.log" 2>&1; then recorded=true; break; fi
+                tail -5 "$RUNNER_TEMP/preview-$reel.log"
+                echo "The recording of $reel did not complete (attempt $attempt)."
+              done
+              grep -E 'PREVIEW_MARK|Recording started at|Recorded native' "$RUNNER_TEMP/preview-$reel.log" || true
+              [ "$recorded" = true ] || missing=$((missing + 1))
+            done
+            exit "$missing"
+          fi
           "${recorder[@]}" xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBusUsability \
             -configuration Debug -destination "platform=iOS Simulator,id=$BUS_SIM_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/BusBuild" \
@@ -869,6 +939,7 @@ jobs:
           path: |
             ${{ runner.temp }}/usability-tests.log
             ${{ runner.temp }}/route-menu-first-pass
+            ${{ runner.temp }}/launch-samples
           if-no-files-found: ignore
           retention-days: 14
       - name: Verify system dark appearance with native journeys
@@ -1022,6 +1093,11 @@ jobs:
                   record['attachments'] = keep
               (target / 'manifest.json').write_text(json.dumps(records))
           PY
+          # An app that dies mid-test leaves only "unexpected termination" in the log; keep its crash report.
+          mkdir -p "$RUNNER_TEMP/usability-preview/crash-reports"
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 \( -name 'TaipeiBus*.ips' -o -name 'TaipeiBus*.crash' \) \
+            -newer "$GITHUB_WORKSPACE/ios/TaipeiBus.xcodeproj/project.pbxproj" -exec cp {} "$RUNNER_TEMP/usability-preview/crash-reports/" \; 2>/dev/null || true
+          ls -la "$RUNNER_TEMP/usability-preview/crash-reports"
       - name: Capture live content before update
         if: github.event_name == 'workflow_dispatch' && inputs.capture_preview && inputs.preview_scope == 'live-settings'
         timeout-minutes: 3
@@ -1171,6 +1247,8 @@ jobs:
             ${{ runner.temp }}/usability-motion.log
             ${{ runner.temp }}/iPhone17-interactions.mp4
             ${{ runner.temp }}/iPhone17-interactions-record.log
+            ${{ runner.temp }}/preview-*.mp4
+            ${{ runner.temp }}/preview-*.log
             ${{ runner.temp }}/iPhone17-camera-transitions.mp4
             ${{ runner.temp }}/iPhone17-camera-transitions-record.log
             ${{ runner.temp }}/appearance-switches
@@ -1242,34 +1320,50 @@ jobs:
             --predicate 'process == "TaipeiBus" OR process == "chronod" OR process == "TaipeiBusWidgets" OR process == "liveactivitiesd" OR subsystem BEGINSWITH "com.apple.WidgetKit"' \
             > "$RUNNER_TEMP/island-system-runtime.log" 2>&1 &
           island_log_pid=$!
-          trap 'kill "$island_log_pid" 2>/dev/null || true' EXIT
-          selection=('-only-testing:TaipeiBusUsabilityTests/LiveActivityUsabilityTests')
-          if [ -n "$BUS_UI_TEST_FILTER" ]; then
-            selection=("-only-testing:TaipeiBusUsabilityTests/$BUS_UI_TEST_FILTER")
-          fi
+          # Guidance with a background location needs a device that reports where it is.
+          python3 ios/usability/fresh-location.py "$BUS_SIM_DEVICE" > "$RUNNER_TEMP/island-location.log" 2>&1 &
+          island_location_pid=$!
+          trap 'kill "$island_log_pid" "$island_location_pid" 2>/dev/null || true' EXIT
+          # The layouts have their own result bundle, so their screenshots survive a system test that hangs.
+          layouts='TaipeiBusUsabilityTests/LiveActivityUsabilityTests/testAllIslandSizesShareTheSameMeaningInBothLanguages'
+          parts=(layouts system)
+          if [ -n "$BUS_UI_TEST_FILTER" ]; then parts=(filtered); fi
+          appearances=(light dark)
+          case '${{ inputs.usability_appearance }}' in light|dark) appearances=('${{ inputs.usability_appearance }}');; esac
           xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBusUsability \
             -configuration "$configuration" -destination "platform=iOS Simulator,id=$BUS_SIM_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/BusBuild" \
-            "${audit_flags[@]}" -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build-for-testing \
+            ${audit_flags[@]+"${audit_flags[@]}"} -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build-for-testing \
             | tee "$RUNNER_TEMP/island-ui-build.log"
           python3 ios/usability/install-island-companion.py \
             "$RUNNER_TEMP/BusBuild/Build/Products/$configuration-iphonesimulator/TaipeiBus.app" \
             "$RUNNER_TEMP/IslandCompanion.app" "$BUS_SIM_DEVICE"
-          for appearance in light dark; do
+          status=0
+          for appearance in "${appearances[@]}"; do
             xcrun simctl ui "$BUS_SIM_DEVICE" appearance "$appearance"
-            xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBusUsability \
-              -configuration "$configuration" -destination "platform=iOS Simulator,id=$BUS_SIM_DEVICE" \
-              -derivedDataPath "$RUNNER_TEMP/BusBuild" -resultBundlePath "$RUNNER_TEMP/island-$appearance.xcresult" \
-              "${selection[@]}" \
-              -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test-without-building | tee "$RUNNER_TEMP/island-$appearance.log"
+            for part in "${parts[@]}"; do
+              case "$part" in
+                layouts) selection=("-only-testing:$layouts");;
+                system) selection=('-only-testing:TaipeiBusUsabilityTests/LiveActivityUsabilityTests' "-skip-testing:$layouts");;
+                filtered) selection=("-only-testing:TaipeiBusUsabilityTests/$BUS_UI_TEST_FILTER");;
+              esac
+              xcodebuild -project ios/TaipeiBus.xcodeproj -scheme TaipeiBusUsability \
+                -configuration "$configuration" -destination "platform=iOS Simulator,id=$BUS_SIM_DEVICE" \
+                -derivedDataPath "$RUNNER_TEMP/BusBuild" -resultBundlePath "$RUNNER_TEMP/island-$appearance-$part.xcresult" \
+                "${selection[@]}" -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
+                -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test-without-building \
+                | tee "$RUNNER_TEMP/island-$appearance-$part.log" || status=1
+            done
           done
+          exit "$status"
       - name: Export visual evidence
         if: always()
         run: |
-          for appearance in light dark; do
-            if [ -d "$RUNNER_TEMP/island-$appearance.xcresult" ]; then
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/island-$appearance.xcresult" --output-path "$RUNNER_TEMP/island-$appearance-screenshots"
-            fi
+          # A run cut short leaves an unreadable bundle; the others still hold their pictures.
+          for bundle in "$RUNNER_TEMP"/island-*.xcresult; do
+            [ -d "$bundle" ] || continue
+            xcrun xcresulttool export attachments --path "$bundle" --output-path "${bundle%.xcresult}-screenshots" \
+              || echo "::warning::No attachments could be read from $(basename "$bundle")"
           done
       - uses: actions/upload-artifact@v4
         if: always()

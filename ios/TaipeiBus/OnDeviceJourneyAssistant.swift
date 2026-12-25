@@ -497,14 +497,14 @@ final class JourneyAssistantContext {
         let started = Date()
         defer { searchSeconds += Date().timeIntervalSince(started) }
         do {
-            var places = try await searchPlaces(text).filter { $0.coordinate.isInServiceArea }
+            var places = try await searchPlaces(text).filter { $0.coordinate.isInTaiwan }
             try Task.checkCancellation()
             let foundAny = !places.isEmpty
             // Nothing found: the place's official name (台大機械館 → 國立臺灣大學機械工程學系館) is searched instead.
             if places.isEmpty, let rewrite {
                 for query in await rewrite(text, source).prefix(2) where !query.isEmpty && query != text {
                     toolCalls.append("searchPlaces: \(query)")
-                    let more = (try? await searchPlaces(query))?.filter { $0.coordinate.isInServiceArea } ?? []
+                    let more = (try? await searchPlaces(query))?.filter { $0.coordinate.isInTaiwan } ?? []
                     for place in more where matches(place, query) { picked.insert(place.id) }
                     places += more
                     if !more.isEmpty { break }
@@ -539,7 +539,7 @@ final class JourneyAssistantContext {
             if !settled, foundAny, let rewrite {
                 for query in await rewrite(text, source).prefix(2) where !query.isEmpty && query != text {
                     toolCalls.append("searchPlaces: \(query)")
-                    let more = ((try? await searchPlaces(query)) ?? []).filter { $0.coordinate.isInServiceArea && matches($0, query) }
+                    let more = ((try? await searchPlaces(query)) ?? []).filter { $0.coordinate.isInTaiwan && matches($0, query) }
                     guard !more.isEmpty else { continue }
                     for place in more { picked.insert(place.id) }
                     rejected.remove(text)

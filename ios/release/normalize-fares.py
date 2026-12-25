@@ -23,27 +23,45 @@ def price(fares, ticket, fare_class):
         elif fare.get('CitizenCode') in ('TPE', 'NWT') and cited is None: cited = fare.get('Price')
     return plain if plain is not None else cited
 
+def metro_table(rows):
+    codes = sorted({r['OriginStationID'] for r in rows} | {r['DestinationStationID'] for r in rows})
+    index = {code: i for i, code in enumerate(codes)}
+    matrices, classes = [], {}
+    for name, fare_class in CLASSES.items():
+        matrix = [[None] * len(codes) for _ in codes]
+        for r in rows:
+            value = price(r.get('Fares'), SINGLE, fare_class)
+            # Kaohsiung lists the 愛心 fare for the electronic ticket only.
+            if value is None and fare_class == 5: value = price(r.get('Fares'), ELECTRONIC, fare_class)
+            if value is not None: matrix[index[r['OriginStationID']]][index[r['DestinationStationID']]] = value
+        if all(v is None for row in matrix for v in row): continue
+        if matrix not in matrices: matrices.append(matrix)
+        classes[name] = matrices.index(matrix)
+    return {'stations': codes, 'classes': classes, 'matrices': matrices}
+
+def add_regional(path, raw):
+    """Adds the metros of a collect-rail-data.py snapshot (the south, or the airport line and light rails) to an existing table."""
+    table = json.loads(path.read_text(encoding='utf-8'))
+    data = json.load(gzip.open(raw, 'rt', encoding='utf-8'))['data']
+    for operator in ('KRTC', 'KLRT', 'TMRT', 'TYMC', 'NTDLRT', 'NTALRT', 'TRTCMG'):
+        if operator + '/ODFare' not in data: continue
+        entry = metro_table(data[operator + '/ODFare']); table['metro'][operator] = entry
+        print(operator, len(entry['stations']), 'stations', entry['classes'])
+    path.write_text(json.dumps(table, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--input', type=Path, required=True); parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--input', type=Path); parser.add_argument('--regional', type=Path, help='raw snapshot of the other cities: only adds their metros to --out')
+    parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
+    if args.regional: add_regional(args.out, args.regional)
+    if not args.input: return
     snapshot = json.load(gzip.open(args.input, 'rt', encoding='utf-8'))
     tables = snapshot['tables']
     metro = {}
     for key in ('metro:TRTC', 'metro:NTMC'):
         rows = tables.get(key) or []
-        codes = sorted({r['OriginStationID'] for r in rows} | {r['DestinationStationID'] for r in rows})
-        index = {code: i for i, code in enumerate(codes)}
-        matrices, classes = [], {}
-        for name, fare_class in CLASSES.items():
-            matrix = [[None] * len(codes) for _ in codes]
-            for r in rows:
-                value = price(r.get('Fares'), SINGLE, fare_class)
-                if value is not None: matrix[index[r['OriginStationID']]][index[r['DestinationStationID']]] = value
-            if all(v is None for row in matrix for v in row): continue
-            if matrix not in matrices: matrices.append(matrix)
-            classes[name] = matrices.index(matrix)
-        metro[key.split(':')[1]] = {'stations': codes, 'classes': classes, 'matrices': matrices}
+        metro[key.split(':')[1]] = metro_table(rows)
     bus, bus_fares = {}, []
     for key in ('bus:Taipei', 'bus:NewTaipei'):
         for r in tables.get(key) or []:

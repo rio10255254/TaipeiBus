@@ -174,5 +174,9 @@ import StoreKitTest
         value.finishJourney()
         XCTAssertTrue(value.visibleBusDataNeeds.positions)
         XCTAssertFalse(value.visibleBusDataNeeds.arrivals, "Browsing the fleet does not require the arrivals feed")
+        value.mapCenterChanged(Coordinate(latitude: 24.1618, longitude: 120.6469))
+        XCTAssertFalse(value.visibleBusDataNeeds.positions, "Over Taichung the Taipei fleet is not on the map")
+        value.mapCenterChanged(Coordinate(latitude: 25.0340, longitude: 121.5645))
+        XCTAssertTrue(value.visibleBusDataNeeds.positions)
     }
 }

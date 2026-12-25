@@ -98,9 +98,9 @@ import ActivityKit
     func testOldActivityPayloadStillDecodes() throws {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state())) as? [String: Any])
         object.removeValue(forKey: "symbol"); object.removeValue(forKey: "freshUntil")
-        for key in ["stepIdentifier", "rideIdentifier", "nextInstruction", "remainingMeters"] { object.removeValue(forKey: key) }
+        for key in ["stepIdentifier", "rideIdentifier", "nextInstruction", "remainingMeters", "exit", "next"] { object.removeValue(forKey: key) }
         let old = try JSONDecoder().decode(RideActivityAttributes.ContentState.self, from: JSONSerialization.data(withJSONObject: object))
-        XCTAssertNil(old.symbol); XCTAssertNil(old.freshUntil)
+        XCTAssertNil(old.symbol); XCTAssertNil(old.freshUntil); XCTAssertNil(old.exit); XCTAssertNil(old.next)
         XCTAssertFalse(RideActivityPresentation(state: old, language: .english, now: now).stale)
         XCTAssertTrue(RideActivityPresentation(state: old, language: .english, now: now.addingTimeInterval(121)).stale)
     }

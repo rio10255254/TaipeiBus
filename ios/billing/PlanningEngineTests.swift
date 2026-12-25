@@ -69,8 +69,8 @@ import MapKit
     func testAnotherOfficialEntranceRescuesAnUnreachableEntrance() async throws {
         let p = JourneyPlannerModel(), next = Coordinate(latitude:a.latitude+0.001,longitude:a.longitude)
         var option = transit()
-        var leg = WalkingLeg(from:a,to:b,stationSeconds:120,stationInstruction:"入口 1")
-        leg.entranceAlternatives = [WalkingEntrance(from:a,to:next,instruction:"入口 2")]
+        var leg = WalkingLeg(from:a,to:b,stationSeconds:120,stationAccess:StationAccess(text:"入口 1"))
+        leg.entranceAlternatives = [WalkingEntrance(from:a,to:next,access:StationAccess(text:"入口 2"))]
         option.walks[0] = leg
         p.testStreet = { input, _ in
             if input.from == input.to { return WalkingLeg(from:input.from,to:input.to,distance:0,duration:0) }
@@ -89,8 +89,8 @@ import MapKit
         let near = Coordinate(latitude:a.latitude+0.0003,longitude:a.longitude)
         var option = transit()
         option.walks[0] = WalkingLeg(from:a,to:near,coordinates:[a,near],distance:500,duration:420,
-            stationSeconds:120,stationInstruction:"入口 1",streetDuration:300)
-        option.walks[0].entranceAlternatives = [WalkingEntrance(from:a,to:next,instruction:"入口 2")]
+            stationSeconds:120,stationAccess:StationAccess(text:"入口 1"),streetDuration:300)
+        option.walks[0].entranceAlternatives = [WalkingEntrance(from:a,to:next,access:StationAccess(text:"入口 2"))]
         let p = planner([option])
         p.testStreet = { input, _ in
             WalkingLeg(from:input.from,to:input.to,coordinates:[input.from,input.to],distance:100,duration:90)
@@ -228,6 +228,18 @@ import MapKit
         XCTAssertLessThan(try XCTUnwrap(p.duration(p.options[0],at:Date())).totalSeconds,1150)
         p.finish()
     }
+    func testAStationIsCrossedInsideWhenTheStreetsLeadAroundItsTracks() async throws {
+        let p = JourneyPlannerModel(), here = Coordinate(latitude:22.687391,longitude:120.307487), exit = Coordinate(latitude:22.68762,longitude:120.30863)
+        p.testStreet = { input,_ in
+            var result = input;result.coordinates = [input.from,input.to];result.distance = 3273;result.duration = 2700;return result
+        }
+        var leg = WalkingLeg(from:here,to:exit,stationSeconds:60)
+        let around = try await p.checkedWalk(leg);XCTAssertEqual(around.distance,3273,"Two places on a street keep its real length")
+        leg.throughStation = true
+        let inside = try await p.checkedWalk(leg)
+        XCTAssertLessThan(inside.distance ?? .infinity,200);XCTAssertLessThan(inside.duration ?? .infinity,300)
+        XCTAssertGreaterThan(inside.duration ?? 0,120,"The way to the platform still counts")
+    }
     func testVerifiedLongAccessCannotCatchAMissedLastTrainOnAnyRailLine() async throws {
         let service = TransitService(), loaded = await service.offlineMetroMetadata()
         let metadata = try XCTUnwrap(loaded)
@@ -238,14 +250,21 @@ import MapKit
             let stops = metadata.orderedStops(routeID:pattern.id,direction:pattern.direction)
             let route = try XCTUnwrap(metadata.routes[pattern.id])
             let ride = TransitRide(route:route,direction:pattern.direction,stops:Array(stops.prefix(2)),coordinates:[])
-            let window = try XCTUnwrap(metadata.metro.boardingWindow(routeID:pattern.id,direction:pattern.direction,stationID:ride.boarding.stationID))
-            let date = day.addingTimeInterval(Double(window.lastMinute * 60)-600)
+            // The last train of any service of the line that gets the rider there: the airport line's last one ends at the airport.
+            let last = try XCTUnwrap(metadata.metro.patterns.filter { $0.lineID == line.id && $0.direction == pattern.direction }.compactMap { service -> Int? in
+                guard let start = service.stationIDs.firstIndex(of:ride.boarding.stationID), let end = service.stationIDs.firstIndex(of:ride.alighting.stationID), end > start,
+                      let window = metadata.metro.boardingWindow(routeID:service.id,direction:service.direction,stationID:ride.boarding.stationID) else { return nil }
+                return window.lastMinute < 180 ? window.lastMinute + 1440 : window.lastMinute
+            }.max())
+            let date = day.addingTimeInterval(Double(last * 60)-600)
             let trip = TransitTrip(rides:[ride],accessDistance:0,egressDistance:0,transferDistance:0,score:0,rideSeconds:[120])
             var option = JourneyOption(id:trip.id,trip:trip,walks:[WalkingLeg(from:a,to:a,duration:30),WalkingLeg(from:b,to:b,duration:0)])
             let p = JourneyPlannerModel();p.auditMetadata(metadata)
             XCTAssertNil(p.unavailableBoarding(option,at:date),line.id)
             option.walks[0].duration = 1800
             XCTAssertNotNil(p.unavailableBoarding(option,at:date),line.id)
+            var morning = trip;morning.forTheMorning = true
+            XCTAssertNil(p.unavailableBoarding(JourneyOption(id:morning.id,trip:morning,walks:option.walks),at:date),"Planned for the first train of the morning: "+line.id)
             var live = TransitSnapshot()
             live.estimates = EstimateFeed(seconds:[ride.route.parentID+":"+ride.boarding.id:2000],updatedAt:date)
             p.updateSnapshot(live)
@@ -292,5 +311,33 @@ import MapKit
         p.updateBikes(network:BikeNetwork(stations:stations),availability:counts(stations,empty:["pickup"]))
         XCTAssertFalse(model.auditAlternative(alternative,snapshot:snapshot(700)),"A once-valid proposal cannot ignore updated station counts")
         XCTAssertEqual(p.selectedID,active.id);XCTAssertTrue(p.started);p.finish()
+    }
+    func testSwitchingWorksWhenTheLocationHasGoneQuietAndSaysSoWhenItCannot() {
+        func offered(at place: Coordinate) -> TransitAppModel {
+            let model = TransitAppModel(), p = model.planner
+            var alternative = bicycle()
+            alternative.walks[0].bike!.rideSeconds = 300;alternative.walks[0].duration = 450
+            let stations = alternative.walks.compactMap(\.bike).flatMap { [$0.pickup,$0.dropoff] }
+            p.updateBikes(network:BikeNetwork(stations:stations),availability:counts(stations))
+            p.auditLoadChoices([transit()],from:TravelPlace(name:"出發",address:"",coordinate:a),to:TravelPlace(name:"目的地",address:"",coordinate:b))
+            p.begin()
+            var snapshot = TransitSnapshot();snapshot.estimates = EstimateFeed(seconds:["bus:busa":700],updatedAt:Date())
+            XCTAssertTrue(model.auditAlternative(alternative,snapshot:snapshot))
+            // The last fix is 45 s old: too old to make a new offer, no reason to ignore a tap on one.
+            model.location.auditLocation(LocationSample(coordinate:place,accuracy:10,timestamp:Date().addingTimeInterval(-45)))
+            model.auditOffer(alternative)
+            XCTAssertNotNil(model.journeySuggestion)
+            return model
+        }
+        let quiet = offered(at:a)
+        XCTAssertNotNil(quiet.visibleJourneySuggestion,"The offer stays put while the location is quiet")
+        quiet.acceptJourneySuggestion()
+        XCTAssertEqual(quiet.planner.selectedID,"youbike");XCTAssertTrue(quiet.planner.started)
+        XCTAssertNil(quiet.journeySuggestion);XCTAssertNil(quiet.lapsedOffer);quiet.planner.finish()
+
+        let moved = offered(at:Coordinate(latitude:a.latitude+0.005,longitude:a.longitude)), original = moved.planner.selectedID
+        moved.acceptJourneySuggestion()
+        XCTAssertEqual(moved.planner.selectedID,original,"The offer was worked out for another place")
+        XCTAssertNil(moved.journeySuggestion);XCTAssertNotNil(moved.lapsedOffer);moved.planner.finish()
     }
 }

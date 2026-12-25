@@ -1,21 +1,26 @@
 {
   "schema": 1,
-  "collectedAt": "2026-10-28T16:43:46Z",
+  "collectedAt": "2026-12-25T15:53:00Z",
   "feeds": [
     {
       "source": "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
-      "sha256": "9ed251d0bdeaae7d6df925cbb21f3b98793aa679423e3631f74c3742ffcdbebc",
-      "stations": 1823
+      "sha256": "3f0262ff9a32595b9c604b1bef020a4e34d21aec9058235b6e3f41319e79a542",
+      "stations": 1836
     },
     {
       "source": "https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/json?page=0&size=5000",
-      "sha256": "b659c9866e0a742d6cb5571094be679567a61b2a53b6ef262ee26f15a29319b7",
-      "stations": 1614
+      "sha256": "696295569815d62a0361fb749bcbbbb5fea8d084b6c42c51dc7d9d510689e464",
+      "stations": 1644
+    },
+    {
+      "source": "https://opendata.tycg.gov.tw/api/dataset/5ca2bfc7-9ace-4719-88ae-4034b9a5a55c/resource/08274d61-edbe-419d-8fcc-7a643831283d/download",
+      "sha256": "432ba76cb305e04dc7f97d347bf269bf465d1b22d9528681d10555b150046506",
+      "stations": 767
     }
   ],
   "license": "Open Government Data License 1.0",
-  "outputSha256": "d168b0296a4b8af97285d412fb95bce218fd95a9f977e08a2865008f5dc32873",
-  "stations": 3437,
+  "outputSha256": "1a3ded17b456eaa79d1c8bb2d82caab9011c512fc6c7d42e70afbc9e39518698",
+  "stations": 4247,
   "skipped": 0,
   "note": "Static fields only; live bike and dock counts are never bundled."
 }

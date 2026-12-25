@@ -7,8 +7,7 @@ import TransitCore
 
 extension RouteSign {
     init(_ route: BusRoute) {
-        let text = route.mode == .bus || route.lineCode.isEmpty ? route.localizedName : route.lineCode
-        self.init(text: text, color: RouteTint.hex(for: route.name), darkInk: RouteTint.darkInk(for: route.name))
+        self.init(text: route.signName, color: RouteTint.hex(for: route.name), darkInk: RouteTint.darkInk(for: route.name))
     }
     static let walking = RouteSign(text: "🚶", color: "#5E6670", darkInk: false)
     static let cycling = RouteSign(text: "🚲", color: "#248A3D", darkInk: false)
@@ -346,7 +345,7 @@ struct RideIslandNoticePolicy {
            (before <= new.updatedAt) != (after <= new.updatedAt) { return true }
         if old.phase != new.phase || old.sign != new.sign || old.headline != new.headline || old.detail != new.detail ||
             old.status != new.status || old.stopsLeft != new.stopsLeft || old.totalStops != new.totalStops || old.symbol != new.symbol || old.stepIdentifier != new.stepIdentifier ||
-            old.nextInstruction != new.nextInstruction || (old.remainingMeters == nil) != (new.remainingMeters == nil) ||
+            old.nextInstruction != new.nextInstruction || old.exit != new.exit || old.next != new.next || (old.remainingMeters == nil) != (new.remainingMeters == nil) ||
             (old.target == nil) != (new.target == nil) { return true }
         if let a = old.remainingMeters, let b = new.remainingMeters, abs(a-b) >= 20 { return true }
         guard let a = old.target, let b = new.target else { return false }
@@ -383,8 +382,9 @@ final class CommuteWidgetBridge {
         CommuteWidgetPayload.Ride(metro: ride.route.mode != .bus, sign: RouteSign(ride.route),
             routeKey: ride.route.mode == .bus ? ride.route.parentID : "", stopID: ride.boarding.id,
             stopName: ride.boarding.localizedName,
-            toward: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)),
-            walkSeconds: max(0, walkSeconds), headwaySeconds: headwaySeconds)
+            toward: ride.route.towardLabel(direction: ride.direction),
+            walkSeconds: max(0, walkSeconds), headwaySeconds: headwaySeconds,
+            railway: ride.train.map { AppText.text($0.kind == .hsr ? "高鐵" : "台鐵") })
     }
     /// A planned trip: its first ride, or nil when walking is the whole trip.
     func record(_ id: UUID, ride: CommuteWidgetPayload.Ride?, from: Coordinate?) {
@@ -501,7 +501,7 @@ struct IslandPreviewGallery: View {
         var value = RideActivityAttributes.ContentState(phase: .waiting,
             sign: RouteSign(text: "630", color: "#1F6FD1", darkInk: false),
             headline: english ? "Neihu Station" : "捷運內湖站",
-            detail: english ? "Toward Donghu · Wait at this stop" : "往東湖 · 在本站候車",
+            detail: english ? "To Donghu" : "往 東湖",
             target: now.addingTimeInterval(240), status: AppText.text("官方下一班", language: language),
             stopsLeft: nil, totalStops: nil, updatedAt: now, symbol: "bus.fill", freshUntil: now.addingTimeInterval(120))
         switch name {
@@ -523,7 +523,17 @@ struct IslandPreviewGallery: View {
         default: break
         }
         value.stepIdentifier = "preview:" + name
-        if value.phase == .riding { value.nextInstruction = english ? "Then walk to your destination" : "下車後步行至目的地" }
+        let taipei = english ? "Taipei Main Station" : "臺北車站"
+        if value.phase == .riding {
+            value.nextInstruction = english ? "Then walk to your destination" : "下車後步行至目的地"
+            value.exit = .init(number: "2", entering: false, spoken: english ? "Leave by Exit 2" : "從 2 號出口出站")
+            value.next = .init(symbol: "figure.walk", place: taipei)
+        }
+        if value.phase == .walking || value.phase == .transferring {
+            if value.phase == .walking { value.exit = .init(number: "1", entering: true, spoken: english ? "Enter by Exit 1" : "從 1 號出口進站") }
+            value.next = .init(sign: RouteSign(text: "BR", color: "#C48C31", darkInk: false), place: english ? "To Taipei Zoo" : "往 動物園")
+        }
+        if value.phase == .cycling { value.next = .init(symbol: "figure.walk", place: taipei) }
         if value.phase == .walking || value.phase == .cycling { value.remainingMeters = 450 }
         return value
     }

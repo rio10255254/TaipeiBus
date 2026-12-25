@@ -3,12 +3,27 @@ import Foundation
 /// Fit a route in the available phone viewport, nearly filling it. A tilted camera
 /// foreshortens the far half of the view, so the zoom backs off by exactly that amount.
 public struct RouteOverview: Sendable {
-    public static let minimumZoom = 7.0
+    public static let minimumZoom = 5.8
     public static let minimumPreviewHeight = 100.0
     /// Reserve room for endpoint signs without shrinking a short visible map to a thumbnail.
     public static func previewPadding(width: Double, height: Double) -> Double {
         guard width.isFinite, height.isFinite, width > 0, height > 0 else { return 0 }
         return min(32, min(width, height) * 0.1)
+    }
+    /// The area nearly all of a fleet is in. A handful of buses are always on a mountain or coast line far
+    /// from the rest, and framing those too shrank thousands of buses to a smudge. Each side gives up at
+    /// most 2% of the points, and only where that brings the view noticeably closer.
+    public static func core(of coordinates: [Coordinate]) -> [Coordinate] {
+        let points = coordinates.filter { $0.latitude.isFinite && $0.longitude.isFinite }
+        guard points.count >= 50 else { return points }
+        func range(_ values: [Double]) -> ClosedRange<Double> {
+            let sorted = values.sorted(), cut = sorted.count / 50
+            let full = sorted[0]...sorted[sorted.count - 1], core = sorted[cut]...sorted[sorted.count - 1 - cut]
+            return core.upperBound - core.lowerBound < (full.upperBound - full.lowerBound) * 0.8 ? core : full
+        }
+        let latitudes = range(points.map(\.latitude)), longitudes = range(points.map(\.longitude))
+        return [Coordinate(latitude: latitudes.lowerBound, longitude: longitudes.lowerBound),
+                Coordinate(latitude: latitudes.upperBound, longitude: longitudes.upperBound)]
     }
     public let center: Coordinate
     public let zoom: Double

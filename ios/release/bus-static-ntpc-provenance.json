@@ -1,46 +1,62 @@
 {
-  "collectedAt": "2026-10-28T16:19:05.685404+00:00",
+  "collectedAt": "2026-12-25T15:08:48.795499+00:00",
   "source": "https://tcgbusfs.blob.core.windows.net/ntpcbus/",
   "feeds": [
     {
       "name": "GetRoute",
-      "bytes": 96801,
-      "decodedBytes": 1245778,
-      "rows": 1106,
-      "sha256": "b5fa8ffdf1bd6bb2188469894c6a94c503b4fbbd3a9708c0f9cc61bb27adb0fa",
-      "sourceTime": "2026/10/29 00:02:56"
+      "bytes": 98799,
+      "decodedBytes": 1265521,
+      "rows": 1122,
+      "sha256": "4615a93ced360c75f3aeafd8f155b5e137e7cf75ec929a5cf9d016f627f4cfda",
+      "sourceTime": "2026/12/25 22:42:43"
     },
     {
       "name": "GetStop",
-      "bytes": 1485359,
-      "decodedBytes": 10498412,
-      "rows": 33316,
-      "sha256": "cf8634c5d13ec00315d0a3eab55ceac75dfced22d6c274f98b4d6ef363135fc3",
-      "sourceTime": "2026/10/28 23:42:55"
+      "bytes": 1490641,
+      "decodedBytes": 10541582,
+      "rows": 33435,
+      "sha256": "9bc97a3563e37fd5c6d7a5172b8f6f4f4ff5fbbce3183b81e741bfca4306b314",
+      "sourceTime": "2026/12/25 22:42:55"
     },
     {
       "name": "GetPathDetail",
-      "bytes": 338380,
-      "decodedBytes": 4431499,
-      "rows": 43584,
-      "sha256": "270b05a905c0036e5b4457b6fcf1017058386d11f6e79a7d1d1504dc1a17699c",
-      "sourceTime": "2026/10/28 23:42:19"
+      "bytes": 340794,
+      "decodedBytes": 4464829,
+      "rows": 43903,
+      "sha256": "e513d163f6b52b7cdf3033310fb2dfea0dc152e9ef4144f7fb0b5ca90ac4cca2",
+      "sourceTime": "2026/12/25 22:33:49"
     },
     {
       "name": "GetProvider",
-      "bytes": 2672,
-      "decodedBytes": 26260,
-      "rows": 134,
-      "sha256": "81dc4ce501472caec5090406c76a543699c60cc214d6d6b07e97efdd85d0dbe2",
-      "sourceTime": "2026/10/28 23:42:31"
+      "bytes": 3134,
+      "decodedBytes": 25189,
+      "rows": 135,
+      "sha256": "dfea60e7e29b60fbc82e404c03ac7c0fb0609a3290f83d93883e71e8b31d98c2",
+      "sourceTime": "2026/12/25 22:33:49"
     },
     {
       "name": "GetBusShape",
-      "bytes": 3216921,
-      "decodedBytes": 10246043,
-      "rows": 1262,
-      "sha256": "c9fb8d9002f673155ed59d5d586d94e08dcb63798485231ef6594df492e7ca95",
+      "bytes": 3248230,
+      "decodedBytes": 10311254,
+      "rows": 1270,
+      "sha256": "16c680d0957c08d0a230a7643b4d1a55ec4429f87a4d1ba7a21c43ba39e5cb94",
       "sourceTime": ""
+    },
+    {
+      "name": "GetTimeTable",
+      "bytes": 207531,
+      "decodedBytes": 4121357,
+      "rows": 37131,
+      "sha256": "e65a8234cb1fe43d8beb49dbe4b9f450d31cc995ffadde3f4c3b1382375b3bdd",
+      "sourceTime": "2026/12/25 22:43:31"
+    },
+    {
+      "name": "GetSemiTimeTable",
+      "bytes": 20946,
+      "decodedBytes": 531748,
+      "rows": 3749,
+      "sha256": "32170d320a5b00c3d5aac0af41a7411143029f308d5e7ca78bb43cc9432167c1",
+      "sourceTime": "2026/12/25 22:33:49"
     }
   ]
 }

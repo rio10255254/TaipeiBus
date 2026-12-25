@@ -12,6 +12,8 @@ final class MapSelectionOverlay: ObservableObject {
 #if DEBUG
     @Published private(set) var cameraState = ""
     private var lastCameraUpdate: CFTimeInterval = 0
+    /// How often a label shown on the map was taken away.
+    private(set) var hides = 0
     func recordCamera(_ state: [String: Any]) {
         let time = CACurrentMediaTime()
         guard time - lastCameraUpdate > 0.5, let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]),
@@ -31,6 +33,9 @@ final class MapSelectionOverlay: ObservableObject {
         let time = CACurrentMediaTime()
         guard point == nil || time - lastUpdate > 1.0 / 60 else { return }
         if let old = windowPoint, let point, hypot(old.x - point.x, old.y - point.y) < 0.25 { return }
+#if DEBUG
+        if point == nil, windowPoint != nil { hides += 1 }
+#endif
         if windowPoint != point { windowPoint = point }
         lastUpdate = time
     }
@@ -72,17 +77,21 @@ struct MapContextLabels: View {
                 // The right-hand glass control stack and the compass beneath it.
                 let obstacles = [CGRect(x: geometry.size.width - 76, y: topClearance, width: 76, height: 224)]
                     + (overlay.userPoint.map { [CGRect(x: $0.x - frame.minX - 28, y: $0.y - frame.minY - 28, width: 56, height: 56)] } ?? [])
-                // A three-car train is ~37 m long and may point any way; reserve its whole body,
+                // A train may point any way and be 40 to 300 m long; reserve its whole body,
                 // sized from the current zoom, so the card never sits on top of it.
+                let body = max(18.4, model.selectedTrainLength / 2)
                 let metresPerPoint = 70_400 / pow(2, overlay.zoom)
-                let half = min(110, max(20, 18.4 / metresPerPoint + 6))
-                let trainArea = model.selectedTrainID == nil ? nil :
-                    CGRect(x: anchor.x - half, y: anchor.y - half, width: half * 2, height: half * 2)
+                let half = min(150, max(20, body / metresPerPoint + 6))
+                // A stop's pin stands on its place, 39 points tall: the label sits above the pin, not on it.
+                let labelledArea = model.selectedTrainID != nil ? CGRect(x: anchor.x - half, y: anchor.y - half, width: half * 2, height: half * 2)
+                    : vehicle ? nil : CGRect(x: anchor.x - 15, y: anchor.y - 39, width: 30, height: 39)
                 let placement = MapLabelPlacement.frame(anchor: anchor, size: CGSize(width: width, height: labelSize.height),
-                    inside: available, avoiding: obstacles, anchorArea: trainArea)
+                    inside: available, avoiding: obstacles, anchorArea: labelledArea)
                 let tip = CGPoint(x: anchor.y < placement.minY || anchor.y > placement.maxY ? placement.midX : min(placement.maxX, max(placement.minX, anchor.x)),
                                   y: min(placement.maxY, max(placement.minY, anchor.y)))
-                Path { path in path.move(to: anchor); path.addLine(to: tip) }
+                Path { path in
+                    path.move(to: !vehicle && placement.maxY < anchor.y ? CGPoint(x: anchor.x, y: anchor.y - 39) : anchor); path.addLine(to: tip)
+                }
                     .stroke(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 1, lineCap: .round)).allowsHitTesting(false)
                 MapContextLabelContent(model: model, signature: "\(model.snapshot.revision):\(model.metroRevision):\(model.metroPlatformEvents.first?.observedAt.timeIntervalSince1970 ?? 0):\(model.mapLabelStation?.id ?? ""):\(model.selectedVehicleID ?? ""):\(model.selectedTrainID ?? ""):\(model.followingTrain):\(model.language.rawValue):\(expanded):\(overlay.compactStation)",
                     expanded: expanded, compact: overlay.compactStation,
@@ -94,12 +103,14 @@ struct MapContextLabels: View {
                         Haptics.selection()
                     }, showDetails: showDetails)
                     .equatable().frame(width: width).fixedSize(horizontal: false, vertical: true)
-                    .background { GeometryReader { body in Color.clear.preference(key: MapLabelSizeKey.self, value: body.size) } }
+                    // Measured on the label itself, so opening it moves it up and never down over its pin.
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        if size.height > 0, abs(size.height - labelSize.height) > 0.5 { labelSize = size }
+                    }
                     .position(x: placement.midX, y: placement.midY)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
         }
-        .onPreferenceChange(MapLabelSizeKey.self) { size in if size.height > 0, abs(size.height - labelSize.height) > 0.5 { labelSize = size } }
         .onChange(of: model.mapLabelStation?.id) { _, _ in expandedStationID = nil }
         .onChange(of: overlay.compactStation) { _, compact in if compact { expandedStationID = nil } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: overlay.windowPoint != nil)
@@ -132,12 +143,12 @@ private struct MapContextLabelContent: View, Equatable {
                             if compact && !expanded {
                                 Circle().fill(Color.accentColor).frame(width: 6, height: 6)
                                 Text(station.localizedName).font(.caption.weight(.semibold)).lineLimit(1)
-                                if let first, first.estimateSeconds != nil || station.mode == .bus { Text(EstimateFeed.label(first.estimateSeconds)).font(.caption).monospacedDigit() }
+                                if let first, first.estimateSeconds != nil || station.mode == .bus { Text(first.busLabel).font(.caption).monospacedDigit() }
                             } else {
-                                Image(systemName: station.mode == .bus ? "mappin.circle.fill" : "tram.circle.fill").foregroundStyle(Color.accentColor)
+                                Image(systemName: station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill").foregroundStyle(Color.accentColor)
                                 VStack(alignment: .leading, spacing: 1) {
                                     BilingualName(station).font(.headline).lineLimit(2)
-                                    Text(station.mode == .bus ? station.localizedBearing : model.metadata.metro.station(station.id)?.code ?? "").font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel))
+                                    Text(station.mode == .bus ? station.localizedBearing : station.mode.isTrain ? model.metroLines(at: station) : model.metadata.metro.station(station.id)?.code ?? "").font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel))
                                 }
                             }
                             // One chevron that turns over, so opening and closing read as the same motion.
@@ -152,8 +163,12 @@ private struct MapContextLabelContent: View, Equatable {
                         } label: {
                             HStack(spacing: 5) {
                                 RouteBadge(name: first.route.map { $0.mode == .bus ? $0.localizedName : $0.lineCode } ?? first.stop.routeID, tintName: first.route?.name ?? first.stop.routeID, compact: true)
-                                Text(first.estimateSeconds != nil || station.mode == .bus ? EstimateFeed.label(first.estimateSeconds) :
-                                        model.metroStationWaitLabel(serviceID: first.stop.serviceID, direction: first.stop.direction, stationID: first.stop.stationID, at: Date())).fontWeight(.semibold).monospacedDigit()
+                                // A platform serves both ways; the time says nothing without its direction.
+                                if station.mode != .bus, let route = first.route {
+                                    Text(route.towardLabel(direction: first.stop.direction)).lineLimit(1)
+                                }
+                                Text(first.estimateSeconds != nil || station.mode == .bus ? first.busLabel :
+                                        model.metroStationWaitLabel(serviceID: first.stop.serviceID, direction: first.stop.direction, stationID: first.stop.stationID, at: Date())).fontWeight(.semibold).monospacedDigit().liveNumericText(first.estimateSeconds, countsDown: true)
                                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                             }.font(.caption).padding(.leading, 4).padding(.trailing, 10).frame(minHeight: 32)
                                 .background(.regularMaterial, in: Capsule())
@@ -181,7 +196,7 @@ private struct MapContextLabelContent: View, Equatable {
                         }
                         HStack(spacing: 12) {
                             Button(action: showDetails) {
-                                Label(AppText.text("到站車輛"), systemImage: "bus").font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
+                                Label(station.mode == .bus ? AppText.text("到站車輛") : AppText.text("下班列車"), systemImage: station.mode == .bus ? "bus" : station.mode.symbol).font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
                             }.buttonStyle(PhonePressStyle()).phoneGlass(in: Capsule()).accessibilityIdentifier("map-station-details")
                             Button { model.startStationWalk(station) } label: {
                                 Label(AppText.text("步行"), systemImage: "figure.walk").font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
@@ -218,12 +233,14 @@ private struct MapContextLabelContent: View, Equatable {
                             // One button starts and stops the chase camera; following shows as a filled chip.
                             Button {
                                 if model.followingTrain { model.followingTrain = false } else { model.metroRevisionForSelection() }
+                                Haptics.toggle(model.followingTrain)
                             } label: {
                                 Image(systemName: "scope").font(.subheadline.weight(.semibold))
                                     .foregroundStyle(model.followingTrain ? Color.white : Color.accentColor)
                                     .frame(width: 32, height: 32)
                                     .background(model.followingTrain ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
                                     .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.followingTrain)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             .accessibilityLabel(model.followingTrain ? AppText.text("停止跟隨") : AppText.text("跟隨列車"))
                             .accessibilityIdentifier("map-metro-train-follow")
@@ -248,6 +265,74 @@ private struct MapContextLabelContent: View, Equatable {
                     .accessibilityElement(children:.contain).accessibilityIdentifier("map-metro-train-label")
                 }
             }
+        } else if let train = model.scheduledTrain(model.selectedTrainID) {
+            ScheduledTrainLabel(model: model, running: train)
+        }
+    }
+}
+
+/// A train drawn from published times: which one, its next stop, and that nobody reports where it really is.
+private struct ScheduledTrainLabel: View {
+    @ObservedObject var model: TransitAppModel
+    let running: RunningTrain
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { InterfaceMotion.reduced(systemReduceMotion) }
+    private func name(_ id: String) -> String {
+        if let station = model.railways.rail.station(id) { return station.localizedName }
+        return model.railways.metro.station(id).map { AppLanguage.current == .english ? $0.englishName : $0.name } ?? ""
+    }
+    private var destination: String {
+        let train = running.train
+        // A circle line is told by the way round it runs.
+        if train.kind == nil, let pattern = model.railways.metro.patterns.first(where: { $0.lineID == train.lineID && $0.direction == train.direction }), let sign = pattern.headsign {
+            return AppLanguage.current == .english ? pattern.englishHeadsign ?? sign : sign
+        }
+        return AppText.text("往 %@", name(train.stops.last?.stationID ?? ""))
+    }
+    var body: some View {
+        let train = running.train
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            if let position = running.position(at: ScheduleClock.now) {
+                let stationIndex = position.atPlatform ? position.previousIndex : position.nextIndex
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        if let kind = train.kind {
+                            RouteBadge(name: kind.localizedName + " " + train.number, tintName: kind.name + " " + train.number, compact: true)
+                        } else if let line = model.railways.metro.line(train.lineID) {
+                            RouteBadge(name: line.code, tintName: line.name, compact: true)
+                        }
+                        Text(destination).font(.caption.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Button {
+                            if model.followingTrain { model.followingTrain = false } else { model.followScheduledTrain(train.id) }
+                            Haptics.toggle(model.followingTrain)
+                        } label: {
+                            Image(systemName: "scope").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(model.followingTrain ? Color.white : Color.accentColor)
+                                .frame(width: 32, height: 32)
+                                .background(model.followingTrain ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
+                                .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.followingTrain)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        .accessibilityLabel(model.followingTrain ? AppText.text("停止跟隨") : AppText.text("跟隨列車"))
+                        .accessibilityIdentifier("map-scheduled-train-follow")
+                    }
+                    HStack {
+                        Text((position.atPlatform ? AppText.text("停靠 · ") : AppText.text("下一站 · ")) + name(train.stops[stationIndex].stationID))
+                            .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        if !position.atPlatform {
+                            // Published to the minute, so counted in minutes.
+                            let countdown = position.secondsToNext < 60 ? AppText.text("即將到站") : AppText.minutes(Int((position.secondsToNext / 60).rounded(.up)))
+                            Text(countdown).font(.subheadline).monospacedDigit().liveNumericText(countdown, countsDown: true)
+                        }
+                    }
+                    Text(train.kind != nil ? AppText.text("時刻表時間，未含誤點")
+                         : train.basis == .timetable ? AppText.text("依公告時刻推算，非即時位置") : AppText.text("依公告班距推算，非即時位置"))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }.mapLabelSurface().animation(reduceMotion ? nil : .smooth(duration: 0.3), value: stationIndex)
+                .accessibilityElement(children: .contain).accessibilityIdentifier("map-scheduled-train-label")
+            }
         }
     }
 }
@@ -266,9 +351,4 @@ private struct MapLabelSurface: ViewModifier {
 }
 private extension View {
     func mapLabelSurface() -> some View { modifier(MapLabelSurface()) }
-}
-
-private struct MapLabelSizeKey: PreferenceKey {
-    static let defaultValue: CGSize = .zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }

@@ -65,7 +65,7 @@ struct CommuteLine {
         }
         if ride.metro {
             let minutes = ride.headwaySeconds.map { max(1, Int(($0 / 60).rounded())) }
-            main = minutes.map { AppText.text("每 %@ 分一班", $0, language: language) } ?? AppText.text("捷運", language: language)
+            main = minutes.map { AppText.text("每 %@ 分一班", $0, language: language) } ?? ride.railway ?? AppText.text("捷運", language: language)
             advice = AppText.text("步行 %@ 分", max(1, Int(ceil(ride.walkSeconds / 60))), language: language)
             urgent = false; return
         }
@@ -236,14 +236,55 @@ struct CommuteWidgetView: View {
 }
 
 #if canImport(ActivityKit)
+/// The yellow exit sign of the app's steps and map, for the Lock Screen and the island.
+struct RideExitSign: View {
+    let exit: RideActivityAttributes.ContentState.Exit
+    let language: AppLanguage
+    var size: CGFloat = 13
+    var body: some View {
+        HStack(spacing: size * 0.25) {
+            Image(systemName: exit.entering ? "figure.walk.arrival" : "figure.walk.departure")
+            Text(exit.number ?? AppText.text("出口", language: language)).monospacedDigit()
+        }
+        .font(.system(size: size, weight: .bold, design: .rounded)).lineLimit(1).fixedSize()
+        .foregroundStyle(Color(signHex: "#1A1A1A"))
+        .padding(.horizontal, size * 0.45).padding(.vertical, size * 0.18)
+        .background(Color(signHex: "#FFD400"), in: RoundedRectangle(cornerRadius: size * 0.42, style: .continuous))
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText).accessibilityLabel(exit.spoken)
+    }
+}
+
+/// The ride as a line from the boarding stop (ring) to the alighting stop (dot), filled as far as it has come.
+struct RideProgressLine: View {
+    let progress: Double
+    let tint: Color
+    var body: some View {
+        HStack(spacing: 0) {
+            Circle().strokeBorder(tint, lineWidth: 2).frame(width: 9, height: 9)
+            GeometryReader { area in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.primary.opacity(0.2))
+                    Rectangle().fill(tint).frame(width: area.size.width * min(1, max(0, progress)))
+                }
+            }.frame(height: 3)
+            Circle().fill(tint).frame(width: 9, height: 9)
+        }.frame(maxWidth: 110).accessibilityHidden(true)
+    }
+}
+
 /// All island sizes use these same components, including the in-app layout checks.
 struct RideActivityBadge: View {
     let state: RideActivityAttributes.ContentState
     var body: some View {
         if [.walking, .cycling, .transferring].contains(state.phase) {
             Image(systemName: state.phase == .cycling ? "bicycle" : "figure.walk")
-                .font(.system(size: 24, weight: .semibold)).frame(width: 36, height: 30)
-        } else { RouteSignView(sign: state.sign, size: 14).frame(maxWidth: 108, alignment: .leading) }
+                // A bicycle is much wider than a walker at the same size.
+                .font(.system(size: state.phase == .cycling ? 19 : 24, weight: .semibold)).frame(width: 36, height: 30)
+        } else {
+            // A short number takes only its own width, so the words beside it stay beside it.
+            RouteSignView(sign: state.sign, size: 14).frame(maxWidth: 108, alignment: .leading)
+                .fixedSize(horizontal: state.sign.text.count <= 6, vertical: true)
+        }
     }
 }
 
@@ -251,7 +292,9 @@ struct RideIslandLeading: View {
     let presentation: RideActivityPresentation
     var body: some View {
         Group {
-            if [.walking, .cycling, .transferring].contains(presentation.state.phase) {
+            if presentation.state.phase == .walking, !presentation.stale, let exit = presentation.state.exit, exit.number != nil {
+                RideExitSign(exit: exit, language: presentation.language, size: 12)
+            } else if [.walking, .cycling, .transferring].contains(presentation.state.phase) {
                 Image(systemName: presentation.symbol).font(.system(size: 16, weight: .semibold))
             } else if presentation.state.sign.text.count > 5 {
                 Image(systemName: presentation.symbol).font(.system(size: 16, weight: .semibold))
@@ -365,7 +408,8 @@ struct RideCountdownRing: View {
     /// The expanded island names the countdown in its title, keeping the region short.
     var showsCaption = true
     var body: some View {
-        VStack(spacing: 4) {
+        // The ring is drawn on the edge of its frame, half its line outside.
+        VStack(spacing: 5 + diameter / 14) {
             ZStack {
                 RideGlowRing(presentation: presentation, lineWidth: diameter / 14)
                 if let target = presentation.target {
@@ -393,6 +437,32 @@ struct RideActivityDetails: View {
     let presentation: RideActivityPresentation
     /// The expanded island has a fixed height limit; keep one line each and omit the source.
     var compact = false
+    /// The title says how one is moving, the headline where to, and the sign or symbol what comes next. Only
+    /// a walk to a bicycle still needs its sentence.
+    private var saysItself: Bool {
+        let state = presentation.state
+        switch state.phase {
+        case .walking: return state.next?.symbol != "bicycle" && (state.exit != nil || presentation.secondaryMetric != nil)
+        case .cycling: return presentation.secondaryMetric != nil
+        case .transferring: return state.next != nil
+        default: return false
+        }
+    }
+    private func nextStep(_ next: RideActivityAttributes.ContentState.Next) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.turn.down.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+            if presentation.state.phase == .riding, let exit = presentation.state.exit {
+                RideExitSign(exit: exit, language: presentation.language, size: 11)
+            }
+            if let sign = next.sign { RouteSignView(sign: sign, size: 11).frame(maxWidth: 96, alignment: .leading).fixedSize(horizontal: sign.text.count <= 6, vertical: true) }
+            else if let symbol = next.symbol { Image(systemName: symbol).font(.caption.weight(.semibold)) }
+            Text(next.place).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel([presentation.state.phase == .riding ? presentation.state.exit?.spoken : nil,
+                             presentation.state.nextInstruction ?? [next.sign?.text, next.place].compactMap { $0 }.joined(separator: " ")]
+            .compactMap { $0 }.joined(separator: " · "))
+    }
     var body: some View {
         let state = presentation.state
         VStack(alignment: .leading, spacing: 4) {
@@ -401,22 +471,28 @@ struct RideActivityDetails: View {
                 Text(presentation.status).font(.subheadline).foregroundStyle(.secondary)
             } else {
                 if let left = state.stopsLeft {
-                    Text(AppText.remainingStops(max(0, left), language: presentation.language))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(presentation.alightingSoon ? Color.orange : Color.primary)
-                } else if let distance = presentation.secondaryMetric {
-                    HStack(spacing: 6) {
-                        Text(distance).font(.subheadline.weight(.semibold))
-                        Text(state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 8) {
+                        if let progress = presentation.progress { RideProgressLine(progress: progress, tint: rideIslandTint(presentation)) }
+                        Text(presentation.progress == nil ? AppText.remainingStops(max(0, left), language: presentation.language)
+                             : AppText.stops(max(0, left), language: presentation.language))
+                            .font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+                            .foregroundStyle(presentation.alightingSoon ? Color.orange : Color.primary)
                     }
-                } else {
-                    Text(state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel(AppText.remainingStops(max(0, left), language: presentation.language))
+                } else if !saysItself || state.exit != nil || presentation.secondaryMetric != nil {
+                    HStack(spacing: 6) {
+                        if state.phase == .walking, let exit = state.exit { RideExitSign(exit: exit, language: presentation.language) }
+                        if let distance = presentation.secondaryMetric { Text(distance).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize() }
+                        if !saysItself { Text(state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    }
                 }
-                if let next = state.nextInstruction {
+                if let next = state.next { nextStep(next) }
+                else if let next = state.nextInstruction {
                     Text(next).font(.caption).foregroundStyle(.secondary).lineLimit(compact ? 1 : 2)
                 }
-                // Say when a time is an estimate, e.g. "班距推估" for a metro headway.
-                if !compact, let source = state.status, state.target != nil, source != state.detail {
+                // Only a wait has several kinds of source, e.g. "班距推估" for a metro headway.
+                if !compact, state.phase == .waiting, let source = state.status, state.target != nil, source != state.detail {
                     Text(source).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
                 }
             }

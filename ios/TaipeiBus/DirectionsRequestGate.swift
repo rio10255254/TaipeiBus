@@ -37,6 +37,10 @@ import Combine
     private let concurrency: Int
     private let spacing: Double
     private var recent: [Double] = []
+#if DEBUG
+    /// When each request was let through; its caller may resume noticeably later on a busy device.
+    private(set) var granted: [Double] = []
+#endif
     private var active = Set<UUID>()
     private var waiting: [Waiter] = []
     private var wake: Task<Void, Never>?
@@ -161,6 +165,9 @@ import Combine
             return
         }
         waiting.remove(at:index); recent.append(now); active.insert(waiter.id)
+#if DEBUG
+        granted.append(now)
+#endif
         let waited = now - (enqueued.removeValue(forKey: waiter.id) ?? now)
         statistics.started[waiter.priority.rawValue] += 1
         statistics.waited += waited; statistics.longestWait = max(statistics.longestWait, waited); begun[waiter.id] = now

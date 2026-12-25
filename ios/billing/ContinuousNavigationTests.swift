@@ -80,6 +80,7 @@ import XCTest
         XCTAssertEqual(walk.phase, .walking)
         XCTAssertEqual(try XCTUnwrap(walk.target).timeIntervalSince(date), 600, accuracy: 1)
         XCTAssertEqual(walk.headline, "站0")
+        XCTAssertNotNil(walk.next?.sign, "The bus to take next is its sign, not a sentence")
         model.planner.updateWalking(index: 0, coordinate: point(-10), accuracy: 5, timestamp: date, now: date)
         XCTAssertEqual(model.rideActivityState(at: date)?.phase, .waiting)
         model.boardCurrentRide(at: date)
@@ -87,6 +88,7 @@ import XCTest
         XCTAssertNotNil(model.rideActivityState(at: date)?.stopsLeft)
         XCTAssertNotNil(model.rideActivityState(at: date)?.stepIdentifier)
         XCTAssertNotNil(model.rideActivityState(at: date)?.nextInstruction)
+        XCTAssertEqual(model.rideActivityState(at: date)?.next?.symbol, "figure.walk")
     }
     func testLiveActivityTracksAllThreeBikeConnectorPhasesBeforeTransit() throws {
         let date = Date(), model = TransitAppModel()
@@ -107,6 +109,7 @@ import XCTest
         model.planner.begin()
         XCTAssertEqual(model.rideActivityState(at: date)?.phase, .walking)
         XCTAssertEqual(model.rideActivityState(at: date)?.headline, "借車站")
+        XCTAssertEqual(model.rideActivityState(at: date)?.next?.symbol, "bicycle")
         model.planner.updateWalking(index: 0, coordinate: point(-400), accuracy: 5, timestamp: date, now: date)
         let riding = try XCTUnwrap(model.rideActivityState(at: date))
         XCTAssertEqual(riding.phase, .cycling); XCTAssertEqual(riding.headline, "還車站")
@@ -116,12 +119,49 @@ import XCTest
         XCTAssertEqual(model.rideActivityState(at: later)?.phase, .walking)
         XCTAssertEqual(model.rideActivityState(at: later)?.headline, "站0")
     }
+    func testOnlyATripThatStartsNearbyIsSetOutOn() {
+        let date = Date(), model = TransitAppModel(), (metadata, option) = fixture()
+        defer { model.finishJourney() }
+        model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
+        model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: point(-800)),
+            to: TravelPlace(name: "終點", address: "", coordinate: point(2000)))
+        func stand(_ meters: Double, accuracy: Double = 5, age: Double = 0) {
+            model.location.auditLocation(LocationSample(coordinate: point(meters), accuracy: accuracy, timestamp: Date().addingTimeInterval(-age)))
+        }
+        stand(500); XCTAssertFalse(model.tripStartsElsewhere, "A walk to the start is still a start")
+        stand(5_000); XCTAssertTrue(model.tripStartsElsewhere)
+        stand(5_000, age: 600); XCTAssertTrue(model.tripStartsElsewhere, "Standing still without a new fix does not swap the buttons")
+        stand(5_000, age: 3_600); XCTAssertFalse(model.tripStartsElsewhere, "An old position says nothing about now")
+        stand(1_000, accuracy: 1_000); XCTAssertFalse(model.tripStartsElsewhere, "A rough fix is not proof of being far away")
+        model.location.auditLocation(LocationSample(coordinate: Coordinate(latitude: 22.63, longitude: 120.30), accuracy: 5, timestamp: Date()))
+        XCTAssertTrue(model.tripStartsElsewhere, "Trains reach Taipei from Kaohsiung")
+        model.location.auditLocation(LocationSample(coordinate: Coordinate(latitude: 26.21, longitude: 127.68), accuracy: 5, timestamp: Date()))
+        XCTAssertFalse(model.tripStartsElsewhere, "Nothing can be planned from outside the service area")
+        stand(5_000); model.planner.begin()
+        XCTAssertFalse(model.tripStartsElsewhere, "A trip under way keeps its navigation")
+    }
+    func testLiveActivityCarriesTheExitSignInsteadOfASentence() throws {
+        let date = Date(), model = TransitAppModel()
+        defer { model.finishJourney() }
+        var (metadata, option) = fixture()
+        option.walks[0].stationAccess = StationAccess(text: "從 1 號出口進站", exit: "1", entering: true, named: true)
+        option.walks[1].stationAccess = StationAccess(text: "從 2 號出口出站", exit: "2", entering: false, named: true)
+        model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
+        model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: point(-800)),
+            to: TravelPlace(name: "終點", address: "", coordinate: point(2000)))
+        model.planner.begin()
+        let walk = try XCTUnwrap(model.rideActivityState(at: date)?.exit)
+        XCTAssertEqual(walk.number, "1"); XCTAssertTrue(walk.entering); XCTAssertEqual(walk.spoken, "從 1 號出口進站")
+        model.boardCurrentRide(at: date)
+        let ride = try XCTUnwrap(model.rideActivityState(at: date)?.exit)
+        XCTAssertEqual(ride.number, "2"); XCTAssertFalse(ride.entering)
+    }
     func testLiveActivityIndoorTransferIsNotMistakenForWaitingOrCycling() throws {
         let date = Date(), model = TransitAppModel()
         defer { model.finishJourney() }
         var (metadata, option) = fixture()
         option.walks[0].internalTransfer = true
-        option.walks[0].stationInstruction = "前往轉乘月台"
+        option.walks[0].stationAccess = StationAccess(text: "前往轉乘月台")
         model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
         model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: point(-800)),
             to: TravelPlace(name: "終點", address: "", coordinate: point(2000)))

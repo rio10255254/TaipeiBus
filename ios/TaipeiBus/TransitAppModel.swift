@@ -256,8 +256,21 @@ final class TransitAppModel: ObservableObject {
         let ride = option.rides.indices.contains(index) ? option.rides[index] : nil
         state.rideIdentifier = ride?.id
         state.stepIdentifier = "\(index):\(state.phase.rawValue):" + (ride?.id ?? "final")
+        typealias Next = RideActivityAttributes.ContentState.Next
+        func boarding(_ ride: TransitRide) -> Next {
+            Next(sign: RouteSign(ride.route), place: ride.route.towardLabel(direction: ride.direction))
+        }
+        func exitSign(_ access: StationAccess?) -> RideActivityAttributes.ContentState.Exit? {
+            access.flatMap { $0.named ? .init(number: $0.exit, entering: $0.entering, spoken: $0.text) : nil }
+        }
         if case .walk = step, option.walks.indices.contains(index) {
             let leg = option.walks[index]
+            // With a bicycle in between, the exit belongs to the end of the walk that is under way.
+            let access = leg.stationAccess, cyclingPhase = planner.cyclingPhase(at: index) ?? .toPickup
+            if state.phase == .walking, leg.bike == nil || cyclingPhase == (access?.entering == true ? .fromDropoff : .toPickup) {
+                state.exit = exitSign(access)
+            }
+            if state.phase == .walking || state.phase == .transferring { state.next = ride.map(boarding) }
             var meters = planner.walkingLegIndex == index ? planner.walkingProgress?.remainingDistance : nil
             meters = meters ?? leg.distance
             if let bike = leg.bike {
@@ -267,10 +280,13 @@ final class TransitAppModel: ObservableObject {
                     state.stepIdentifier! += ":pickup"
                     meters = max(0, current - bike.rideMeters - bike.fromDropoffMeters)
                     state.nextInstruction = AppText.text("借車後，騎至 %@ 還車", bike.dropoff.localizedName)
+                    state.next = Next(symbol: "bicycle", place: bike.dropoff.localizedName)
                 case .riding:
                     meters = max(0, current - bike.fromDropoffMeters)
                     state.nextInstruction = ride.map { AppText.text("還車後，前往 %@", $0.boarding.localizedName) }
                         ?? AppText.text("還車後，步行前往目的地")
+                    state.next = ride.map { Next(sign: RouteSign($0.route), place: $0.boarding.localizedName) }
+                        ?? Next(symbol: "figure.walk", place: planner.destination?.localizedName ?? "")
                 case .fromDropoff:
                     state.stepIdentifier! += ":dropoff"
                     state.nextInstruction = ride.map { AppText.text("接著搭乘 %@", $0.route.localizedName) }
@@ -281,16 +297,21 @@ final class TransitAppModel: ObservableObject {
             if state.phase != .waiting, !leg.internalTransfer { state.remainingMeters = meters }
             if state.phase == .waiting, let ride {
                 state.headline = ride.boarding.localizedName
-                state.detail = AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction))
+                state.detail = ride.route.towardLabel(direction: ride.direction)
             }
         } else if case .ride = step {
+            // The exit to leave by is worth knowing before the doors open.
+            if option.walks.indices.contains(index + 1), let access = option.walks[index + 1].stationAccess, !access.entering { state.exit = exitSign(access) }
             if option.rides.indices.contains(index + 1) {
                 let next = option.rides[index + 1]
                 state.nextInstruction = AppText.text("下車後轉乘 %@，往 %@", next.route.localizedName, next.route.localizedDestination(direction: next.direction))
+                state.next = boarding(next)
             } else if option.walks.indices.contains(index + 1), let bike = option.walks[index + 1].bike {
                 state.nextInstruction = AppText.text("下車後，前往 %@ 借車", bike.pickup.localizedName)
+                state.next = Next(symbol: "bicycle", place: bike.pickup.localizedName)
             } else {
                 state.nextInstruction = AppText.text("下車後步行至 %@", planner.destination?.localizedName ?? "")
+                state.next = Next(symbol: "figure.walk", place: planner.destination?.localizedName ?? "")
             }
         }
         return state
@@ -349,6 +370,8 @@ final class TransitAppModel: ObservableObject {
                 let boarding = boardingInformation(ride, at: now)
                 target = boarding.seconds.map { now.addingTimeInterval($0) }
                 status = boarding.seconds == nil ? boarding.label : boarding.source
+            } else if let run = ride.train {
+                target = run.departure; status = AppText.text("依時刻表")
             } else if let seconds = metroArrival(ride, at: now) {
                 target = now.addingTimeInterval(Double(seconds)); status = AppText.text("官方下班列車")
             } else if let estimate = metroPlatformEstimate(ride, at: now) {
@@ -358,10 +381,10 @@ final class TransitAppModel: ObservableObject {
                 target = now.addingTimeInterval(MetroNetwork.expectedWait(headway).typical); status = AppText.text("班距推估")
             } else { status = AppText.text("營運時間外") }
             return .init(phase: .waiting, sign: RouteSign(ride.route),
-                         headline: AppText.text("往 %@", ride.route.localizedDestination(direction: ride.direction)),
+                         headline: ride.route.towardLabel(direction: ride.direction),
                          detail: ride.boarding.localizedName, target: target, status: status,
                          stopsLeft: nil, totalStops: nil, updatedAt: now,
-                         symbol: ride.route.mode == .bus ? "bus.fill" : "tram.fill", freshUntil: now.addingTimeInterval(120))
+                         symbol: ride.route.mode.symbol, freshUntil: now.addingTimeInterval(120))
         case .ride(let index) where option.rides.indices.contains(index):
             let ride = option.rides[index]
             let left = ride.route.mode == .bus ? onboardStops(for: ride, at: now).count : metroRemaining(ride, at: now).stops.count
@@ -379,7 +402,7 @@ final class TransitAppModel: ObservableObject {
                          detail: AppText.remainingStops(left), target: seconds.map { now.addingTimeInterval($0) },
                          status: seconds == nil ? AppText.text("依行程進度") : source,
                          stopsLeft: left, totalStops: ride.stopCount, updatedAt: now,
-                         symbol: ride.route.mode == .bus ? "bus.fill" : "tram.fill", freshUntil: expiry)
+                         symbol: ride.route.mode.symbol, freshUntil: expiry)
         default: return nil
         }
     }
@@ -483,8 +506,8 @@ final class TransitAppModel: ObservableObject {
         guard let suggestion = journeySuggestion, canConsiderJourneyAlternative,
               suggestion.activeID == planner.selectedID, suggestion.activeStep == planner.stepIndex,
               Date().timeIntervalSince(suggestion.createdAt) < 120,
-              let fix = location.updatedAt, Date().timeIntervalSince(fix) < 20,
-              let accuracy = location.accuracy, accuracy <= 35,
+              // Making an offer takes a fresh, accurate fix. Once made it stays put while the location
+              // goes quiet for a moment, instead of vanishing under the finger and coming back.
               let point = location.usableCoordinate, point.distance(to: suggestion.origin.coordinate) < 120 else { return nil }
         return suggestion
     }
@@ -555,13 +578,33 @@ final class TransitAppModel: ObservableObject {
         return JourneySuggestion(option: option, origin: start, activeID: active.id, activeStep: planner.stepIndex, createdAt: date,
             savedSeconds: usable && current.unknownWaits == 0 && timing.unknownWaits == 0 ? max(0,current.totalSeconds-timing.totalSeconds) : nil)
     }
-    func acceptJourneySuggestion() {
-        guard let suggestion = visibleJourneySuggestion, let point = location.usableCoordinate,
-              point.distance(to: suggestion.origin.coordinate) < 100,
-              assessedAlternative(suggestion.option, from: suggestion.origin, at: Date()) != nil else {
-            clearJourneySuggestion(); alternativeCheckedAt = .distantPast; considerJourneyAlternative(force: true); return
+    /// Why tapping 「改走」 changed nothing; shown for a few seconds in the offer's place.
+    @Published private(set) var lapsedOffer: String?
+    private func sayTheOfferLapsed() {
+        let message = AppText.text("情況剛有變化，先維持原路線")
+        lapsedOffer = message
+        Haptics.selection()
+        UIAccessibility.post(notification: .announcement, argument: message)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            self?.lapsedOffer = nil
         }
-        guard planner.adoptRemaining(suggestion.option, from: suggestion.origin) else { return }
+    }
+    func acceptJourneySuggestion() {
+        // The offer was on screen when it was tapped, so a location that has gone quiet since (a station
+        // entrance, tall buildings) does not undo the choice. Only a trip that really changed does.
+        guard let suggestion = journeySuggestion, canConsiderJourneyAlternative,
+              suggestion.activeID == planner.selectedID, suggestion.activeStep == planner.stepIndex,
+              Date().timeIntervalSince(suggestion.createdAt) < 180,
+              (location.usableCoordinate ?? location.displayCoordinate).map({ $0.distance(to: suggestion.origin.coordinate) < 120 }) ?? true,
+              assessedAlternative(suggestion.option, from: suggestion.origin, at: Date()) != nil,
+              planner.adoptRemaining(suggestion.option, from: suggestion.origin) else {
+#if DEBUG
+            debugActions.append("switch-refused:fix\(location.updatedAt.map { Int(Date().timeIntervalSince($0)) } ?? -1)")
+#endif
+            clearJourneySuggestion(); alternativeCheckedAt = .distantPast; considerJourneyAlternative(force: true)
+            sayTheOfferLapsed(); return
+        }
         clearJourneySuggestion(); activeSavedJourneyID = nil
         alightReminder.reset(); boardedVehicle = nil; boardedAt = nil; selectedTrainID = nil; followingTrain = false
         clearSelection(); anchorBoardedVehicle(); updateLiveSurfaces()
@@ -678,7 +721,7 @@ final class TransitAppModel: ObservableObject {
     func previewAssistantJourney(request: String, origin: TravelPlace?, destination: TravelPlace, alternatives: [TravelPlace] = [],
                                  preference: RoutePreference, mode: AssistantTravelMode = .any, departure: Date? = nil, arriveBy: Date? = nil,
                                  nextStop: String? = nil, constraints: TripConstraints = TripConstraints(), answeredBy: String? = nil) {
-        guard destination.coordinate.isInServiceArea, origin.map({ $0.coordinate.isInServiceArea }) ?? true else { return }
+        guard destination.coordinate.isInTaiwan, origin.map({ $0.coordinate.isInTaiwan }) ?? true else { return }
         planner.finish(); clearWalkingMap(); clearSelection(); activeSavedJourneyID = nil
         planner.preferredMode = mode; planner.schedule(departure, arriveBy: arriveBy); planner.constraints = constraints
         tripPreference = purchases.hasPro ? preference : nil; applyPersonalPreferences()
@@ -828,6 +871,90 @@ final class TransitAppModel: ObservableObject {
         reacquireBoardedTrain(at: now)
         metroRevision += 1
     }
+    // MARK: Trains by timetable
+    /// The railways, 高雄 and 台中: nobody reports where their trains are, so they run by the published times.
+    @Published private(set) var scheduledTrains: [RunningTrain] = []
+    private var scheduleTask: Task<Void, Never>?
+#if DEBUG
+    /// Seconds from opening the app to the tracks being known, the first trains, and the railways' trains.
+    private(set) var scheduleSeconds: [String: Double] = [:]
+#endif
+    func scheduledTrain(_ id: String?) -> RunningTrain? {
+        guard let id else { return nil }
+        return scheduledTrains.first { $0.id == id }
+    }
+    /// Metres from cab to cab of the chosen train, so that its card keeps clear of all of it.
+    var selectedTrainLength: Double {
+        if let train = scheduledTrain(selectedTrainID) { return train.train.length }
+        guard let report = metroTrain(selectedTrainID), let pattern = metadata.metro.pattern(report.patternID, direction: report.direction) else { return 40 }
+        return TrainStyle.of(lineID: pattern.lineID).length()
+    }
+    private func runSchedule() {
+        guard scheduleTask == nil else { return }
+        // Working the trains out takes a tenth of a second, away from the main thread; as spare-time work it waited behind
+        // the bus catalogs for as long as the phone was busy.
+        scheduleTask = Task(priority: .userInitiated) { [weak self] in
+#if DEBUG
+            let began = Date()
+#endif
+            // The first map comes first.
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            while !Task.isCancelled {
+                guard let network = self?.railways else { return }
+                let ready = !network.metro.stations.isEmpty
+                var more = false
+                if ready {
+#if DEBUG
+                    if let self, self.scheduleSeconds["network"] == nil { self.scheduleSeconds["network"] = Date().timeIntervalSince(began) }
+#endif
+                    let found = await ScheduleStore.shared.running(metro: network.metro, rail: network.rail, at: ScheduleClock.now), running = found.trains
+                    more = found.more
+                    guard !Task.isCancelled, let self else { return }
+#if DEBUG
+                    if self.scheduleSeconds["trains"] == nil, !running.isEmpty { self.scheduleSeconds["trains"] = Date().timeIntervalSince(began) }
+                    if self.scheduleSeconds["railways"] == nil, running.contains(where: { $0.train.kind != nil }) { self.scheduleSeconds["railways"] = Date().timeIntervalSince(began) }
+#endif
+                    if running.map(\.id) != self.scheduledTrains.map(\.id) {
+                        // A chosen train that has reached its terminus is let go.
+                        if self.scheduledTrain(self.selectedTrainID) != nil, !running.contains(where: { $0.id == self.selectedTrainID }) {
+                            self.selectedTrainID = nil; self.followingTrain = false
+                        }
+                        self.scheduledTrains = running
+                    }
+                }
+                if more { continue }
+                // The coming days can wait for a quiet moment.
+                if ready { Task.detached(priority: .utility) { await RailTimetableStore.shared.refresh() } }
+                do { try await Task.sleep(for: .seconds(ready ? 20 : 1)) } catch { return }
+            }
+        }
+    }
+    /// The train of a planned ride: the very one on a railway, the next one that goes there on a metro.
+    func scheduledTrain(for ride: TransitRide, at date: Date) -> RunningTrain? {
+        if let run = ride.train {
+            return scheduledTrains.first { $0.id.hasPrefix(ride.route.id + "@") && ($0.train.departure(from: ride.boarding.stationID, at: run.departure.addingTimeInterval(-30)).map { abs($0.date.timeIntervalSince(run.departure)) < 90 } ?? false) }
+        }
+        guard ride.route.mode.isMetro, let pattern = metadata.metro.pattern(ride.route.id, direction: ride.direction) else { return nil }
+        return scheduledTrains.compactMap { running -> (RunningTrain, Date)? in
+            let train = running.train
+            guard train.lineID == pattern.lineID, train.direction == ride.direction,
+                  let next = train.departure(from: ride.boarding.stationID, at: date), train.calls(at: ride.alighting.stationID, after: next.index) else { return nil }
+            return (running, next.date)
+        }.min { $0.1 < $1.1 }?.0
+    }
+    /// Lets go of a tapped timetable train; the one the rider is on stays.
+    func releaseScheduledTrain() -> Bool {
+        guard boardedAt == nil, scheduledTrain(selectedTrainID) != nil else { return false }
+        selectedTrainID = nil; followingTrain = false
+        return true
+    }
+    /// The camera follows a train by its timetable. Pro, or one of today's free trials.
+    func followScheduledTrain(_ id: String, userInitiated: Bool = true) {
+        guard scheduledTrain(id) != nil else { return }
+        guard !userInitiated || spendTrial("train:" + id, limitNote: AppText.text("今日免費跟隨已用完，Pro 可無限跟隨")) else { return }
+        selectedTrainID = id; following = false; followingTrain = true
+        focusMap(.metroTrain(id))
+    }
     // MARK: YouBike stations
     @Published private(set) var bikeNetwork = BikeNetwork.empty
     @Published private(set) var bikeAvailability: BikeAvailability?
@@ -945,7 +1072,11 @@ final class TransitAppModel: ObservableObject {
     @Published var following = false
     @Published private(set) var cityFleetMode = false
     @Published var highlightVehicle = true
-    @Published var sheetDetent: PresentationDetent = .height(330)
+    let sheetHeight = SheetHeight()
+    var sheetDetent: PresentationDetent {
+        get { sheetHeight.detent }
+        set { if sheetHeight.detent != newValue { sheetHeight.detent = newValue } }
+    }
     /// The arriving-bus list is presented from the root view, so rebuilding the
     /// waiting card while it settles cannot drop the request.
     @Published var showingArrivingVehicles = false
@@ -955,7 +1086,13 @@ final class TransitAppModel: ObservableObject {
     @Published var tappedPlace: MapPlaceSelection?
     @Published var focusRevision = 0
     @Published var selectionRevision = 0
+    /// Bumped by a tap on empty map while a station is selected; the map screen lets go of the station
+    /// and closes its sheet.
+    @Published var mapDismissRevision = 0
     @Published var mapError: String?
+    @Published private var networkPreview: TransitMetadata?
+    /// The metros and railways to draw, already there before the bus catalogs are read.
+    var railways: TransitMetadata { metadata.metro.stations.isEmpty ? networkPreview ?? metadata : metadata }
     @Published var mapWasMoved = false
     @Published private(set) var userMapMode: UserMapMode = .free
     @Published var stationBrowsing = false
@@ -963,6 +1100,8 @@ final class TransitAppModel: ObservableObject {
     @Published var stationMapResults: [Station] = []
     private var browseQuery = ""
     private(set) var mapCenter: Coordinate?
+    /// Whether the map is over a city whose buses the app follows; elsewhere their feed is nobody's concern.
+    @Published private(set) var mapShowsBuses = true
     @Published private(set) var favorites: Set<String>
     @Published private(set) var recentStationIDs: [String]
     @Published private(set) var recentRouteIDs: [String]
@@ -1000,7 +1139,7 @@ final class TransitAppModel: ObservableObject {
         following = false; followingTrain = false; stopUserTracking()
         location.setWalkingNavigation(true); location.request()
         var target = station
-        if station.mode != .bus, let exit = metadata.metro.nearestExit(stationID:station.id,to:location.displayCoordinate ?? station.coordinate) {
+        if station.mode != .bus, let exit = metadata.nearestExit(stationID:station.id,to:location.displayCoordinate ?? station.coordinate) {
             target = Station(id:station.id,name:station.name + " · " + exit.name,coordinate:exit.coordinate,
                 address:station.address,bearing:station.bearing,stopIDs:station.stopIDs,englishName:station.englishName + " · " + exit.englishName,mode:station.mode)
         }
@@ -1068,6 +1207,9 @@ final class TransitAppModel: ObservableObject {
             cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("LiveSettings"))
         location.onNavigationUpdate = { [weak self] in
             self?.synchronizeNavigationState(publishLocation: true)
+        }
+        planner.addingCities = { [weak self] metadata, from, to in
+            await self?.withCities(metadata, around: [from, to], sources: RegionCatalog.shared.timetables(from: from, to: to)) ?? metadata
         }
         planner.onNavigationChange = { [weak self] in self?.synchronizeNavigationState() }
         purchases.onAccessChange = { [weak self] in self?.synchronizeNavigationState() }
@@ -1159,8 +1301,10 @@ final class TransitAppModel: ObservableObject {
             metadataTask?.cancel(); metadataTask = nil; metadataGeneration = UUID()
             platformTask?.cancel(); platformTask = nil; platformGeneration = UUID()
             bikeTask?.cancel(); bikeTask = nil; bikeGeneration = UUID()
+            scheduleTask?.cancel(); scheduleTask = nil
             return
         }
+        runSchedule()
         settingsTask = Task { [weak self] in
             guard let self else { return }
             if let cached = await liveService.cached() { await applyLiveSettings(cached) }
@@ -1191,14 +1335,17 @@ final class TransitAppModel: ObservableObject {
                 pollBikesInBackground()
                 // The fare table is decoded on first use; off the main thread now, not while the first routes appear.
                 Task.detached(priority: .utility) { _ = FareTable.shared }
-                if let cached = await service.cachedMetadata() { metadata = cached; loading = false; loadError = nil }
-                else if let offline = await service.offlineMetroMetadata() { metadata = offline; loading = false; loadError = nil }
+                // The tracks are drawn at once; the two cities' bus catalogs take longer to read.
+                if metadata.routes.isEmpty { networkPreview = await service.railways() }
+                if let cached = await service.cachedMetadata() { metadata = await service.withCities(cached); loading = false; loadError = nil }
+                else if let offline = await service.offlineMetroMetadata() { metadata = await service.withCities(offline); loading = false; loadError = nil }
 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--preview-metro-fixture") { applyPreviewSelection() }
 #endif
                 // A working bundled/cached network can plan immediately. Downloads of
                 // shapes, station catalogs and travel profiles must not hold live GPS/ETA.
-                if metadata.routes.isEmpty { metadata = try await service.prepare() }
+                if metadata.routes.isEmpty { metadata = try await service.withCities(service.prepare()) }
+                addCitiesInBackground()
                 // Start the first GPS/ETA poll before optional catalog work can
                 // occupy the service actor. The bundled network is already usable.
                 openPendingSavedJourney()
@@ -1262,7 +1409,7 @@ final class TransitAppModel: ObservableObject {
             guard let self else { return }
             defer { if metadataGeneration == token { metadataTask = nil } }
             do {
-                let prepared = try await service.prepare()
+                let prepared = try await service.withCities(service.prepare())
                 guard !Task.isCancelled, runsLiveWork, metadataGeneration == token else { return }
 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--usability-fixture"), previewNotice != nil { return }
@@ -1295,7 +1442,8 @@ final class TransitAppModel: ObservableObject {
         if selectedStation.map({ $0.mode != .bus }) == true || selectedRoute.map({ $0.mode != .bus }) == true {
             return (false, false)
         }
-        return (true, selectedStation != nil || selectedRoute != nil)
+        let chosen = selectedStation != nil || selectedRoute != nil
+        return (chosen || mapShowsBuses, chosen)
     }
     private func applyLiveSettings(_ packet: LiveSettingsPacket) async {
         guard packet.settings.revision >= liveSettings.revision else { return }
@@ -1363,6 +1511,19 @@ final class TransitAppModel: ObservableObject {
         }
         return nil
     }
+    /// The shown trip starts too far from the rider to be set out on now: it was looked up for later or for
+    /// someone else. It can be previewed, or planned again from here. Without a recent position, or outside
+    /// the service area where nothing can be planned from here, Go stays.
+    var tripStartsElsewhere: Bool {
+#if DEBUG
+        // Fixed interface scenarios stand in for a rider who is already at their start.
+        if previewNotice != nil { return false }
+#endif
+        guard !planner.started, !planner.usingLocation, planner.scheduledDeparture == nil,
+              let start = planner.origin?.coordinate, let here = location.coordinate, here.isInTaiwan,
+              let updated = location.updatedAt, Date().timeIntervalSince(updated) < 15 * 60 else { return false }
+        return here.distance(to: start) - (location.accuracy ?? 0) > 1_500
+    }
     func updateWalkingLocation() {
         if stationWalk.isActive {
             location.setWalkingNavigation(true)
@@ -1416,7 +1577,7 @@ final class TransitAppModel: ObservableObject {
     }
     func beginStationBrowsing() {
         stationBrowsing = true
-        let point = [location.usableCoordinate, mapCenter].compactMap { $0 }.first { $0.isInServiceArea } ?? .serviceCenter
+        let point = [location.usableCoordinate, mapCenter].compactMap { $0 }.first { $0.isInTaiwan } ?? .serviceCenter
         stationBrowseCenter = point
         focusNearbyStations(around: point); sheetDetent = .height(390)
     }
@@ -1425,13 +1586,46 @@ final class TransitAppModel: ObservableObject {
             .sorted { $0.coordinate.distance(to: point) < $1.coordinate.distance(to: point) }
         focusMap(.journey([point] + nearby.prefix(8).map(\.coordinate)))
     }
+    /// The catalog with the timetables of the cities around these points, shown on the map as well once read.
+    private func withCities(_ base: TransitMetadata, around points: [Coordinate], sources: [TransitSource]? = nil) async -> TransitMetadata {
+        if !RegionCatalog.shared.bikes(around: points).isEmpty { await service.wantBikes(around: points); pollBikesInBackground() }
+        let value = await service.withCities(base, sources: sources ?? RegionCatalog.shared.timetables(around: points))
+        if value.revision != base.revision, metadata.revision == base.revision { metadata = value }
+        return value
+    }
+    private var cityTask: Task<Void, Never>?
+    private func addCitiesInBackground() {
+        // A saved stop is wanted wherever the rider is.
+        let saved = RegionCatalog.shared.regions.filter { region in
+            RegionCatalog.shared.sources(.timetable, in: region).contains { source in favorites.contains { $0.hasPrefix(source.idPrefix) } }
+        }.map(\.center)
+        var points = [location.usableCoordinate, mapCenter].compactMap { $0 } + saved
+#if DEBUG
+        points += RegionCatalog.shared.regions.filter { region in
+            RegionCatalog.shared.sources(.timetable, in: region).contains { source in ProcessInfo.processInfo.arguments.contains { $0.hasPrefix(source.idPrefix + "-") } }
+        }.map(\.center)
+#endif
+        guard cityTask == nil, !metadata.routes.isEmpty,
+              RegionCatalog.shared.timetables(around: points).contains(where: { !metadata.cities.contains($0.id) }) else { return }
+        cityTask = Task { [weak self] in
+            guard let self else { return }
+            _ = await withCities(metadata, around: points)
+            cityTask = nil
+        }
+    }
     func mapCenterChanged(_ point: Coordinate) {
         mapCenter = point
+        addCitiesInBackground()
+        let catalog = RegionCatalog.shared
+        // Taoyuan and Keelung are planned with Taipei, but only the buses that come from there report where they are.
+        let buses = catalog.region(at: point).map { !catalog.sources(.bus, in: $0).isEmpty } ?? false &&
+            (catalog.timetables(around: [point]).isEmpty || snapshot.vehicles.contains { $0.coordinate.distance(to: point) < 3_000 })
+        if buses != mapShowsBuses { mapShowsBuses = buses }
         if stationBrowsing, stationBrowseCenter.map({ $0.distance(to: point) > 30 }) ?? true { stationBrowseCenter = point }
     }
     func browseNearMe() {
         location.request()
-        if let point = location.displayCoordinate, point.isInServiceArea {
+        if let point = location.displayCoordinate, point.isInTaiwan {
             query = ""; stationBrowseCenter = point; focusNearbyStations(around: point)
         }
         sheetDetent = .height(390)
@@ -1505,6 +1699,9 @@ final class TransitAppModel: ObservableObject {
         Haptics.selection()
     }
     func toggleCityFleet() {
+#if DEBUG
+        TouchLog.action("city")
+#endif
         if cityFleetMode {
             cityFleetMode = false; clearSelection(); focusMap(.leaveCity)
         } else {
@@ -1546,14 +1743,14 @@ final class TransitAppModel: ObservableObject {
     }
 
     func stations(query: String) -> [Station] {
-        let position = location.usableCoordinate?.isInServiceArea == true ? location.usableCoordinate! : .serviceCenter
+        let position = location.usableCoordinate?.isInTaiwan == true ? location.usableCoordinate! : .serviceCenter
         return metadata.stationSearch.search(query, near: position, favorites: favorites, recent: recentStationIDs, vocabulary: vocabulary)
     }
     var stationSearchContextKey: String {
         "\(metadata.revision):\(liveSettings.revision):\(location.revision):\(favorites.sorted()):\(recentStationIDs):\(stationBrowsing):\(stationBrowseCenter?.latitude ?? 0):\(stationBrowseCenter?.longitude ?? 0)"
     }
     func findStations(query: String, limit: Int = 40) async -> [Station] {
-        let userPoint = location.displayCoordinate.flatMap { $0.isInServiceArea ? $0 : nil } ?? .serviceCenter
+        let userPoint = location.displayCoordinate.flatMap { $0.isInTaiwan ? $0 : nil } ?? .serviceCenter
         let point = stationBrowsing ? stationBrowseCenter ?? userPoint : userPoint
         let results = await stationLookup.search(metadata: metadata, query: query, near: point, favorites: favorites,
             recent: recentStationIDs, limit: limit, settingsRevision: liveSettings.revision, vocabulary: vocabulary)
@@ -1695,7 +1892,7 @@ final class TransitAppModel: ObservableObject {
     }
 
     /// The official fare of an option's rides for the rider's ticket type, electronic ticket, after the
-    /// metro↔bus transfer discount: 「車資 35 元」, or 「車資 35 元起」 when a ride's fare is not known. With
+    /// metro↔bus transfer discount: 「車資 35 元」, or 「車資 35 元起」 when a ride's fare is not known (「＋客運」 for a coach). With
     /// a TPASS pass that covers the rides it reads 「TPASS 月票涵蓋」. Nil for walking or YouBike alone.
     func fareLabel(_ option: JourneyOption) -> String? {
         // walks[i + 1] is the way from ride i to the next; a YouBike ride there breaks the transfer.
@@ -1703,13 +1900,15 @@ final class TransitAppModel: ObservableObject {
         guard let fare = FareTable.shared.estimate(option.rides, metadata: metadata, cycledAfter: cycled,
                                                    fareClass: fareClass, pass: tpassOn) else { return nil }
         if tpassOn, fare.total == 0 { return fare.complete ? AppText.text("TPASS 月票涵蓋") : AppText.text("TPASS 涵蓋部分路段") }
-        return fare.complete ? AppText.text("車資 %@ 元", String(fare.total)) : AppText.text("車資 %@ 元起", String(fare.total))
+        if fare.complete { return AppText.text("車資 %@ 元", String(fare.total)) }
+        // A coach costs far more than the metro ride before it: 「20 元起」 would read as the price of the trip.
+        return option.coaches.isEmpty ? AppText.text("車資 %@ 元起", String(fare.total)) : AppText.text("車資 %@ 元＋客運", String(fare.total))
     }
 
     /// What the fare labels are worked out for, in Chinese for the voice assistant to say with them:
     /// 「悠遊卡學生票，已扣捷運公車轉乘優惠」, or 「TPASS 月票…」 when the pass is on.
     var fareDescription: String {
-        if tpassOn { return "TPASS 月票，雙北捷運與市區公車不另收費" }
+        if tpassOn { return "TPASS 月票，北北基桃的捷運、輕軌與市區公車不另收費" }
         return "悠遊卡\(fareClass.ticketName)，已扣捷運公車轉乘優惠"
     }
 
@@ -1804,7 +2003,8 @@ final class TransitAppModel: ObservableObject {
             ridingSpreads: spreads, at: date,
             boardingBuffers: ConnectionTiming.buffers(rides: remainingRides, walking: walking,
                 transferDistances: transfers, ridingSpreads: spreads),
-            departures: remainingRides.map { arrivalForecast.departures(for: $0, metadata: metadata, snapshot: snapshot, at: date) })
+            departures: remainingRides.map { arrivalForecast.departures(for: $0, metadata: metadata, snapshot: snapshot, at: date) },
+            trains: remainingRides.enumerated().map { onboard && $0.offset == 0 ? nil : $0.element.train?.departure })
         duration.cyclingSeconds = max(0,cycling); duration.cyclingHandlingSeconds = max(0,handling)
         duration.stationSeconds = option.walks.enumerated().reduce(0) { result, item in
             result + (item.offset < index || (onboard && item.offset == index) ? 0 : item.element.stationAllowance)
@@ -1828,13 +2028,15 @@ final class TransitAppModel: ObservableObject {
                 self.updateAlightReminder()
             }
         }
-        if ride.route.mode != .bus {
+        if ride.route.mode.isMetro {
             let selected = metroTrain(selectedTrainID)
             if selected.map({ metadata.metro.canServe(ride, patternID: $0.patternID, direction: $0.direction, destinationStationID: $0.destinationStationID) }) != true {
                 selectedTrainID = boardingTrain(for: ride, at: Date())?.id
             }
             // Riding a train the app has matched: the chase camera follows it, as it does a boarded bus.
-            if selectedTrainID != nil { metroRevisionForSelection(userInitiated: false) }
+            if metroTrain(selectedTrainID) != nil { metroRevisionForSelection(userInitiated: false) }
+            // Where nothing reports the trains, the one timed to be leaving now stands in for the rider's.
+            else if let train = scheduledTrain(for: ride, at: ScheduleClock.now.addingTimeInterval(-90)) { followScheduledTrain(train.id, userInitiated: false) }
         }
         boardedVehicle = nil
         if let bus = selectedVehicle, metadata.canServe(ride, vehicle: bus) {
@@ -1938,9 +2140,14 @@ final class TransitAppModel: ObservableObject {
     }
     /// The boarding card's track button: a second tap on the tracked train stops tracking it.
     /// Once on board the selected train times the ride, so it stays selected there.
+    /// Whether the map is following this train right now: the button that says 追蹤中.
+    func isFollowingTrain(_ id: String) -> Bool { selectedTrainID == id && followingTrain }
     func toggleTrainTracking(_ id: String) {
-        if selectedTrainID == id, boardedAt == nil {
-            selectedTrainID = nil; followingTrain = false
+        // As with buses: a chosen train the map has stopped following (a panned map, or one picked for
+        // the rider) starts following again on a tap instead of being let go.
+        if isFollowingTrain(id) {
+            if boardedAt == nil { selectedTrainID = nil }
+            followingTrain = false
         } else {
             selectedTrainID = id; metroRevisionForSelection()
         }
@@ -2039,48 +2246,90 @@ final class TransitAppModel: ObservableObject {
     /// Official countdown first, then a sighting-based estimate, then the expected wait from the
     /// combined headway (half a headway on average for a rider arriving at a random moment).
     func metroWaitLabel(_ ride: TransitRide, at date: Date) -> String {
+        if let run = ride.train { return RailClock.label(run.departure, now: date) }
         if let value = metroArrival(ride, at: date) { return MetroCountdown.label(value) }
         if let estimate = metroPlatformEstimate(ride, at: date) {
             if estimate.entering { return AppText.text("進站中") }
             return estimate.seconds < 45 ? AppText.text("即將進站") : AppText.text("約 %@ 分", max(1, Int((estimate.seconds / 60).rounded())))
         }
+        if let next = timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date) { return AppText.minutes(next) }
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("營運時間外") }
         return AppText.text("約 %@ 分", max(1, Int((MetroNetwork.expectedWait(headway).typical / 60).rounded())))
     }
     /// Where the wait shown above comes from, so an estimate is never read as an official time.
-    func metroWaitSource(_ ride: TransitRide, at date: Date) -> String {
+    func metroWaitSource(_ ride: TransitRide, at date: Date, brief: Bool = false) -> String {
+        if ride.train != nil { return brief ? AppText.text("依時刻表") : AppText.text("時刻表時間，未含誤點") }
         if metroArrival(ride, at: date) != nil { return AppText.text("官方下班列車") }
-        if metroPlatformEstimate(ride, at: date) != nil { return AppText.text("依列車進站紀錄推估") }
+        if metroPlatformEstimate(ride, at: date) != nil { return brief ? AppText.text("進站推估") : AppText.text("依列車進站紀錄推估") }
+        if timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date) != nil { return AppText.text("依時刻表") }
+        if brief { return AppText.text("班距推估") }
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("依官方班距估計") }
         return AppText.text("班距推估") + " · " + metroFrequencyLabel(headway)
     }
-    /// A station departure row: the same order of evidence as a planned ride, for any train
-    /// continuing beyond this station in that direction.
+    /// A station departure row: the same order of evidence as a planned ride, for trains that go all the
+    /// way to the row's own terminus. A train turning back at 北投 must not read as one arriving for 淡水.
     func metroStationWaitLabel(serviceID: String, direction: String, stationID: String, at date: Date) -> String {
         let metro = metadata.metro
         guard metro.isOperating(routeID: serviceID, direction: direction, stationID: stationID, at: date) else { return AppText.text("營運時間外") }
-        let headway = metro.combinedService(routeID: serviceID, direction: direction, from: stationID, at: date)?.headway
+        let terminus = metro.pattern(serviceID, direction: direction)?.stationIDs.last
+        let headway = metro.combinedService(routeID: serviceID, direction: direction, from: stationID, to: terminus, at: date)?.headway
         if let estimate = sightingWait(routeID: serviceID, direction: direction, boardingStationID: stationID,
-                alightingStationID: nil, at: date, longestGap: headway?.upperSeconds ?? 600) {
+                alightingStationID: terminus, at: date, longestGap: headway?.upperSeconds ?? 600) {
             if estimate.entering { return AppText.text("進站中") }
             return estimate.seconds < 45 ? AppText.text("即將進站") : AppText.text("約 %@ 分", max(1, Int((estimate.seconds / 60).rounded())))
         }
+        if let next = timetabledWait(serviceID: serviceID, stationID: stationID, direction: direction, to: terminus, at: date) { return AppText.minutes(next) }
         guard let headway else { return AppText.text("營運時間外") }
         return metroFrequencyLabel(headway)
+    }
+    /// Minutes to the next published departure, where the operator publishes them (高雄捷運, 機場捷運, 輕軌).
+    private func timetabledWait(serviceID: String, stationID: String, direction: String, to: String?, at date: Date) -> Int? {
+        let now = BusServiceWindow.secondsOfDay(at: date) / 60
+        guard let next = metadata.metro.combinedService(routeID: serviceID, direction: direction, from: stationID, to: to, at: date)?.departures.first(where: { Double($0) >= now }) else { return nil }
+        let wait = Int((Double(next) - now).rounded(.up)); return wait <= 90 ? wait : nil
+    }
+    /// The soonest arrival among a stop's bus routes, official or by the timetable, or nil when none is on its way.
+    func nextArrival(at station: Station, date: Date) -> (route: BusRoute, seconds: Int, label: String)? {
+        var best: (route: BusRoute, seconds: Int, label: String)?
+        for id in station.stopIDs {
+            guard let stop = metadata.stops[id], stop.mode == .bus, let route = metadata.parents[stop.routeID] else { continue }
+            let scheduled = metadata.scheduledArrival(stop, at: date)
+            guard let seconds = scheduled?.seconds.map({ Int($0) }) ?? snapshot.estimates.value(routeID: stop.routeID, stopID: id, at: date),
+                  seconds >= 0, seconds < best?.seconds ?? .max else { continue }
+            best = (route, seconds, scheduled?.label ?? EstimateFeed.label(seconds))
+        }
+        return best
+    }
+    /// The names of the metro lines that stop here, each once.
+    func metroLines(at station: Station) -> String {
+        if station.mode.isTrain { return AppText.text(station.mode == .highSpeed ? "高鐵" : "台鐵") }
+        var names: [String] = []
+        for id in station.stopIDs {
+            guard let stop = metadata.stops[id], stop.mode != .bus, let name = metadata.routes[stop.serviceID]?.localizedName,
+                  !names.contains(name) else { continue }
+            names.append(name)
+        }
+        return names.joined(separator: " · ")
     }
     func metroFrequencyLabel(_ headway: BusHeadway) -> String {
         let lower = max(1, Int((headway.lowerSeconds / 60).rounded())), upper = max(lower, Int((headway.upperSeconds / 60).rounded()))
         return lower == upper ? AppText.text("每 %@ 分一班", lower) : AppText.text("每 %@–%@ 分一班", lower, upper)
     }
-    enum MetroPositionSource { case official, sightings, schedule }
+    enum MetroPositionSource { case official, sightings, schedule, timetable }
     func metroPositionLabel(_ source: MetroPositionSource, detailed: Bool) -> String {
         switch source {
         case .official: return detailed ? AppText.text("官方列車訊號 · 位置為估計") : AppText.text("官方列車訊號")
         case .sightings: return detailed ? AppText.text("依進站紀錄推估 · 到站請確認站名") : AppText.text("依進站紀錄推估")
+        case .timetable: return AppText.text("時刻表時間，未含誤點")
         case .schedule: return detailed ? AppText.text("依站間車程估計 · 到站請確認站名") : AppText.text("依站間車程估計")
         }
     }
     func metroRemaining(_ ride: TransitRide, at date: Date) -> (seconds: Double, stops: [BusStop], source: MetroPositionSource) {
+        if let run = ride.train {
+            // The timetable says where the train is due; a late one is only known to the station.
+            let ahead = ride.stops.indices.dropFirst().filter { run.arrivals.indices.contains($0) && run.arrivals[$0] > date }.map { ride.stops[$0] }
+            return (max(0, run.arrival.timeIntervalSince(date)), ahead, .timetable)
+        }
         let metro = metadata.metro
         if let train = metroTrain(selectedTrainID),
            metro.canServe(ride, patternID: train.patternID, direction: train.direction, destinationStationID: train.destinationStationID),
@@ -2115,6 +2364,9 @@ final class TransitAppModel: ObservableObject {
         return (max(0,total - elapsed), remaining)
     }
     func metroStopLabel(_ ride: TransitRide, stop: BusStop, at date: Date) -> String {
+        if let run = ride.train {
+            return ride.stops.firstIndex { $0.id == stop.id }.flatMap { run.arrivals.indices.contains($0) ? RailClock.label(run.arrivals[$0], now: date) : nil } ?? ""
+        }
         let remaining = metroRemaining(ride, at: date)
         let after = metadata.metro.ridingSeconds(routeID: ride.route.id, direction: ride.direction,
             from: stop.stationID, to: ride.alighting.stationID) ?? 0
@@ -2140,7 +2392,7 @@ final class TransitAppModel: ObservableObject {
         // Keep unmapped intermediate platforms in the list until a later known
         // platform is passed. Missing geometry must not silently remove a stop.
         let passed = planned.indices.filter { passedIDs.contains(planned[$0].id) }
-        return Array(planned.dropFirst((passed.max() ?? -1) + 1))
+        return planned.dropFirst((passed.max() ?? -1) + 1).filter { !$0.isMarker }
     }
     func onboardTimeLabel(_ bus: BusVehicle, ride: TransitRide, stopID: String, at date: Date) -> String {
         let display = arrivalDisplay(bus, stopID: stopID, at: date, onboard: true)
@@ -2204,13 +2456,15 @@ final class TransitAppModel: ObservableObject {
         routeOverviewReturn = nil; routeBoardingStopID = nil
 #if DEBUG
         debugActions.append("track:" + vehicle.plate)
+        TouchLog.action("track")
 #endif
         walkingMapIndex = nil
         selectedVehicleID = vehicle.id; selectedRouteID = vehicle.routeID; allRouteVariants = false
         selectedStationID = nil; direction = vehicle.direction
         following = userInitiated ? beginFollowing(vehicle.id) : hasProAccess
         focusMap(.vehicle(vehicle.id))
-        Haptics.selection()
+        // Only a tap is answered with a tick: confirming boarding has its own, and restoring the map has none.
+        if userInitiated { Haptics.selection() }
     }
     func routes(query: String) -> [RouteSearchResult] {
         var seen = Set<String>()
@@ -2225,7 +2479,7 @@ final class TransitAppModel: ObservableObject {
     }
     var upcomingStops: [StopProgress] {
         guard let vehicle = selectedVehicle else { return [] }
-        return metadata.journey(routeID: vehicle.routeID, direction: vehicle.direction)?.upcoming(vehicle: vehicle, at: Date()) ?? []
+        return metadata.journey(routeID: vehicle.routeID, direction: vehicle.direction)?.upcoming(vehicle: vehicle, at: Date()).filter { !$0.stop.isMarker } ?? []
     }
     func switchDirection() {
         guard let route = selectedRoute, let next = routeDirections.first(where: { $0 != direction }) else { return }
@@ -2256,9 +2510,17 @@ final class TransitAppModel: ObservableObject {
         planner.updateSnapshot(snapshot,forecast:arrivalForecast)
     }
     func auditAlternative(_ option: JourneyOption, snapshot: TransitSnapshot) -> Bool {
-        self.snapshot = snapshot; planner.updateSnapshot(snapshot)
+        // Every real refresh carries a new revision, which is how remembered durations are told apart.
+        var next = snapshot; next.revision = self.snapshot.revision + 1
+        self.snapshot = next; planner.updateSnapshot(next)
         guard let origin = planner.origin else { return false }
         return assessedAlternative(option, from: origin, at: Date()) != nil
+    }
+    /// Puts an assessed offer on screen, as a finished comparison does.
+    func auditOffer(_ option: JourneyOption) {
+        guard let origin = planner.origin else { return }
+        isActive = true
+        journeySuggestion = assessedAlternative(option, from: origin, at: Date())
     }
     private func markLiveSettingsPreview() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -2342,11 +2604,28 @@ final class TransitAppModel: ObservableObject {
             return
         } else if arguments.contains("--preview-neihu-planning") {
             guard let station = metadata.stationSearch.search("內湖站", near: Coordinate(latitude: 25.0837, longitude: 121.5947)).first else { return }
+            if arguments.contains("--test-stand-at-origin") { location.pinForTest(station.coordinate) }
             planner.setOrigin(TravelPlace(name: station.name, address: station.bearingLabel, coordinate: station.coordinate, englishName: station.englishName), metadata: metadata)
             let target = Coordinate(latitude: 25.0416, longitude: 121.5438)
             let english = metadata.stationSearch.search("捷運忠孝復興站", near: target).first?.englishName
             planner.setDestination(TravelPlace(name: "忠孝復興站", address: "", coordinate: target, englishName: english), metadata: metadata, currentLocation: nil)
             previewSelectionApplied = true
+        } else if let text = value(after: "--preview-trip") {
+            // 「name,latitude,longitude;name,latitude,longitude」, leaving at `--preview-depart` o'clock next.
+            let places = text.split(separator: ";").compactMap { row -> TravelPlace? in
+                let parts = row.split(separator: ",").map(String.init)
+                guard parts.count == 3, let latitude = Double(parts[1]), let longitude = Double(parts[2]) else { return nil }
+                return TravelPlace(name: parts[0], address: "", coordinate: Coordinate(latitude: latitude, longitude: longitude), englishName: nil)
+            }
+            guard places.count == 2 else { return }
+            previewSelectionApplied = true
+            if arguments.contains("--test-stand-at-origin") { location.pinForTest(places[0].coordinate) }
+            if let hour = value(after: "--preview-depart").flatMap({ Int($0) }) {
+                var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+                planner.schedule(calendar.nextDate(after: Date(), matching: DateComponents(hour: hour, minute: 0), matchingPolicy: .nextTime))
+            }
+            planner.setOrigin(places[0], metadata: metadata)
+            planner.setDestination(places[1], metadata: metadata, currentLocation: nil)
         } else if arguments.contains("--preview-station-walk-fixture") {
             if let station = metadata.stations.values.filter({
                 (200...800).contains($0.coordinate.distance(to: .taipei)) && !oppositeStations(to: $0).isEmpty
@@ -2538,6 +2817,7 @@ final class TransitAppModel: ObservableObject {
             previewSelectionApplied = false; return
         }
         let date = ISO8601DateFormatter().date(from:"2026-10-09T04:00:00Z")!
+        planner.fixtureClock = date
         let trips = await Task.detached(priority:.userInitiated) {
             MultimodalPlanner(metadata:source).plan(from:startStation.coordinate,to:endStation.coordinate,maximumWalk:800,limit:36,at:date)
         }.value
@@ -2575,7 +2855,8 @@ final class TransitAppModel: ObservableObject {
                 createdAt:Date(),savedSeconds:300)
             return
         }
-        if ProcessInfo.processInfo.arguments.contains("--preview-late-recommendation"),
+        let untouched = ProcessInfo.processInfo.arguments.contains("--preview-late-untouched")
+        if untouched || ProcessInfo.processInfo.arguments.contains("--preview-late-recommendation"),
            var inspected = planner.options.first {
             // Deliberately slow first result, followed by real alternative transit chains.
             // These fixed interface timings do not claim to be current official departures.
@@ -2584,7 +2865,7 @@ final class TransitAppModel: ObservableObject {
             planner.auditLoadChoices([inspected],
                 from:TravelPlace(name:startStation.name,address:"",coordinate:startStation.coordinate),
                 to:TravelPlace(name:endStation.name,address:"",coordinate:endStation.coordinate))
-            planner.select(inspected)
+            if !untouched { planner.select(inspected) }
             planner.auditVerifyAdditionalChoices(later, delay:8)
         }
     }
@@ -2664,9 +2945,14 @@ final class TransitAppModel: ObservableObject {
             planningMetadata.rebuildRouteCatalog()
         }
         let source = planningMetadata
-        let planningDate = ProcessInfo.processInfo.arguments.contains("--test-ai-ui")
+        let now = ProcessInfo.processInfo.arguments.contains("--test-ai-ui")
             ? ISO8601DateFormatter().date(from: "2026-10-08T04:00:00Z")! : Date()
-        let chosen = await Task.detached(priority: .userInitiated) {
+        // The fixture needs a scheduled ride to stand in for; after the last buses (a check run near
+        // midnight in Taipei) it plans the same ride at midday instead of finding none.
+        var taipei = Calendar(identifier: .gregorian); taipei.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let midday = taipei.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
+        let chosen = await Task.detached(priority: .userInitiated) { () -> TransitTrip? in
+          for planningDate in [now, midday] {
             let metadata = source
         let network = TripPlanner(metadata: metadata)
         var chosen: TransitTrip?
@@ -2700,7 +2986,9 @@ final class TransitAppModel: ObservableObject {
             if chosen != nil { break }
         }
         }
-            return chosen
+            if chosen != nil { return chosen }
+          }
+          return nil
         }.value
         guard let trip = chosen, let ride = trip.rides.first,
               let journey = metadata.journey(routeID: ride.route.id, direction: ride.direction),

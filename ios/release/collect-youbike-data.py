@@ -1,9 +1,10 @@
-"""Bundled YouBike 2.0 station list for every city the app serves (Taipei, New Taipei).
+"""Bundled YouBike 2.0 station list for the cities whose live counts need no key (Taipei, New Taipei, Taoyuan).
 
 Each city's public immediate feed carries both the static station record (name, address,
 coordinate, dock count) and the live counts. Only the static half is bundled; the app reads
 the live half at runtime. No credentials and no live counts are written. The feeds are the
-bike sources in Regions/regions.json; New Taipei's names its fields differently.
+bike sources in Regions/regions.json; New Taipei's names its fields differently and Taoyuan's
+wraps its rows in `retVal`.
 
 Python 3.13 refuses New Taipei's certificate chain (its CA certificates carry no key identifier,
 which phones and curl do not require). Save each feed with curl and pass the copies with --input.
@@ -43,6 +44,7 @@ def main():
     for index, feed in enumerate(feeds):
         raw = args.input[index].read_bytes() if args.input else read(feed['feed'])
         rows = json.loads(raw)
+        if isinstance(rows, dict): rows = rows.get('retVal')
         if not isinstance(rows, list) or not rows: raise ValueError('YouBike feed shape: ' + feed['id'])
         before = len(stations)
         skipped += collect(rows, stations)
@@ -51,7 +53,7 @@ def main():
     network = {
         'schema': 1,
         'generatedAt': datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z'),
-        'source': 'Taipei City and New Taipei City YouBike 2.0 open data',
+        'source': 'Taipei City, New Taipei City and Taoyuan City YouBike 2.0 open data',
         'license': 'Open Government Data License 1.0',
         'stations': [stations[key] for key in sorted(stations)],
     }

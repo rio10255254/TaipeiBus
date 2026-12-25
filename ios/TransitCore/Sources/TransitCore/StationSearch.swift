@@ -331,6 +331,12 @@ public struct StationSearchIndex: Sendable {
         }
         self.entries = entries; self.byName = byName
     }
+    private init(entries: [Entry], byName: [String: [Station]]) { self.entries = entries; self.byName = byName }
+    /// Both indexes as one, for stations that are in only one of them: nothing is normalized again.
+    func joined(with others: [StationSearchIndex]) -> StationSearchIndex {
+        StationSearchIndex(entries: others.reduce(into: entries) { $0 += $1.entries },
+                           byName: others.reduce(into: byName) { $0.merge($1.byName) { $0 + $1 } })
+    }
     /// The stations whose name, normalized, is exactly `key`.
     public func stations(named key: String) -> [Station] { byName[key] ?? [] }
     public func search(_ query: String, near position: Coordinate, favorites: Set<String> = [], recent: [String] = [], limit: Int = 40,

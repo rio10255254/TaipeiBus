@@ -91,11 +91,11 @@ jobs:
           if [ -n "$ANTHROPIC_WORKSPACE_ID" ]; then printf 'ANTHROPIC_WORKSPACE_ID=%s\n' "$ANTHROPIC_WORKSPACE_ID" >> "$RUNNER_TEMP/assistant.env"; fi
           if [ -n "$APP_APPLE_ID" ]; then printf 'APP_APPLE_ID=%s\n' "$APP_APPLE_ID" >> "$RUNNER_TEMP/assistant.env"; fi
           if [ -s "$RUNNER_TEMP/assistant.env" ]; then
-            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" --env-file "$RUNNER_TEMP/assistant.env" > /dev/null
+            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" --env-file "$RUNNER_TEMP/assistant.env" --yes > /dev/null
             echo "Assistant secrets updated."
           fi
           rm -f "$RUNNER_TEMP/assistant.env"
-          supabase functions deploy understand converse --project-ref "$SUPABASE_PROJECT_REF"
+          supabase functions deploy understand converse --project-ref "$SUPABASE_PROJECT_REF" --yes
       - name: Have Claude ready for the first rider
         if: steps.ready.outputs.ready == 'true'
         continue-on-error: true

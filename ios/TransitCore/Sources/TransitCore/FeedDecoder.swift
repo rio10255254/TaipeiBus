@@ -94,18 +94,13 @@ public enum FeedDecoder {
         guard !metadata.routes.isEmpty, !metadata.stations.isEmpty else { throw FeedError.invalid("路線／站牌") }
         // The search index needs only the stations, so it is built while the routes' journeys are.
         let stations = Array(metadata.stations.values)
-        let search = SearchIndexBuild()
-        let built = DispatchGroup()
-        DispatchQueue.global(qos: .userInitiated).async(group: built) { search.index = StationSearchIndex(stations: stations) }
+        let search = SideWork { StationSearchIndex(stations: stations) }
         metadata.rebuildRouteCatalog()
         metadata.rebuildJourneys()
-        built.wait()
-        metadata.stationSearch = search.index
+        metadata.stationSearch = search.value()
         return metadata
     }
 
-    /// Holds the index built on another thread until the caller has waited for it.
-    private final class SearchIndexBuild: @unchecked Sendable { var index = StationSearchIndex() }
     /// Results of `count` independent pieces of work, run in parallel and returned in order.
     private static func concurrently<T>(_ count: Int, _ work: (Int) throws -> T) -> [Result<T, Error>] {
         var results = [Result<T, Error>?](repeating: nil, count: count)
@@ -133,6 +128,7 @@ public enum FeedDecoder {
             case "GetStop": metadata.stops = part.stops; metadata.stations = part.stations
             case "GetPathDetail": metadata.paths = part.paths
             case "GetBusShape": metadata.lines = part.lines; metadata.directionalLines = part.directionalLines
+            case "GetTimeTable", "GetSemiTimeTable": metadata.schedules.add(part.schedules)
             default: break
             }
         }
@@ -167,18 +163,41 @@ public enum FeedDecoder {
                 route.englishDeparture = text(row["departureEn"])
                 route.englishDestination = text(row["destinationEn"])
                 route.aliasName = text(row["aliasName"])
+                let notes = ["busTimeDesc", "holidayBusTimeDesc", "headwayDesc", "holidayHeadwayDesc"].map { text(row[$0]) }
+                /// A route with one run a day is published with the same first and last time.
+                func day(_ first: String, _ last: String, headway: BusHeadway?, times: String, holiday: Bool, prefix: String) -> BusDayService {
+                    // A timetable built by build-city-bus.py says all of this outright.
+                    if row[prefix + "Rests"] as? Bool == true { var service = BusDayService(); service.rests = true; return service }
+                    if let departures = row[prefix + "Departures"] as? [Int], !departures.isEmpty {
+                        return BusDayService(window: BusServiceWindow(first: first, last: last), departures: departures.filter { (0..<1_440).contains($0) })
+                    }
+                    let window = BusServiceWindow(first: first, last: last), listed = BusDayService.publishedDepartures(times)
+                    let only = window.flatMap { $0.firstMinute == $0.lastMinute && $0.firstMinute > 0 && listed.isEmpty ? [$0.firstMinute] : nil }
+                    var service = BusDayService(window: window, headway: only == nil ? headway : nil, departures: only ?? listed)
+                    service.rests = BusDayService.rests(notes, holiday: holiday) && (window == nil || window!.firstMinute == window!.lastMinute)
+                    return service
+                }
                 for (direction, prefix) in [("0", "go"), ("1", "back")] {
                     let holiday = "holiday" + prefix.prefix(1).uppercased() + String(prefix.dropFirst())
                     route.serviceWindows[direction] = [prefix, holiday].compactMap { key in
                         BusServiceWindow(first: text(row[key + "FirstBusTime"]), last: text(row[key + "LastBusTime"]))
                     }
-                    let regular = BusDayService(window: BusServiceWindow(first: text(row[prefix + "FirstBusTime"]), last: text(row[prefix + "LastBusTime"])),
-                        headway: BusHeadway.envelope(["peakHeadway", "offPeakHeadway"].compactMap { BusHeadway(published: text(row[$0])) }),
-                        departures: BusDayService.publishedDepartures(text(row["busTimeDesc"])))
-                    let off = BusDayService(window: BusServiceWindow(first: text(row[holiday + "FirstBusTime"]), last: text(row[holiday + "LastBusTime"])),
-                        headway: BusHeadway.envelope(["holidayPeakHeadway", "holidayOffPeakHeadway"].compactMap { BusHeadway(published: text(row[$0])) }),
-                        departures: BusDayService.publishedDepartures(text(row["holidayBusTimeDesc"])))
+                    let regular = day(text(row[prefix + "FirstBusTime"]), text(row[prefix + "LastBusTime"]),
+                        headway: BusHeadway.envelope(["peakHeadway", "offPeakHeadway", prefix + "Headway"].compactMap { BusHeadway(published: text(row[$0])) }),
+                        times: text(row["busTimeDesc"]), holiday: false, prefix: prefix)
+                    let off = day(text(row[holiday + "FirstBusTime"]), text(row[holiday + "LastBusTime"]),
+                        headway: BusHeadway.envelope(["holidayPeakHeadway", "holidayOffPeakHeadway", holiday + "Headway"].compactMap { BusHeadway(published: text(row[$0])) }),
+                        times: text(row["holidayBusTimeDesc"]), holiday: true, prefix: holiday)
                     route.servicePlans[direction] = BusServicePlan(weekday: regular, holiday: off)
+                    // Seven lists of departures from Sunday, where Friday's or a market day's buses are its own.
+                    if let week = row[prefix + "Week"] as? [[Int]], week.count == 7 {
+                        route.servicePlans[direction] = BusServicePlan(week: week.map { times in
+                            let times = times.filter { (0..<1_440).contains($0) }.sorted()
+                            var service = BusDayService(window: times.count > 1 ? BusServiceWindow(firstMinute: times[0], lastMinute: times.last!) : nil, departures: times)
+                            service.rests = times.isEmpty
+                            return service
+                        })
+                    }
                 }
                 metadata.routes[id] = route
             }
@@ -193,13 +212,21 @@ public enum FeedDecoder {
                 let name = text(row["nameZh"])
                 // Published path references can retain explicitly withdrawn platforms.
                 // Exclude that route's stop, while other active stops at the physical station remain available.
-                guard !["裁撤", "停用", "暫停使用", "暂停使用"].contains(where: name.contains) else { continue }
+                guard !["裁撤", "停用", "暫停使用", "暂停使用", "取消停靠"].contains(where: name.contains) else { continue }
                 let stationID = text(row["stopLocationId"]).isEmpty ? id : text(row["stopLocationId"])
                 var stop = BusStop(id: id, routeID: text(row["routeId"]), stationID: stationID,
                                    name: name, direction: text(row["goBack"]),
                                    sequence: Int(number(row["seqNo"]) ?? 0), coordinate: coordinate)
                 stop.englishName = text(row["nameEn"])
+                stop.isMarker = name.contains("虛擬站") || name.contains("不停靠")
+                if stop.isMarker { stop.boards = false; stop.alights = false }
+                switch text(row["boarding"]) { case "on": stop.alights = false; case "off": stop.boards = false; case "none": stop.boards = false; stop.alights = false; default: break }
+                stop.scheduledSeconds = number(row["seconds"]).flatMap { (0...43_200).contains($0) ? $0 : nil }
                 metadata.stops[id] = stop
+                // Expressway routes list markers such as 「國道1號41Km(虛擬站不停靠)」 so the line can be drawn
+                // and timed. No bus stops there: the marker stays in the route's stop order but is never a
+                // station, so it cannot be searched, shown as a nearby stop, boarded, alighted or transferred at.
+                if stop.isMarker { continue }
                 // Taken out of the dictionary while it changes, so its arrays grow in place instead of
                 // being copied for every stop a busy station has.
                 var station = metadata.stations.removeValue(forKey: stationID)
@@ -227,11 +254,14 @@ public enum FeedDecoder {
                 metadata.paths[id, default: []].append(StopReference(stopID: stopID,
                     sequence: Int(number(row["sequenceNo"] ?? row["SequenceNo"]) ?? 0)))
             }
+        case "GetTimeTable": metadata.schedules = BusSchedules(departures: rows)
+        case "GetSemiTimeTable": metadata.schedules = BusSchedules(headways: rows)
         case "GetBusShape":
             for row in rows {
                 guard let line = RouteLine.parse(wkt: text(row["wkt"])) else { continue }
                 let sub = text(row["SubRouteID"])
-                let key = (number(row["SubRouteID"]) ?? -1) > 0 ? "sub:\(sub)" : "route:\(text(row["RouteID"]))"
+                // Taipei numbers a variant, 0 or -1 for none; a timetabled city names it by its id.
+                let key = (number(row["SubRouteID"]) ?? (sub.isEmpty ? -1 : 1)) > 0 ? "sub:\(sub)" : "route:\(text(row["RouteID"]))"
                 let direction = text(row["GoBack"])
                 if ["0", "1"].contains(direction) { metadata.directionalLines["\(key):\(direction)"] = line }
                 if metadata.lines[key] == nil || direction == "0" { metadata.lines[key] = line }

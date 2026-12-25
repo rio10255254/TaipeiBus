@@ -3,6 +3,7 @@ import Foundation
 public struct BusServiceWindow: Sendable {
     public let firstMinute: Int
     public let lastMinute: Int
+    init(firstMinute: Int, lastMinute: Int) { self.firstMinute = firstMinute; self.lastMinute = lastMinute }
     public init?(first: String, last: String) {
         func minutes(_ text: String) -> Int? {
             let digits = text.filter(\.isNumber)
@@ -13,14 +14,17 @@ public struct BusServiceWindow: Sendable {
         guard let first = minutes(first), let last = minutes(last) else { return nil }
         firstMinute = first; lastMinute = last
     }
-    public static func secondsOfDay(at date: Date) -> Double {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
-        let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
-        let hour = Double(parts.hour ?? 0)
-        let minute = Double(parts.minute ?? 0)
-        let second = Double(parts.second ?? 0)
-        return hour * 3_600 + minute * 60 + second
+    public static func secondsOfDay(at date: Date) -> Double { TaipeiClock.seconds(date) }
+    public var firstClock: String { Self.clock(firstMinute) }
+    public var lastClock: String { Self.clock(lastMinute) }
+    private static func clock(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60 % 24, minute % 60) }
+    /// Within an hour and a half of the last service, closed for the night, or within an hour after opening:
+    /// when a rider asks how long it still runs, or whether it runs at all.
+    public func nearsEdge(at date: Date) -> Bool {
+        let now = Self.secondsOfDay(at: date) / 60, day = 1_440.0
+        let open = Double(lastMinute - firstMinute).truncatingRemainder(dividingBy: day), span = open <= 0 ? open + day : open
+        let since = (now - Double(firstMinute) + day).truncatingRemainder(dividingBy: day)
+        return since < 60 || since > span - 90
     }
     /// Only a lower bound before the first departure. It never declares a route
     /// closed after its last terminal departure, when buses may still be on the road.

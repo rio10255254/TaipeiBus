@@ -1,25 +1,36 @@
 {
   "license": "ODbL 1.0, © OpenStreetMap contributors",
-  "collectedAt": "2026-10-08T08:08:55.966382+00:00",
-  "bbox": "24.92,121.31,25.19,121.64",
+  "collectedAt": "2026-12-23T23:23:28.834244+00:00",
+  "bbox": [
+    "24.92,121.31,25.19,121.64",
+    "24.09,120.58,24.21,120.74",
+    "22.55,120.23,22.83,120.45",
+    "21.88,119.98,25.35,122.05"
+  ],
   "files": {
     "tracks": {
-      "endpoint": "https://lz4.overpass-api.de/api/interpreter",
-      "query": "[out:json][timeout:150];way[\"railway\"~\"^(subway|light_rail|monorail)$\"](24.92,121.31,25.19,121.64);out tags geom;",
-      "elements": 1236,
-      "osmBase": "2026-10-08T08:06:35Z"
+      "endpoint": "https://overpass-api.de/api/interpreter",
+      "query": "[out:json][timeout:180];(way[\"railway\"~\"^(subway|light_rail|monorail|tram)$\"](24.92,121.31,25.19,121.64);way[\"railway\"~\"^(subway|light_rail|monorail|tram)$\"](24.09,120.58,24.21,120.74);way[\"railway\"~\"^(subway|light_rail|monorail|tram)$\"](22.55,120.23,22.83,120.45););out tags geom;",
+      "elements": 1772,
+      "osmBase": "2026-12-23T23:22:18Z"
     },
     "platforms": {
       "endpoint": "https://overpass-api.de/api/interpreter",
-      "query": "[out:json][timeout:150];(nwr[\"railway\"=\"platform\"](24.92,121.31,25.19,121.64);nwr[\"public_transport\"=\"platform\"][\"train\"!=\"yes\"][\"bus\"!=\"yes\"](24.92,121.31,25.19,121.64););out tags center;",
-      "elements": 346,
-      "osmBase": "2026-10-08T08:06:35Z"
+      "query": "[out:json][timeout:180];(nwr[\"railway\"=\"platform\"](24.92,121.31,25.19,121.64);nwr[\"railway\"=\"platform\"](24.09,120.58,24.21,120.74);nwr[\"railway\"=\"platform\"](22.55,120.23,22.83,120.45);nwr[\"public_transport\"=\"platform\"][\"train\"!=\"yes\"][\"bus\"!=\"yes\"](24.92,121.31,25.19,121.64);nwr[\"public_transport\"=\"platform\"][\"train\"!=\"yes\"][\"bus\"!=\"yes\"](24.09,120.58,24.21,120.74);nwr[\"public_transport\"=\"platform\"][\"train\"!=\"yes\"][\"bus\"!=\"yes\"](22.55,120.23,22.83,120.45););out tags center;",
+      "elements": 546,
+      "osmBase": "2026-12-23T23:22:18Z"
     },
     "stations": {
-      "endpoint": "https://overpass-api.de/api/interpreter",
-      "query": "[out:json][timeout:150];nwr[\"railway\"~\"^(station|halt)$\"][\"station\"~\"subway|light_rail|monorail\"](24.92,121.31,25.19,121.64);out tags center;",
-      "elements": 164,
-      "osmBase": "2026-10-08T08:06:35Z"
+      "endpoint": "https://z.overpass-api.de/api/interpreter",
+      "query": "[out:json][timeout:180];(nwr[\"railway\"~\"^(station|halt|tram_stop)$\"][\"station\"~\"subway|light_rail|monorail\"](24.92,121.31,25.19,121.64);nwr[\"railway\"~\"^(station|halt|tram_stop)$\"][\"station\"~\"subway|light_rail|monorail\"](24.09,120.58,24.21,120.74);nwr[\"railway\"~\"^(station|halt|tram_stop)$\"][\"station\"~\"subway|light_rail|monorail\"](22.55,120.23,22.83,120.45););out tags center;",
+      "elements": 258,
+      "osmBase": "2026-12-23T23:22:18Z"
+    },
+    "rail": {
+      "endpoint": "https://lz4.overpass-api.de/api/interpreter",
+      "query": "[out:json][timeout:180];(way[\"railway\"=\"rail\"][\"bridge\"](21.88,119.98,25.35,122.05);way[\"railway\"=\"rail\"][\"tunnel\"](21.88,119.98,25.35,122.05););out tags geom;",
+      "elements": 2222,
+      "osmBase": "2026-12-23T23:23:18Z"
     }
   }
 }

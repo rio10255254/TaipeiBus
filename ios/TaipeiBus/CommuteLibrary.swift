@@ -33,8 +33,8 @@ struct SavedJourney: Identifiable, Codable, Sendable {
     static let symbols = ["house.fill","briefcase.fill","book.fill","bag.fill","mappin"]
     var valid: Bool {
         !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && title.count <= 40 &&
-        Self.symbols.contains(symbol) && destination.coordinate.isInServiceArea &&
-        (origin?.coordinate.isInServiceArea ?? true)
+        Self.symbols.contains(symbol) && destination.coordinate.isInTaiwan &&
+        (origin?.coordinate.isInTaiwan ?? true)
     }
 }
 

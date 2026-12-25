@@ -1,11 +1,12 @@
 {
   "schema": 1,
   "home": "taipei",
+  "between": ["thbx"],
   "regions": [
     {
       "id": "taipei",
-      "name": "雙北",
-      "englishName": "Taipei and New Taipei",
+      "name": "北北基桃",
+      "englishName": "Greater Taipei",
       "center": [25.0377, 121.56],
       "bounds": [
         [24.9, 121.27, 25.25, 121.72],
@@ -28,9 +29,262 @@
         [24.96, 121.79, 25.14, 121.93],
         [24.98, 121.27, 25.02, 122.01],
         [24.98, 121.27, 25.04, 121.99],
-        [24.98, 121.75, 25.08, 121.95]
+        [24.98, 121.75, 25.08, 121.95],
+        [24.94, 120.98, 25.13, 121.42],
+        [24.88, 121.08, 24.94, 121.42],
+        [24.8, 121.13, 24.88, 121.42],
+        [24.7, 121.2, 24.8, 121.43],
+        [24.58, 121.33, 24.7, 121.43],
+        [25.07, 121.65, 25.2, 121.81]
       ],
-      "sources": ["tpe", "ntpc", "bike-tpe", "bike-ntpc"]
+      "sources": [
+        "tpe",
+        "ntpc",
+        "bike-tpe",
+        "bike-ntpc"
+      ]
+    },
+    {
+      "id": "taoyuan",
+      "name": "桃園",
+      "englishName": "Taoyuan",
+      "center": [24.989, 121.314],
+      "bounds": [
+        [24.94, 120.98, 25.13, 121.42],
+        [24.88, 121.08, 24.94, 121.42],
+        [24.8, 121.13, 24.88, 121.42],
+        [24.7, 121.2, 24.8, 121.43],
+        [24.58, 121.33, 24.7, 121.43]
+      ],
+      "sources": [
+        "tyn",
+        "thba",
+        "bike-tyn"
+      ]
+    },
+    {
+      "id": "keelung",
+      "name": "基隆",
+      "englishName": "Keelung",
+      "center": [25.1318, 121.7397],
+      "bounds": [
+        [25.07, 121.65, 25.2, 121.81]
+      ],
+      "sources": [
+        "kel",
+        "thba"
+      ]
+    },
+    {
+      "id": "taichung",
+      "name": "中彰投",
+      "englishName": "Central Taiwan",
+      "center": [24.162, 120.648],
+      "bounds": [
+        [23.45, 120.8, 23.5, 120.95],
+        [23.5, 120.85, 23.6, 120.95],
+        [23.6, 120.6, 23.65, 120.95],
+        [23.65, 120.6, 23.75, 120.9],
+        [23.75, 120.6, 23.8, 121.0],
+        [23.8, 120.25, 23.85, 121.0],
+        [23.85, 120.25, 23.9, 121.05],
+        [23.9, 120.3, 24.0, 121.2],
+        [24.0, 120.35, 24.1, 121.25],
+        [24.1, 120.4, 24.15, 120.75],
+        [24.1, 121.15, 24.15, 121.3],
+        [24.1, 121.0, 24.15, 121.05],
+        [24.1, 120.85, 24.15, 120.9],
+        [24.15, 120.45, 24.2, 120.7],
+        [24.15, 121.25, 24.2, 121.35],
+        [24.2, 121.2, 24.25, 121.35],
+        [24.2, 120.5, 24.3, 120.85],
+        [24.25, 121.2, 24.3, 121.3],
+        [24.3, 121.25, 24.35, 121.35],
+        [24.3, 120.6, 24.35, 120.75],
+        [24.35, 120.6, 24.4, 120.7],
+        [24.35, 121.3, 24.45, 121.4],
+        [24.4, 120.65, 24.45, 120.7],
+        [23.97, 120.6, 24.1, 120.76],
+        [24.08, 120.48, 24.32, 120.86],
+        [24.2, 120.48, 24.46, 120.78],
+        [24.1, 120.76, 24.3, 121.02],
+        [24.2, 121.15, 24.36, 121.33]
+      ],
+      "sources": [
+        "txg",
+        "cha",
+        "nan",
+        "thbc"
+      ]
+    },
+    {
+      "id": "kaohsiung",
+      "name": "高屏",
+      "englishName": "Kaohsiung & Pingtung",
+      "center": [22.6313, 120.302],
+      "bounds": [
+        [21.85, 120.8, 21.9, 120.9],
+        [21.9, 120.7, 21.95, 120.9],
+        [21.95, 120.65, 22.05, 120.9],
+        [22.05, 120.65, 22.1, 120.95],
+        [22.1, 120.65, 22.2, 120.9],
+        [22.2, 120.6, 22.25, 120.9],
+        [22.25, 120.6, 22.3, 120.7],
+        [22.3, 120.55, 22.35, 120.7],
+        [22.3, 120.3, 22.35, 120.4],
+        [22.35, 120.5, 22.4, 120.8],
+        [22.35, 120.35, 22.4, 120.4],
+        [22.4, 120.4, 22.45, 120.8],
+        [22.45, 120.35, 22.5, 120.65],
+        [22.5, 120.35, 22.55, 120.7],
+        [22.55, 120.25, 22.6, 120.7],
+        [22.6, 120.25, 22.7, 120.75],
+        [22.7, 120.3, 22.75, 120.35],
+        [22.7, 120.45, 22.75, 120.8],
+        [22.75, 120.3, 22.8, 120.8],
+        [22.8, 120.4, 22.85, 120.7],
+        [22.85, 120.45, 22.9, 120.7],
+        [22.85, 120.15, 22.9, 120.35],
+        [22.9, 120.15, 22.95, 120.2],
+        [22.9, 120.4, 22.95, 120.6],
+        [23.05, 120.5, 23.1, 120.6],
+        [22.48, 120.24, 22.7, 120.44],
+        [22.65, 120.2, 22.84, 120.4]
+      ],
+      "sources": [
+        "khh",
+        "pif",
+        "thbk"
+      ]
+    },
+    {
+      "id": "hsinchu",
+      "name": "竹苗",
+      "englishName": "Hsinchu & Miaoli",
+      "center": [24.8016, 120.9716],
+      "bounds": [
+        [24.25, 120.8, 24.3, 120.9],
+        [24.3, 120.7, 24.35, 120.9],
+        [24.35, 120.65, 24.4, 120.95],
+        [24.4, 120.6, 24.5, 120.95],
+        [24.45, 121.1, 24.55, 121.15],
+        [24.5, 120.65, 24.55, 121.0],
+        [24.55, 120.65, 24.6, 121.15],
+        [24.55, 121.25, 24.6, 121.35],
+        [24.6, 120.7, 24.65, 121.4],
+        [24.65, 120.75, 24.7, 121.4],
+        [24.7, 120.85, 24.8, 121.3],
+        [24.8, 120.9, 24.85, 121.25],
+        [24.85, 120.9, 24.9, 121.2],
+        [24.9, 120.95, 24.95, 121.1]
+      ],
+      "sources": [
+        "hsz",
+        "hsq",
+        "mia",
+        "thbh"
+      ]
+    },
+    {
+      "id": "tainan",
+      "name": "雲嘉南",
+      "englishName": "Tainan, Chiayi & Yunlin",
+      "center": [22.9971, 120.2126],
+      "bounds": [
+        [22.85, 120.2, 22.9, 120.4],
+        [22.9, 120.15, 22.95, 120.45],
+        [22.95, 120.1, 23.0, 120.5],
+        [23.0, 120.05, 23.05, 120.55],
+        [23.05, 120.0, 23.15, 120.6],
+        [23.15, 120.05, 23.25, 120.65],
+        [23.25, 120.05, 23.3, 120.7],
+        [23.3, 120.1, 23.35, 120.7],
+        [23.35, 120.1, 23.4, 120.75],
+        [23.4, 120.1, 23.45, 120.8],
+        [23.45, 120.1, 23.55, 120.85],
+        [23.55, 120.1, 23.65, 120.8],
+        [23.65, 120.1, 23.7, 120.65],
+        [23.7, 120.15, 23.75, 120.65],
+        [23.75, 120.2, 23.8, 120.7],
+        [23.8, 120.2, 23.85, 120.55]
+      ],
+      "sources": [
+        "tnn",
+        "cyi",
+        "cyq",
+        "yun",
+        "thbs"
+      ]
+    },
+    {
+      "id": "yilan",
+      "name": "宜蘭",
+      "englishName": "Yilan",
+      "center": [24.7546, 121.7581],
+      "bounds": [
+        [24.3, 121.7, 24.35, 121.8],
+        [24.35, 121.3, 24.45, 121.4],
+        [24.4, 121.7, 24.45, 121.85],
+        [24.45, 121.75, 24.5, 121.9],
+        [24.45, 121.35, 24.5, 121.55],
+        [24.5, 121.4, 24.55, 121.55],
+        [24.5, 121.8, 24.6, 121.9],
+        [24.55, 121.65, 24.6, 121.7],
+        [24.55, 121.45, 24.6, 121.55],
+        [24.6, 121.5, 24.65, 121.9],
+        [24.65, 121.55, 24.7, 121.85],
+        [24.7, 121.6, 24.8, 121.85],
+        [24.8, 121.7, 24.85, 121.85],
+        [24.85, 121.75, 24.9, 121.9],
+        [24.9, 121.8, 24.95, 121.95],
+        [24.95, 121.85, 25.0, 122.0]
+      ],
+      "sources": [
+        "ila"
+      ]
+    },
+    {
+      "id": "hualien",
+      "name": "花東",
+      "englishName": "Hualien & Taitung",
+      "center": [23.9927, 121.6011],
+      "bounds": [
+        [22.25, 120.85, 22.3, 120.9],
+        [22.3, 120.85, 22.4, 120.95],
+        [22.4, 120.9, 22.55, 121.0],
+        [22.55, 120.95, 22.65, 121.05],
+        [22.65, 120.95, 22.7, 121.1],
+        [22.7, 120.95, 22.75, 121.2],
+        [22.75, 121.0, 22.8, 121.25],
+        [22.8, 121.05, 22.85, 121.25],
+        [22.85, 121.05, 22.95, 121.3],
+        [22.95, 121.1, 23.0, 121.35],
+        [23.0, 121.1, 23.05, 121.4],
+        [23.05, 121.15, 23.1, 121.4],
+        [23.1, 121.05, 23.15, 121.45],
+        [23.15, 121.0, 23.2, 121.1],
+        [23.15, 121.2, 23.25, 121.45],
+        [23.25, 121.2, 23.35, 121.5],
+        [23.35, 121.3, 23.4, 121.5],
+        [23.4, 121.3, 23.55, 121.55],
+        [23.55, 121.35, 23.6, 121.55],
+        [23.6, 121.35, 23.75, 121.6],
+        [23.75, 121.4, 23.8, 121.6],
+        [23.8, 121.4, 23.85, 121.65],
+        [23.85, 121.45, 24.0, 121.65],
+        [24.0, 121.5, 24.05, 121.65],
+        [24.05, 121.55, 24.1, 121.65],
+        [24.1, 121.55, 24.15, 121.7],
+        [24.1, 121.25, 24.15, 121.3],
+        [24.15, 121.25, 24.2, 121.7],
+        [24.2, 121.35, 24.25, 121.55],
+        [24.25, 121.7, 24.35, 121.8]
+      ],
+      "sources": [
+        "hua",
+        "ttt",
+        "thbe"
+      ]
     }
   ],
   "sources": [
@@ -47,7 +301,274 @@
       "kind": "bus",
       "feed": "https://tcgbusfs.blob.core.windows.net/ntpcbus/",
       "idPrefix": "",
-      "ridePace": {"metersPerSecond": 6.25, "stopSeconds": 25}
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "txg",
+      "name": "臺中市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "TXG",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "tyn",
+      "name": "桃園市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "TAO",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "kel",
+      "name": "基隆市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "KEE",
+      "ridePace": {
+        "metersPerSecond": 8,
+        "stopSeconds": 15
+      }
+    },
+    {
+      "id": "hsz",
+      "name": "新竹市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "HSZ",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "hsq",
+      "name": "新竹縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "HSQ",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "mia",
+      "name": "苗栗縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "MIA",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "cha",
+      "name": "彰化縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "CHA",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "nan",
+      "name": "南投縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "NAN",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "yun",
+      "name": "雲林縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "YUN",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "cyi",
+      "name": "嘉義市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "CYI",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "cyq",
+      "name": "嘉義縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "CYQ",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "tnn",
+      "name": "臺南市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "TNN",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "khh",
+      "name": "高雄市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "KHH",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "pif",
+      "name": "屏東縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "PIF",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "ila",
+      "name": "宜蘭縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "ILA",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "hua",
+      "name": "花蓮縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "HUA",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "ttt",
+      "name": "臺東縣公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "TTT",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "thba",
+      "name": "北北基桃公路客運",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "THBA",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "thbh",
+      "name": "竹苗公路客運",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "THBH",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "thbc",
+      "name": "中彰投公路客運",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "THBC",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "thbs",
+      "name": "雲嘉南公路客運",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "THBS",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "thbk",
+      "name": "高屏公路客運",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "THBK",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "thbe",
+      "name": "花東公路客運",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "THBE",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
+    },
+    {
+      "id": "thbx",
+      "name": "跨區公路與國道客運",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "THBX",
+      "ridePace": {
+        "metersPerSecond": 6.25,
+        "stopSeconds": 25
+      }
     },
     {
       "id": "bike-tpe",
@@ -60,6 +581,13 @@
       "name": "新北市 YouBike 2.0",
       "kind": "bike",
       "feed": "https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/json?page=0&size=5000",
+      "refreshSeconds": 180
+    },
+    {
+      "id": "bike-tyn",
+      "name": "桃園市 YouBike 2.0",
+      "kind": "bike",
+      "feed": "https://opendata.tycg.gov.tw/api/dataset/5ca2bfc7-9ace-4719-88ae-4034b9a5a55c/resource/08274d61-edbe-419d-8fcc-7a643831283d/download",
       "refreshSeconds": 180
     }
   ]

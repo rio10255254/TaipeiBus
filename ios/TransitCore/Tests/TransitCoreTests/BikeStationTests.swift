@@ -45,6 +45,7 @@ final class BikeStationTests: XCTestCase {
         XCTAssertTrue(network.stations.allSatisfy { $0.district.hasSuffix("區") })
         XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5001") }.count, 1_200)
         XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5002") }.count, 1_000)
+        XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5003") }.count, 700, "Taoyuan")
         XCTAssertNotNil(network.stations.first { $0.district == "板橋區" })
     }
 
@@ -70,6 +71,20 @@ final class BikeStationTests: XCTestCase {
         XCTAssertEqual(both.receivedAt, now, "the newer city's receipt marks the change")
         XCTAssertEqual(BikeAvailability.combining([taipei]), taipei)
         XCTAssertNil(BikeAvailability.combining([]))
+    }
+
+    func testTaoyuansWrappedRowsAreRead() throws {
+        let now = FeedDecoder.taipeiDate("2026/12/25 23:51:00")!
+        let network = BikeNetwork(stations: [BikeStation(id: "500301001", name: "君臨公園", district: "八德區", coordinate: Coordinate(latitude: 24.964524, longitude: 121.305469), capacity: 44)])
+        let json = #"{"retCode":1,"updated_at":"2026-12-25 23:50:47","retVal":[{"sna":"YouBike2.0_君臨公園","sno":"500301001","tot":"44","sbi":"9","mday":"20261225235005","bemp":"35","act":1}]}"#
+        let dock = try XCTUnwrap(BikeAvailability(data: Data(json.utf8), network: network, at: now).dock("500301001"))
+        XCTAssertEqual([dock.rentable, dock.returnable, dock.capacity], [9, 35, 44]); XCTAssertTrue(dock.active)
+        XCTAssertEqual(dock.observedAt, FeedDecoder.taipeiDate("2026/12/25 23:50:05"))
+        XCTAssertThrowsError(try BikeAvailability(data: Data(#"{"success":false,"code":500}"#.utf8), network: network, at: now))
+        // Its file is asked for only where it is of use.
+        XCTAssertEqual(RegionCatalog.shared.bikes.map(\.id), ["bike-tpe", "bike-ntpc", "bike-tyn"])
+        XCTAssertTrue(RegionCatalog.shared.bikes(around: [.taipei]).isEmpty)
+        XCTAssertEqual(RegionCatalog.shared.bikes(around: [Coordinate(latitude: 24.9537, longitude: 121.2256)]).map(\.id), ["bike-tyn"])
     }
 
     func testMalformedStationFilesAreRejectedInsteadOfPartlyLoaded() throws {

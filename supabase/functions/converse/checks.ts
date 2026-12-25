@@ -41,11 +41,16 @@ export function invented(say: string, known: string): string | null {
   return null;
 }
 
+/// The way to travel, named from memory: a metro line, or that no change is needed. Zhongxiao Fuxing has no
+/// Tamsui-Xinyi line, yet most answers sent the rider there to take it. Only the planner knows.
+const WAY = /淡水信義線|松山新店線|中和新蘆線|板南線|文湖線|環狀線|三鶯線|淡海輕軌|安坑輕軌|機場捷運|[紅藍綠橘棕黃]線|直達|不[用必需]*轉[乘車]/g;
+
 export function problems(test: Expectation, reply: Reply): Problem[] {
   const found: Problem[] = [];
   const add = (category: Category, text: string) => found.push({ category, text });
   const listed = new Set([...test.state.matchAll(/\[(r[0-9]+)\]/g)].map((match) => match[1]));
-  for (const [, id] of reply.say.matchAll(/\{(r[0-9]+)\}/g)) if (!listed.has(id)) add('invented_fact', `用了不存在的空位 {${id}}`);
+  // Any name in braces, not only r1-style ones: the app fills in what it listed and nothing else.
+  for (const [, id] of reply.say.matchAll(/\{([^{}]*)\}/g)) if (!listed.has(id)) add('invented_fact', `用了不存在的空位 {${id}}`);
   const known = `${test.state}\n${test.utterance}\n${test.history?.map((turn) => turn.user + turn.say).join('\n') ?? ''}`;
   const number = invented(reply.say, known);
   if (number) add('invented_fact', `自己寫了數字「${number}」`);
@@ -75,7 +80,12 @@ export function problems(test: Expectation, reply: Reply): Problem[] {
   }
   if (plan && test.preference && plan.preference !== test.preference) add('wrong_action', `偏好應為 ${test.preference}（${plan.preference}）`);
   // The app says how the planning went once it has; the reply must not claim it first.
-  if (plan && /請看方案|規劃好了|已經規劃|已規劃|方案如下/.test(reply.say)) add('wrong_action', '規劃前就說有結果');
+  // 「規劃好了畫面會告訴你」 is about later and claims nothing yet.
+  if (plan && /請看方案|規劃好了(?![，、\s]*(?:畫面|App|我)?\s*(?:會|就會|再))|已經規劃|已規劃|方案如下/.test(reply.say)) add('wrong_action', '規劃前就說有結果');
+  const way = plan ? (reply.say.match(WAY) ?? []).find((word) => !known.includes(word)
+    // Repeating the rider's own wish for no changes.
+    && !(plan.preference === 'fewerTransfers' && /達|轉/.test(word))) : undefined;
+  if (way) add('invented_fact', `規劃前就憑記憶說「${way}」`);
   if (plan && test.origin && !plan.origin.includes(test.origin)) add('misheard', `出發地沒有改正（${plan.origin || '空'}）`);
   if (plan && test.destination && !plan.destination.includes(test.destination)) add('misheard', `目的地沒有改正（${plan.destination}）`);
   if (test.slot && !/\{r[0-9]+\}/.test(reply.say)) add('invented_fact', '沒有用空位回答即時資料');

@@ -74,6 +74,27 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
     static let region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 25.07, longitude: 121.54),
         span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.4))
 
+    /// Every other country's name, in the languages Apple may write an address in.
+    private static let foreignCountries: [String] = {
+        var names = Set<String>()
+        for locale in [Locale(identifier: "zh-Hant-TW"), Locale(identifier: "en"), Locale.current] {
+            for region in Locale.Region.isoRegions where region.identifier != "TW" && region.identifier.count == 2 {
+                if let name = locale.localizedString(forRegionCode: region.identifier), name.count > 1 { names.insert(name) }
+            }
+        }
+        return Array(names)
+    }()
+    /// A suggestion carries no coordinate, only its address: "內湖省 菲律賓" came up for 內湖. Addresses
+    /// name a foreign country at one end or the other; anything that mentions Taiwan is kept.
+    static func isAbroad(_ address: String) -> Bool {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !["台灣", "臺灣", "Taiwan"].contains(where: text.contains) else { return false }
+        // Only Chinese puts the country first ("中國北京市…"); an English street may start with any word.
+        return foreignCountries.contains { name in
+            text.hasSuffix(name) || (name.unicodeScalars.contains(where: \.properties.isIdeographic) && text.hasPrefix(name))
+        }
+    }
+
     func setRules(vocabulary: SearchVocabulary, settings: LiveSettings.Search, revision: Int) {
         guard revision != rulesRevision else { return }
         self.vocabulary = vocabulary; self.settings = settings; rulesRevision = revision
@@ -131,6 +152,7 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
         guard operation === completer else { return }
         let matchers = ([query] + queries(for: query)).map { PlaceMatcher(query: $0, vocabulary: vocabulary) }
         let scored = operation.results.compactMap { completion -> (MKLocalSearchCompletion, Int)? in
+            guard !Self.isAbroad(completion.subtitle) else { return nil }
             guard let rank = matchers.compactMap({ $0.rank(name: completion.title, address: completion.subtitle) }).min() else { return nil }
             return (completion, rank)
         }.sorted { $0.1 == $1.1 ? $0.0.title < $1.0.title : $0.1 < $1.1 }
@@ -149,7 +171,7 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
         if completionCache.count > 24 { completionCache.removeValue(forKey: completionCache.min { $0.value.0 < $1.value.0 }!.key) }
     }
     func setContext(_ coordinate: Coordinate?) {
-        let point = coordinate?.isInServiceArea == true ? coordinate! : .serviceCenter
+        let point = coordinate?.isInTaiwan == true ? coordinate! : .serviceCenter
         let moved = preferredPosition.distance(to: point) > 1_500
         preferredPosition = point
         searchRegion = MKCoordinateRegion(center: point.locationCoordinate, span: Self.region.span)
@@ -234,7 +256,7 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
         // An address written another way, or a building Apple names differently (台大機械館 / 機械工程學系館):
         // rather than nothing, offer what Apple Maps found, after anything that matched by name.
         if matches.isEmpty || addressQuery {
-            matches += unmatched.filter { $0.coordinate.isInServiceArea }.prefix(addressQuery ? 3 : 2)
+            matches += unmatched.filter { $0.coordinate.isInTaiwan }.prefix(addressQuery ? 3 : 2)
         }
         if matches.isEmpty, let lastError { throw lastError }
         let scored = matches.map { place in (place, matchers.compactMap { $0.rank(name: place.name, address: place.address) }.min() ?? 9) }
@@ -255,7 +277,7 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
         var center = preferredPosition
         if !nearby.area.isEmpty {
             do {
-                guard let area = try await find(text: nearby.area, queryLimit: 2, timeout: timeout).first(where: { $0.coordinate.isInServiceArea }) else { return [] }
+                guard let area = try await find(text: nearby.area, queryLimit: 2, timeout: timeout).first(where: { $0.coordinate.isInTaiwan }) else { return [] }
                 center = area.coordinate
             } catch is CancellationError { throw CancellationError() } catch { return [] }
         }
@@ -283,7 +305,7 @@ final class PlaceSearch: NSObject, ObservableObject, @preconcurrency MKLocalSear
         for item in response.mapItems {
             let coordinate = Coordinate(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)
             // Apple widens a sparse search to the whole city; only what is really around the area counts.
-            guard coordinate.isInServiceArea, coordinate.distance(to: center) <= 1_500,
+            guard coordinate.isInTaiwan, coordinate.distance(to: center) <= 1_500,
                   !found.contains(where: { $0.coordinate.distance(to: coordinate) < 30 }) else { continue }
             found.append(TravelPlace(name: item.name ?? nearby.what, address: item.placemark.title ?? "", coordinate: coordinate,
                                      isTransitPlace: item.pointOfInterestCategory == .publicTransport))

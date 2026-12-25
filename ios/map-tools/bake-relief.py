@@ -1,6 +1,8 @@
 """Bake a Web-Mercator hillshade overlay for greater Taipei from AWS terrarium DEM tiles."""
 # Usage: python3 bake-relief.py out.png out.json dem-cache-dir, then quantize to 128 colours
 # (PIL Image.quantize(colors=128, method=FASTOCTREE)) and copy to TaipeiBus/hillshade-taipei.png.
+# The shipped copy also fades to transparent over its outer 9 % (sides) and 12 % (top and bottom),
+# so no straight edge shows where the relief ends.
 import math, os, subprocess, sys, io, json
 import numpy as np
 from PIL import Image

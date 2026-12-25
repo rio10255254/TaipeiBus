@@ -127,6 +127,15 @@ for op,rows in published['operators'].items():
   internal=bool(t['IsOnSiteTransfer']); seconds=transferTimes.get(clean(a['name'])) if internal and clean(a['name'])==clean(b['name']) else None
   value={'from':a['id'],'to':b['id'],'seconds':seconds or float(t['TransferTime'])*60,'instructions':('站內轉乘' if internal else '步行轉乘')+' · '+b['name'],'external':not internal}
   transfers=[x for x in transfers if (x['from'],x['to'])!=(a['id'],b['id'])];transfers.append(value)
+# Misspellings in the published English names; the signs in the stations spell them correctly.
+for wrong,right in {'Zhongsxiao':'Zhongxiao','Yaunshan':'Yuanshan','St. lgnatius':'St. Ignatius','St.lgnatius':'St. Ignatius','W.Rd.':'W. Rd.'}.items():
+ for station in stations:
+  for named in [station]+station['exits']: named['englishName']=named['englishName'].replace(wrong,right)
+# Where the English exit number contradicts both the Chinese name and the exit's own ID, those two are right.
+for station in stations:
+ for e in station['exits']:
+  number=e['id'].rsplit(':',1)[1];head,_,shown=e['englishName'].rpartition('Exit ')
+  if head and shown!=number and e['name'].endswith('出口'+number): e['englishName']=head+'Exit '+number
 network={'schema':1,'generatedAt':raw['generatedAt'],'source':'MOTC TDX; Taipei Metro and New Taipei Metro official routes, track geometry, exits and station-pair times','lines':lines,'stations':stations,'patterns':patterns,'transfers':transfers}
 (root/'metro-normalized.json').write_text(json.dumps(network,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
 audit['counts']={'lines':len(lines),'stations':len(stations),'patterns':len(patterns),'exits':sum(len(s['exits']) for s in stations)}

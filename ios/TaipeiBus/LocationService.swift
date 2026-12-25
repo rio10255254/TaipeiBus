@@ -108,6 +108,12 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
 #if DEBUG
     private var auditLocationEnabled = false
+    private var pinned: Coordinate?
+    /// Every later fix keeps its time and accuracy but reports this place.
+    func pinForTest(_ place: Coordinate) {
+        pinned = place
+        accept(LocationSample(coordinate: place, accuracy: 5, timestamp: Date()))
+    }
     func auditLocation(_ value: LocationSample, notify: Bool = false) {
         auditLocationEnabled = true; sample = value
         coordinate = value.coordinate; accuracy = value.accuracy; updatedAt = value.timestamp; revision += 1
@@ -155,7 +161,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
     func updateSettings(_ settings: LiveSettings) {
         self.settings = settings
-        if let sample, sample.accuracy > 120, sample.canDisplay(at: Date()), sample.coordinate.isInServiceArea {
+        if let sample, sample.accuracy > 120, sample.canDisplay(at: Date()), sample.coordinate.isInTaiwan {
             message = AppText.text("位置約 ±%@ 公尺", Int(sample.accuracy.rounded()))
         } else if let value = message { message = settings.text(value) }
     }
@@ -257,12 +263,17 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         LocationSample(coordinate: Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude),
                        accuracy: location.horizontalAccuracy, timestamp: location.timestamp)
     }
-    private func accept(_ value: LocationSample) {
+    private func accept(_ received: LocationSample) {
+#if DEBUG
+        let value = pinned.map { LocationSample(coordinate: $0, accuracy: received.accuracy, timestamp: received.timestamp) } ?? received
+#else
+        let value = received
+#endif
         guard authorized, value.shouldReplace(sample, at: Date()) else { return }
         guard value != sample else { return }
         sample = value; coordinate = value.coordinate; accuracy = value.accuracy; updatedAt = value.timestamp
         if let bytes = try? JSONEncoder().encode(value) { UserDefaults.standard.set(bytes, forKey: cacheKey) }
-        if !value.coordinate.isInServiceArea { message = settings.text("目前在服務範圍外，可手動選擇雙北的出發地") }
+        if !value.coordinate.isInTaiwan { message = settings.text("目前不在台灣本島，可手動選擇出發地") }
         else if Date().timeIntervalSince(value.timestamp) > 60 { message = settings.text("上次位置，正在更新") }
         else if value.accuracy > 120 { message = AppText.text("位置約 ±%@ 公尺", Int(value.accuracy.rounded())) }
         else { message = nil }

@@ -32,4 +32,22 @@ final class CompactRouteOverviewTests: XCTestCase {
         XCTAssertEqual(RouteOverview.previewPadding(width: 378, height: 180), 18)
         XCTAssertEqual(RouteOverview.previewPadding(width: .nan, height: 180), 0)
     }
+
+    func testCityFramingLeavesOutAHandfulOfFarBuses() throws {
+        // An even city fleet keeps every bus in view.
+        let city = (0..<50).flatMap { row in (0..<50).map { column in
+            Coordinate(latitude: 24.95 + Double(row) * 0.004, longitude: 121.40 + Double(column) * 0.005) } }
+        let even = RouteOverview.core(of: city)
+        XCTAssertEqual(try XCTUnwrap(even.first), Coordinate(latitude: 24.95, longitude: 121.40))
+        XCTAssertEqual(try XCTUnwrap(even.last).longitude, 121.40 + 49 * 0.005, accuracy: 1e-9)
+        // Twenty buses on the far coast do not pull the whole view out to them.
+        let far = (0..<20).map { Coordinate(latitude: 25.02, longitude: 121.85 + Double($0) * 0.02) }
+        let core = RouteOverview.core(of: city + far)
+        XCTAssertLessThan(try XCTUnwrap(core.last).longitude, 121.70)
+        let near = try XCTUnwrap(RouteOverview(coordinates: core, viewportWidth: 390, viewportHeight: 560, pitch: 0))
+        let wide = try XCTUnwrap(RouteOverview(coordinates: city + far, viewportWidth: 390, viewportHeight: 560, pitch: 0))
+        XCTAssertGreaterThan(near.zoom, wide.zoom + 1)
+        // Too few buses to call any of them an outlier.
+        XCTAssertEqual(RouteOverview.core(of: far).count, 20)
+    }
 }

@@ -19,17 +19,32 @@ final class MetroIntegrationTests: XCTestCase {
     }
     func testActualOfficialNetworkIsCompleteAndSearchable() throws {
         let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
-        XCTAssertEqual(metro.lines.count, 7); XCTAssertEqual(metro.stations.count, 148)
-        XCTAssertEqual(metro.stations.flatMap(\.exits).count, 486)
+        let taipei = metro.stations.filter { ["TRTC", "NTMC"].contains($0.operatorID) }
+        XCTAssertEqual(metro.lines.count, 16); XCTAssertEqual(metro.stations.count, 292)
+        XCTAssertEqual(taipei.count, 148); XCTAssertEqual(taipei.flatMap(\.exits).count, 486)
         XCTAssertTrue(metadata.stationSearch.search("BR19", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
         XCTAssertTrue(metadata.stationSearch.search("Neihu", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
-        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,7)
+        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,16)
         XCTAssertEqual(metadata.routeCatalog.search("Brown Line").first?.route.lineCode,"BR")
         XCTAssertEqual(metadata.routeCatalog.search("紅線").first?.route.lineCode,"R")
         for pattern in metro.patterns {
             XCTAssertGreaterThan(pattern.coordinates.count, pattern.stationIDs.count)
             XCTAssertEqual(metadata.orderedStops(routeID: pattern.id, direction: pattern.direction).count, pattern.stationIDs.count)
             XCTAssertEqual(metadata.journey(routeID:pattern.id,direction:pattern.direction)?.anchors.count,pattern.stationIDs.count)
+        }
+    }
+    func testEveryExitHasTheNumberOnItsSignOrIsTheOnlyOne() throws {
+        let metro = try network()
+        func numbers(_ code: String) throws -> [String?] {
+            try XCTUnwrap(metro.stations.first { $0.code == code }).exits.map(\.number)
+        }
+        XCTAssertEqual(try numbers("BL12"), ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"])
+        XCTAssertTrue(try numbers("BL23").contains("2A"))
+        XCTAssertEqual(try numbers("BR06"), [nil])
+        for station in metro.stations where station.exits.count > 1 {
+            // The airport line also lists the passages to the Circular Line and the terminal, which have names.
+            let signs = station.exits.compactMap(\.number), named = station.exits.filter { !$0.name.hasPrefix("出口") }.count
+            XCTAssertEqual(Set(signs).count + (station.operatorID == "TYMC" ? named : 0), station.exits.count, station.name)
         }
     }
     func testNeihuToZhongxiaoFuxingUsesDirectWenhuTrainAndOfficialSeconds() throws {
@@ -49,6 +64,30 @@ final class MetroIntegrationTests: XCTestCase {
         XCTAssertEqual(first.rides[0].alighting.name, "北投")
         XCTAssertEqual(first.rides[1].boarding.name, "北投")
         XCTAssertEqual(first.walkingDistances.count, first.rides.count + 1)
+    }
+    func testNobodyIsAskedToChangeTrainsOntoAServiceTheyCouldHaveBoardedAtTheStart() throws {
+        // Short-turn trains made "板南線 → 板南線" an option: the second train also calls where the first was boarded.
+        let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
+        for (from, to) in [("BR19", "BL12"), ("BL22", "BL01"), ("R05", "R28")] {
+            let found = try trips(from, to)
+            XCTAssertFalse(found.isEmpty, from + "-" + to)
+            for trip in found {
+                for (first, second) in zip(trip.rides, trip.rides.dropFirst()) where first.route.lineCode == second.route.lineCode {
+                    let calls = metadata.orderedStops(routeID: second.route.id, direction: second.direction).map(\.stationID)
+                    XCTAssertFalse(calls.contains(first.boarding.stationID), first.boarding.name + " → " + second.alighting.name)
+                }
+            }
+        }
+    }
+    func testStationPageTellsServicesOfOneLineApart() throws {
+        // 市政府 listed 往頂埔 twice and never 往亞東醫院: both rows carried the same identity.
+        let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
+        let code = try XCTUnwrap(metro.stations.first { $0.code == "BL18" })
+        let station = try XCTUnwrap(metadata.stations[code.id])
+        let rows = StationArrival.rows(station: station, metadata: metadata, snapshot: TransitSnapshot(), now: noon())
+        XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+        let ends = Set(rows.compactMap { row in row.route?.destination(direction: row.stop.direction) })
+        XCTAssertEqual(ends, ["南港展覽館", "頂埔", "亞東醫院"])
     }
     func testOrangeBranchesTransferAtActualInterchange() throws {
         let first = try XCTUnwrap(trips("O54", "O21").first)
@@ -209,7 +248,7 @@ final class MetroIntegrationTests: XCTestCase {
             XCTAssertEqual(Set(metro.station(station.id)!.exits.map(\.id)),Set(owner.exits.map(\.id)))
             XCTAssertNotNil(metro.nearestExit(stationID:station.id,to:station.coordinate))
         }
-        XCTAssertEqual(metro.stations.flatMap(\.exits).count,486,"Physical entrances must not be duplicated on the map")
+        XCTAssertEqual(metro.stations.filter { ["TRTC","NTMC"].contains($0.operatorID) }.flatMap(\.exits).count,486,"Physical entrances must not be duplicated on the map")
         var raw=try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(metro)) as? [String:Any])
         var transfers=try XCTUnwrap(raw["transfers"] as? [[String:Any]])
         for i in transfers.indices where transfers[i]["from"] as? String == "metro:TRTC:G12" { transfers[i]["external"]=true }

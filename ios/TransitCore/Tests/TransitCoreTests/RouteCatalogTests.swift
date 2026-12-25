@@ -109,7 +109,7 @@ final class RouteCatalogTests: XCTestCase {
     func testWesternCrossCityStopsAreNotClippedFromCatalog() {
         XCTAssertTrue(Coordinate(latitude: 25.034, longitude: 121.391224).isInServiceArea)
         XCTAssertFalse(Coordinate(latitude: 0, longitude: 0).isInServiceArea)
-        XCTAssertFalse(Coordinate(latitude: 24.5, longitude: 121.5).isInServiceArea)
+        XCTAssertFalse(Coordinate(latitude: 23.8, longitude: 121.2).isInServiceArea)
     }
 
     func testGoAndReturnShapesSurviveFeedDecodingAndMatchTheCorrectRoad() throws {

@@ -51,7 +51,8 @@ final class StationWalkingNavigation: ObservableObject {
     }
     var nextInstruction: String? {
         guard let progress, progress.locationConfirmed, let along = progress.match?.along,
-              let next = instructions.first(where: { $0.along > along + 8 }) else { return nil }
+              // The same words again ("start on Ren'ai Rd" twice) tell the walker nothing.
+              let next = instructions.first(where: { $0.along > along + 8 && $0.text != currentInstruction }) else { return nil }
         return AppText.text("再 %@ · %@", distanceLabel(next.along - along), next.text)
     }
     var locationConfirmed: Bool {
@@ -145,7 +146,7 @@ struct StationWalkingDock: View {
                     }
                     Spacer(minLength: 4)
                     Button { Haptics.ended(); model.finishStationWalk() } label: {
-                        Image(systemName: "xmark").liveFont(.subheadline, weight: .bold).frame(width: 40, height: 40)
+                        Image(systemName: "xmark").liveFont(.subheadline, weight: .bold).frame(width: 44, height: 44)
                     }
                     .buttonStyle(MapActionStyle(tint: Color.primary))
                     .accessibilityLabel(AppText.text("返回站牌")).accessibilityIdentifier("station-walk-close")

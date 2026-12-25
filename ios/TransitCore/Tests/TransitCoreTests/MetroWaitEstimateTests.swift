@@ -19,6 +19,78 @@ final class MetroWaitEstimateTests: XCTestCase {
         return try XCTUnwrap(trips.first { $0.rides.count == 1 }?.rides.first)
     }
 
+    private let station = Coordinate(latitude: 25.0478, longitude: 121.5170), neihu = Coordinate(latitude: 25.0837, longitude: 121.5944)
+    private func trips(at date: Date) throws -> [(trip: TransitTrip, timing: JourneyDuration)] {
+        var metadata = TransitMetadata(); try network().attach(to: &metadata)
+        return MultimodalPlanner(metadata: metadata).plan(from: station, to: neihu, at: date).map {
+            ($0, JourneyDuration(assessment: TripRanking.assessment($0, estimates: .init(), at: date), riding: $0.rideSeconds))
+        }
+    }
+    func testAtNightTheFirstMetroOfTheMorningIsOffered() throws {
+        let metro = try network()
+        for time in ["00:42:00", "01:30:00", "03:00:00", "05:05:00"] {
+            let date = taipei("2026-10-07 " + time), found = try trips(at: date)
+            XCTAssertFalse(found.isEmpty, time)
+            for (trip, timing) in found {
+                XCTAssertEqual(timing.unknownWaits, 0); XCTAssertEqual(timing.strandedSeconds, 0, "\(time) \(trip.id)")
+                XCTAssertLessThan(timing.tripSeconds, 100 * 60, "The night at home is not part of the trip")
+                for (ride, clock) in zip(trip.rides, try XCTUnwrap(timing.rideTimes(walking: trip.planningWalkSeconds, riding: trip.rideSeconds))) {
+                    XCTAssertTrue(metro.isOperating(routeID: ride.route.id, direction: ride.direction, stationID: ride.boarding.stationID,
+                        at: date.addingTimeInterval(clock.board + 30)), "\(time): \(ride.route.name) is boarded before it opens")
+                }
+                let leave = try XCTUnwrap(timing.leaveBy(trip.rides))
+                XCTAssertGreaterThan(leave, taipei("2026-10-07 05:00:00")); XCTAssertLessThan(leave, taipei("2026-10-07 06:30:00"))
+            }
+        }
+    }
+    func testFirstAndLastTrainsAreSaidOnlyNearThem() throws {
+        for (first, last) in [("06:03", "00:21"), ("06:10", "23:50")] {
+            let window = try XCTUnwrap(BusServiceWindow(first: first, last: last))
+            XCTAssertEqual(window.firstClock, first); XCTAssertEqual(window.lastClock, last)
+            for (time, near) in ["05:00": true, "06:20": true, "09:00": false, "18:00": false, "22:00": false, "23:00": true, "00:15": true, "02:00": true] {
+                XCTAssertEqual(window.nearsEdge(at: taipei("2026-10-07 " + time + ":00")), near, "\(first)–\(last) at \(time)")
+            }
+        }
+    }
+    func testAWalkPastMidnightAndTheLastTrainEndsAtTheFirstOfTheMorning() throws {
+        let metro = try network(), day = taipei("2026-10-07 00:00:00")
+        for line in metro.lines {
+            let pattern = try XCTUnwrap(metro.patterns.first { $0.lineID == line.id }), from = pattern.stationIDs[0]
+            // The last train of any kind: the airport line's last ones stop short of the end.
+            let last = try XCTUnwrap(metro.patterns.filter { $0.lineID == line.id && $0.direction == pattern.direction && $0.stationIDs.dropLast().contains(from) }
+                .compactMap { metro.boardingWindow(routeID: $0.id, direction: $0.direction, stationID: from)?.lastMinute }.max { ($0 < 180 ? $0 + 1_440 : $0) < ($1 < 180 ? $1 + 1_440 : $1) })
+            // Ten minutes before it, with half an hour to walk.
+            let date = day.addingTimeInterval(Double(last * 60) - 600)
+            let service = metro.combinedService(routeID: pattern.id, direction: pattern.direction, from: from, to: pattern.stationIDs[1], at: date.addingTimeInterval(1_800))
+            let timing = TripRanking.assess(riding: [120], walking: [1_800, 0], arrivals: [nil], services: [service], at: date)
+            XCTAssertEqual(timing.unknownWaits, 0, line.id)
+            XCTAssertGreaterThan(timing.waits[0].seconds, 3 * 3_600, line.id); XCTAssertLessThan(timing.waits[0].seconds, (line.mode == .gondola ? 12 : 9) * 3_600, line.id)
+        }
+    }
+    func testTheEarlyTrainToTheAirportIsOfferedAtNight() throws {
+        var metadata = TransitMetadata(); try network().attach(to: &metadata)
+        let date = taipei("2026-10-07 02:00:00")
+        let best = try XCTUnwrap(MultimodalPlanner(metadata: metadata).plan(from: station, to: .init(latitude: 25.0806, longitude: 121.2386), at: date).first)
+        XCTAssertEqual(best.rides.map(\.route.parentID), ["metro:TYMC:AE"])
+        let timing = JourneyDuration(assessment: TripRanking.assessment(best, estimates: .init(), at: date), riding: best.rideSeconds)
+        XCTAssertLessThan(try XCTUnwrap(timing.leaveBy(best.rides)), taipei("2026-10-07 05:30:00"), "The first express leaves at 05:30")
+    }
+    func testNoLineOpensByDay() throws {
+        let metro = try network(), zoo = Coordinate(latitude: 24.9983, longitude: 121.5794)
+        // Neither the gondola at nine, the hourly trains to 環北 at one nor the last trains to the airport at eleven.
+        for time in ["08:10:00", "12:30:00", "19:00:00", "21:00:00"] { for place in [station, zoo] {
+            XCTAssertTrue(metro.morningOpenings(near: place, within: 5_000, at: taipei("2026-10-07 " + time)).isEmpty, time)
+        } }
+        XCTAssertEqual(metro.morningOpenings(near: station, within: 5_000, at: taipei("2026-10-07 02:00:00")).first, taipei("2026-10-07 05:30:00"))
+    }
+    func testByDayAndBeforeTheLastTrainNothingIsPutOffToTheMorning() throws {
+        for time in ["2026-10-07 08:00:00", "2026-10-07 14:00:00", "2026-10-07 23:30:00"] {
+            let found = try trips(at: taipei(time))
+            XCTAssertFalse(found.isEmpty)
+            for (_, timing) in found { XCTAssertEqual(timing.morningSeconds, 0); XCTAssertLessThan(timing.totalSeconds, 2 * 3_600) }
+        }
+    }
+
     func testPublishedZeroHeadwayMeansTheShortTurnIsNotRunning() throws {
         let metro = try network()
         // Weekday 23:30: the Beitou–Daan short turn is published with a 0-minute headway.
@@ -79,6 +151,14 @@ final class MetroWaitEstimateTests: XCTestCase {
         XCTAssertFalse(estimate.entering)
         // The same train entering the rider's own station.
         let here = MetroPlatformEvent(stationID: trip.boarding.stationID, patternID: pattern.id, direction: trip.direction, observedAt: now.addingTimeInterval(-10))
+        // A train turning back at 北投 arrives for 北投, not for 淡水, though both leave the same platform.
+        let minquan = try XCTUnwrap(metro.stations.first { $0.code == "R13" }).id
+        let short = MetroPlatformEvent(stationID: minquan, patternID: "metro:TRTC:R-2", direction: "0", observedAt: now)
+        for (service, arrives) in [("metro:TRTC:R-1", false), ("metro:TRTC:R-2", true)] {
+            let terminus = metro.pattern(service, direction: "0")?.stationIDs.last
+            XCTAssertEqual(MetroPlatformFeed.nextArrival(routeID: service, direction: "0", boardingStationID: minquan,
+                alightingStationID: terminus, events: [short], network: metro, at: now, longestGap: 600) != nil, arrives, service)
+        }
         let entering = try XCTUnwrap(MetroPlatformFeed.nextArrival(ride: trip, events: [here], network: metro, at: now, longestGap: 600))
         XCTAssertTrue(entering.entering); XCTAssertEqual(entering.seconds, 0)
         // Trains already past the station, opposite-direction trains and far-off sightings never count.

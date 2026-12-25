@@ -190,8 +190,15 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         tap(button("map-location"), "recentre"); settle(3)
         if tap(nearest, "nearby stop shortcut", timeout: 30) {
             settle(3.5); review("audit-01j-nearby-stop-on-map")
+            let folded = app.descendants(matching: .any).matching(identifier: "map-station-inline-label").firstMatch.frame
             if tap(button("map-station-expand"), "station label: expand", timeout: 8) {
                 settle(1.5); review("audit-01k-station-label-expanded")
+                // Above its pin the label grows upward, below it (a small phone) downward: the edge beside
+                // the pin stays where it was. Growing both ways from the middle is what covered the pin.
+                let grewDown = button("map-station-details").frame.maxY - folded.maxY
+                let grewUp = folded.minY - button("map-station-expand").frame.minY
+                note("the opened label stays clear of its pin", min(grewDown, grewUp) <= 14, "down \(grewDown), up \(grewUp)")
+                XCTAssertLessThanOrEqual(min(grewDown, grewUp), 14, "The opened label must not grow over the stop's pin")
                 if tap(button("map-station-details"), "station label: details", timeout: 5) {
                     settle(3); review("audit-01l-station-details-sheet")
                     tap(button("transit-details-close"), "close station details", timeout: 5); settle(1.5)
@@ -244,7 +251,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         option.tap(); settle(2.5); capture("audit-02j-choice-on-map")
         guard tap(button("journey-steps-" + id), "steps of the chosen route", timeout: 15) else { return }
         settle(2); review("audit-02k-itinerary")
-        app.swipeUp(); settle(1.2); review("audit-02l-itinerary-scrolled")
+        // Before scrolling: the button sits at the top, and tapping where it scrolled away to reaches the status bar.
         if tap(button("journey-time-info"), "how times are estimated", timeout: 4) {
             settle(1.2); review("audit-02m-time-explanation")
             if !tap(button("journey-time-close"), "close time explanation", timeout: 3) {
@@ -252,9 +259,12 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             }
             settle(1)
         }
+        app.swipeUp(); settle(1.2); review("audit-02l-itinerary-scrolled")
         app.swipeDown(); settle(1)
         guard tap(button("journey-start-navigation"), "start navigation") else { return }
         settle(3.5); review("audit-02n-navigation-walking")
+        // A tap that starts nothing must fail here, not pass as a control the audit could not find.
+        XCTAssertFalse(button("journey-start-navigation").exists, "Go starts the trip on the first tap")
         if tap(button("journey-options"), "trip during navigation", timeout: 8) {
             settle(2); review("audit-02o-trip-during-navigation")
             tap(button("journey-back"), "back to the map", timeout: 5); settle(2)
@@ -559,6 +569,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             settle(1); review("audit-11a-place-card")
             if tap(button("place-card-route"), "route to the place", timeout: 4) {
                 settle(6); review("audit-11b-route-to-place")
+                note("a place around the corner is walked to", button("journey-go-walking").waitForExistence(timeout: 20))
                 if !tap(button("journey-close"), "close the route", timeout: 5) { app.swipeDown(velocity: .fast) }
                 settle(2)
             }

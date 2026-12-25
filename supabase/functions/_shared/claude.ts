@@ -18,12 +18,13 @@ export function claudeModel(): string {
 }
 
 /// Status, error type and the start of Anthropic's message (for example a used-up credit balance or an
-/// unknown model). Never the key or the request.
+/// unknown model). Never the key or the request. Not the client's class name: it changes between SDK
+/// releases (a 529 was an InternalServerError and is now an OverloadedError) while the API's type does not.
 export function describe(error: unknown): string {
   if (error instanceof Anthropic.APIError) {
     const body = error.error as { error?: { type?: string; message?: string } } | undefined;
     const detail = [body?.error?.type, body?.error?.message?.slice(0, 100)].filter(Boolean).join(': ');
-    return [String(error.status ?? ''), error.constructor.name, detail].filter(Boolean).join(' ');
+    return [String(error.status ?? ''), detail || error.constructor.name].filter(Boolean).join(' ');
   }
   return error instanceof Error ? `${error.constructor.name}: ${error.message.slice(0, 100)}` : String(error);
 }
