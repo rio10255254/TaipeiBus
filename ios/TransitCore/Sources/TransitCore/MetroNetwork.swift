@@ -238,7 +238,8 @@ public struct MetroNetwork: Codable, Sendable {
         }
         guard let best else { return [] }
         let trains = stride(from: Double(best.first), through: Double(best.first) + 120, by: max(1, best.headway)).map { Int($0.rounded(.up)) }
-        return best.first >= 1440 ? trains.map { $0 - 1440 } + trains : trains
+        // Asked before midnight or about a moment after it, they are the same trains: counted from either day.
+        return best.first >= 1440 ? trains.map { $0 - 1440 } + trains : trains + trains.map { $0 + 1440 }
     }
     /// When the first train of the morning leaves near a place, if the metro there has closed for the night.
     func morningOpening(near place: Coordinate, within meters: Double, at date: Date) -> Date? {

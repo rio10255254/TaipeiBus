@@ -43,6 +43,19 @@ final class MetroWaitEstimateTests: XCTestCase {
             }
         }
     }
+    func testAWalkPastMidnightAndTheLastTrainEndsAtTheFirstOfTheMorning() throws {
+        let metro = try network(), day = taipei("2026-10-07 00:00:00")
+        for line in metro.lines {
+            let pattern = try XCTUnwrap(metro.patterns.first { $0.lineID == line.id }), from = pattern.stationIDs[0]
+            let window = try XCTUnwrap(metro.boardingWindow(routeID: pattern.id, direction: pattern.direction, stationID: from))
+            // Ten minutes before the last train, with half an hour to walk.
+            let date = day.addingTimeInterval(Double(window.lastMinute * 60) - 600)
+            let service = metro.combinedService(routeID: pattern.id, direction: pattern.direction, from: from, to: pattern.stationIDs[1], at: date.addingTimeInterval(1_800))
+            let timing = TripRanking.assess(riding: [120], walking: [1_800, 0], arrivals: [nil], services: [service], at: date)
+            XCTAssertEqual(timing.unknownWaits, 0, line.id)
+            XCTAssertGreaterThan(timing.waits[0].seconds, 3 * 3_600, line.id); XCTAssertLessThan(timing.waits[0].seconds, 9 * 3_600, line.id)
+        }
+    }
     func testByDayAndBeforeTheLastTrainNothingIsPutOffToTheMorning() throws {
         for time in ["2026-10-07 08:00:00", "2026-10-07 14:00:00", "2026-10-07 23:30:00"] {
             let found = try trips(at: taipei(time))
