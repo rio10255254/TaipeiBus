@@ -1,5 +1,5 @@
 """Collect OpenStreetMap track structure (tunnel / bridge / layer) for the metro lines of
-greater Taipei, Taichung and Kaohsiung, and the bridges and tunnels of the island's railways.
+greater Taipei and Taoyuan, Taichung and Kaohsiung, and the bridges and tunnels of the island's railways.
 
 TDX publishes official track geometry but not whether a section runs underground or on a
 viaduct. OpenStreetMap contributors map that with tunnel/bridge/layer tags (ODbL). This script
@@ -15,7 +15,7 @@ ENDPOINTS = [
     'https://overpass.kumi.systems/api/interpreter',
     'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ]
-BBOXES = ['24.92,121.31,25.19,121.64', '24.09,120.58,24.21,120.74', '22.55,120.23,22.83,120.45']
+BBOXES = ['24.92,121.17,25.23,121.64', '24.09,120.58,24.21,120.74', '22.55,120.23,22.83,120.45']
 ISLAND = '21.88,119.98,25.35,122.05'
 def everywhere(selector):
     return ''.join(f'{selector}({box});' for box in BBOXES)
