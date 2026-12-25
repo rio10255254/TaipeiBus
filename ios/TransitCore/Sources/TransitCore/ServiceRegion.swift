@@ -134,6 +134,11 @@ public struct RegionCatalog: Sendable {
     public func timetables(around points: [Coordinate]) -> [TransitSource] {
         regions.filter { region in points.contains(where: region.contains) }.flatMap { sources(.timetable, in: $0) }
     }
+    /// YouBike's files: the home region's, read all the time, then those of the other cities, read while one is in use.
+    public var bikes: [TransitSource] { sources(.bike) + regions.filter { $0.id != home.id }.flatMap { sources(.bike, in: $0) } }
+    public func bikes(around points: [Coordinate]) -> [TransitSource] {
+        regions.filter { region in region.id != home.id && points.contains(where: region.contains) }.flatMap { sources(.bike, in: $0) }
+    }
     /// The first source of a kind a region lists; the home region's when none is given.
     public func source(_ kind: TransitSource.Kind, in region: ServiceRegion? = nil) -> TransitSource? {
         self.sources(kind, in: region).first

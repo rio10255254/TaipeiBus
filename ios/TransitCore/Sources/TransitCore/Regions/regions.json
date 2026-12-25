@@ -50,7 +50,7 @@
         [24.7, 121.2, 24.8, 121.43],
         [24.58, 121.33, 24.7, 121.43]
       ],
-      "sources": ["tyn"]
+      "sources": ["tyn", "bike-tyn"]
     },
     {
       "id": "keelung",
@@ -139,6 +139,13 @@
       "name": "新北市 YouBike 2.0",
       "kind": "bike",
       "feed": "https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/json?page=0&size=5000",
+      "refreshSeconds": 180
+    },
+    {
+      "id": "bike-tyn",
+      "name": "桃園市 YouBike 2.0",
+      "kind": "bike",
+      "feed": "https://opendata.tycg.gov.tw/api/dataset/5ca2bfc7-9ace-4719-88ae-4034b9a5a55c/resource/08274d61-edbe-419d-8fcc-7a643831283d/download",
       "refreshSeconds": 180
     }
   ]

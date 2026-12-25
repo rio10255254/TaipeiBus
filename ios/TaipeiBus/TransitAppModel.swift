@@ -1586,6 +1586,7 @@ final class TransitAppModel: ObservableObject {
     }
     /// The catalog with the timetables of the cities around these points, shown on the map as well once read.
     private func withCities(_ base: TransitMetadata, around points: [Coordinate]) async -> TransitMetadata {
+        if !RegionCatalog.shared.bikes(around: points).isEmpty { await service.wantBikes(around: points); pollBikesInBackground() }
         let value = await service.withCities(base, around: points)
         if value.revision != base.revision, metadata.revision == base.revision { metadata = value }
         return value

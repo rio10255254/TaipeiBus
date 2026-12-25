@@ -61,6 +61,9 @@ actor TransitService {
     }
     /// Taipei's YouBike and New Taipei's: separate files, each with its own pace and cache.
     private let bikeSources: [TransitSource]
+    /// The other cities whose counts are asked for: one the map, the rider or a trip has been in.
+    private var wantedBikes = Set(RegionCatalog.shared.sources(.bike).map(\.id))
+    func wantBikes(around points: [Coordinate]) { wantedBikes.formUnion(RegionCatalog.shared.bikes(around: points).map(\.id)) }
     private struct BikeFeed {
         var fetchedAt = Date.distantPast
         var retryAt = Date.distantPast
@@ -106,7 +109,7 @@ actor TransitService {
         guard !network.stations.isEmpty else { return nil }
         _ = cachedBikeAvailability(network: network)
         await withTaskGroup(of: Void.self) { group in
-            for source in bikeSources { group.addTask { await self.refreshBikes(source, network: network) } }
+            for source in bikeSources where wantedBikes.contains(source.id) { group.addTask { await self.refreshBikes(source, network: network) } }
         }
         return bikePacket
     }
@@ -158,7 +161,7 @@ actor TransitService {
     private static let metadataNames = ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape", "GetTimeTable", "GetSemiTimeTable"]
 
     init(bikeSession: URLSession = .shared, feedSession: URLSession? = nil, cacheDirectory: URL? = nil,
-         busSources: [TransitSource] = RegionCatalog.shared.sources(.bus), bikeSources: [TransitSource] = RegionCatalog.shared.sources(.bike),
+         busSources: [TransitSource] = RegionCatalog.shared.sources(.bus), bikeSources: [TransitSource] = RegionCatalog.shared.bikes,
          bikeNow: @escaping @Sendable () -> Date = { Date() }) {
         self.bikeSession = bikeSession; self.bikeNow = bikeNow; self.busSources = busSources; self.bikeSources = bikeSources
         let configuration = URLSessionConfiguration.default

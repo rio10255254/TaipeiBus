@@ -2230,7 +2230,7 @@ private struct DataSourcesView: View {
                 Link(AppText.text("台鐵開放資料"), destination: URL(string: "https://ods.railway.gov.tw/tra-ods-web/ods")!)
             } header: { SectionHeader(title: AppText.text("火車與其他城市運輸"), symbol: "train.side.front.car", color: .orange) }
             Section {
-                Text(AppText.text("YouBike 站點內建於 App，含臺北市與新北市。App 使用期間會預先載入兩市公開的車輛與空位資料，供自行車路線比較，並保留近期報告供再次開啟使用。臺北市資料約每分鐘更新，新北市約每 5 分鐘；實際借還以現場為準。"))
+                Text(AppText.text("YouBike 站點內建於 App，含臺北市、新北市與桃園市。App 使用期間會預先載入雙北公開的車輛與空位資料，供自行車路線比較，並保留近期報告供再次開啟使用；桃園市在地圖或行程到那裡時才載入。臺北市資料約每分鐘更新，新北市約每 5 分鐘；實際借還以現場為準。"))
                 Text(AppText.text("路線規劃會在借車站有車、還車站有空位時才提出 YouBike 方案；沒有即時車位資料就不提出。"))
                 Link(AppText.text("YouBike 資料說明"), destination: URL(string: "https://data.taipei/dataset/detail?id=c6bc8aed-557d-41d5-bfb1-8da24f78f2fb")!)
                 Link(AppText.text("新北市 YouBike 資料說明"), destination: URL(string: "https://data.ntpc.gov.tw/datasets/010e5b15-3823-4b20-b401-b1cf000550c5")!)

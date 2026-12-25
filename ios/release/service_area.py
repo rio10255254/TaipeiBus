@@ -26,8 +26,8 @@ def source(source_id):
     return next(entry for entry in document['sources'] if entry['id'] == source_id)
 
 def sources(kind):
-    """The home region's sources of a kind, in its order."""
+    """Every region's sources of a kind: the home region's first, in its order."""
     document = json.loads(FILE.read_text(encoding='utf-8'))
     by_id = {entry['id']: entry for entry in document['sources']}
-    home = next(region for region in document['regions'] if region['id'] == document['home'])
-    return [by_id[key] for key in home['sources'] if by_id[key]['kind'] == kind]
+    regions = sorted(document['regions'], key=lambda region: region['id'] != document['home'])
+    return [by_id[key] for region in regions for key in region['sources'] if by_id[key]['kind'] == kind]

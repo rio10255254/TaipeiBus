@@ -59,7 +59,9 @@ public struct BikeAvailability: Sendable, Equatable {
         guard data.count <= 8 * 1_024 * 1_024 else { throw FeedError.invalid("YouBike 即時資料") }
         var bytes = data
         if bytes.starts(with: [0xef, 0xbb, 0xbf]) { bytes.removeFirst(3) }
-        guard let rows = try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]],
+        // Taoyuan wraps its rows, which otherwise read like Taipei's first ones: {"retVal": [{"sno", "sbi", "bemp", "tot", "mday"}]}.
+        let value = try JSONSerialization.jsonObject(with: bytes)
+        guard let rows = value as? [[String: Any]] ?? (value as? [String: Any])?["retVal"] as? [[String: Any]],
               !rows.isEmpty, rows.count <= 20_000 else { throw FeedError.invalid("YouBike 即時資料") }
         var result: [String: BikeDock] = [:]
         // Most stations share the same few timestamp strings. Parse each once using one
@@ -70,8 +72,10 @@ public struct BikeAvailability: Sendable, Equatable {
             var text = FeedDecoder.text(value)
             guard !text.isEmpty, !invalidDates.contains(text) else { return nil }
             if let date = dates[text] { return date }
-            let key = text, bytes = Array(text.utf8)
-            // New Taipei's "20261029T003403", in Taipei time like every other stamp.
+            let key = text
+            var bytes = Array(text.utf8)
+            // Taoyuan's "20261225235005" and New Taipei's "20261029T003403", in Taipei time like every other stamp.
+            if bytes.count == 14 { bytes.insert(UInt8(ascii: "T"), at: 8) }
             if bytes.count == 15, bytes[8] == UInt8(ascii: "T"),
                bytes.enumerated().allSatisfy({ $0.offset == 8 || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0.element) }) {
                 func part(_ range: Range<Int>) -> String { String(decoding: bytes[range], as: UTF8.self) }
