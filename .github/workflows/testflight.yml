@@ -15,7 +15,7 @@ on:
       bus_city:
         description: 'City for collect-city-bus'
         type: choice
-        options: ['Taichung', 'Kaohsiung', 'Taoyuan', 'Keelung', 'Taipei', 'NewTaipei', 'Others']
+        options: ['Taichung', 'Kaohsiung', 'Taoyuan', 'Keelung', 'Taipei', 'NewTaipei', 'InterCity', 'Others']
         default: 'Taichung'
       route_ids:
         description: 'For official travel times: comma-separated published route IDs; empty uses every route'

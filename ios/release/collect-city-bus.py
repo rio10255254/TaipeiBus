@@ -48,6 +48,8 @@ def collect(city, out, headers, names=None):
     total = 0
     # Taipei and New Taipei publish everything but how often most buses run, which TDX has: one call each.
     names = names or (['Schedule'] if city in ('Taipei', 'NewTaipei') else NAMES)
+    # Kaohsiung's Schedule is empty; today's timetable is a separate list.
+    if city == 'Kaohsiung': names = NAMES[:4] + ['DailyTimeTable', 'DailyStopTimeTable', 'FirstLastTripInfo']
     place = city if city == 'InterCity' else 'City/' + city
     for index, name in enumerate(names):
         if index: time.sleep(12.5)  # five calls a minute on the free plan
