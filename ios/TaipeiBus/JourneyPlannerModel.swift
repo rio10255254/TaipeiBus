@@ -2052,13 +2052,13 @@ final class JourneyPlannerModel: ObservableObject {
                 let ready = date.addingTimeInterval(cursor), wait = timing.waits[index].seconds
                 cursor += wait
                 // On the platform before the last train is in time, however long the typical wait. Before
-                // the first train, waiting for it counts; waiting through the night does so only at home.
+                // the first train, waiting for it counts; waiting through the night does so only for a trip planned that way.
                 func runs(_ time: Date) -> Bool {
                     metadata.metro.isOperating(routeID: ride.route.id, direction: ride.direction, stationID: ride.boarding.stationID, at: time)
                 }
                 if ride.route.mode != .bus, timing.waits[index].evidence != .official,
                    metadata.metro.pattern(ride.route.id, direction: ride.direction) != nil,
-                   !runs(ready), (index > 0 && wait > 5_400) || !runs(ready.addingTimeInterval(wait + 30)) {
+                   !runs(ready), (wait > 5_400 && !(index == 0 && trip.forTheMorning)) || !runs(ready.addingTimeInterval(wait + 30)) {
                     return (ride.route.localizedName, -3)
                 }
                 cursor += riding[index]

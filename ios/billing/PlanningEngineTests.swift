@@ -258,6 +258,8 @@ import MapKit
             XCTAssertNil(p.unavailableBoarding(option,at:date),line.id)
             option.walks[0].duration = 1800
             XCTAssertNotNil(p.unavailableBoarding(option,at:date),line.id)
+            var morning = trip;morning.forTheMorning = true
+            XCTAssertNil(p.unavailableBoarding(JourneyOption(id:morning.id,trip:morning,walks:option.walks),at:date),"Planned for the first train of the morning: "+line.id)
             var live = TransitSnapshot()
             live.estimates = EstimateFeed(seconds:[ride.route.parentID+":"+ride.boarding.id:2000],updatedAt:date)
             p.updateSnapshot(live)

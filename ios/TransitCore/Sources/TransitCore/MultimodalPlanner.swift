@@ -199,13 +199,15 @@ public struct MultimodalPlanner: Sendable {
               let opening = metadata.metro.morningOpening(near: origin, within: 5_000, at: date) else { return trips }
         let morning = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, at: opening)
             .filter(byMetro).map { trip in
-                trip.replacingRides(trip.rides.map { ride in
+                var timed = trip.replacingRides(trip.rides.map { ride in
                     guard ride.route.mode != .bus else { return ride }
                     var ride = ride
                     ride.railService = metadata.metro.combinedService(routeID: ride.route.id, direction: ride.direction,
                         from: ride.boarding.stationID, to: ride.alighting.stationID, at: date)
                     return ride
                 })
+                timed.forTheMorning = true
+                return timed
             }
         guard !morning.isEmpty else { return trips }
         let unique = Dictionary((trips + morning).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

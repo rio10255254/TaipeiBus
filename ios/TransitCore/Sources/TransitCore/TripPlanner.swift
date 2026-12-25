@@ -47,6 +47,9 @@ public struct TransitTrip: Identifiable, Sendable {
     public var drives: Set<Int> = []
     /// The same journey on the next trains, for missing this one or leaving later.
     public var later: [TransitTrip] = []
+    /// Planned for the first metro of the morning. Any other trip whose walk turns out too long for the last one
+    /// has missed it, rather than having hours to wait.
+    public var forTheMorning = false
     public var planningCyclingSeconds: Double { bikeConnections.values.reduce(0) { $0 + $1.rideSeconds + $1.handlingSeconds } }
     public func withBikeConnections(_ connections: [Int: BikeConnection], supplyRisk: Double = 0) -> TransitTrip {
         var result = self; result.bikeConnections = connections; result.planningSupplyRisk = supplyRisk
