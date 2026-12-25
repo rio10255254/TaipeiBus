@@ -51,7 +51,8 @@ final class StationWalkingNavigation: ObservableObject {
     }
     var nextInstruction: String? {
         guard let progress, progress.locationConfirmed, let along = progress.match?.along,
-              let next = instructions.first(where: { $0.along > along + 8 }) else { return nil }
+              // The same words again ("start on Ren'ai Rd" twice) tell the walker nothing.
+              let next = instructions.first(where: { $0.along > along + 8 && $0.text != currentInstruction }) else { return nil }
         return AppText.text("再 %@ · %@", distanceLabel(next.along - along), next.text)
     }
     var locationConfirmed: Bool {

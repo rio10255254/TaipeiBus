@@ -1740,10 +1740,10 @@ private struct RouteDetails: View {
                 if let stop = model.routeBoardingStop {
                     let group = RouteBoardingVehicles(stop: stop, vehicles: buses, metadata: model.metadata, at: timeline.date)
                     if group.approaching.isEmpty {
-                        Text(AppText.text("往此站的車輛位置待確認")).liveFont(.subheadline).foregroundStyle(.secondary)
+                        Text(AppText.text("往此站的車輛位置待確認")).liveFont(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Label { Text(AppText.text("往此站的公車")) } icon: { Image(systemName: "bus.fill").foregroundStyle(Brand.accent) }
-                            .liveFont(.subheadline, weight: .semibold)
+                            .liveFont(.subheadline, weight: .semibold).frame(maxWidth: .infinity, alignment: .leading)
                         ForEach(Array(group.approaching.prefix(3).enumerated()), id: \.element.id) { index, approach in
                             boardingVehicle(approach, stop: stop, nearest: index == 0, at: timeline.date)
                         }
