@@ -414,6 +414,10 @@ final class JourneyPlannerModel: ObservableObject {
     /// Nobody had touched a route yet, so this one has just taken the large card.
     @Published private(set) var promoted: BetterRoute?
     private var lastPromotion = Date.distantPast
+#if DEBUG
+    /// Every change of the large card nobody had touched, for a check that looks after it has happened.
+    private(set) var promotions: [[String: String]] = []
+#endif
     /// A finger already on its way down was aimed at the card that has just left.
     var justPromoted: Bool { Date().timeIntervalSince(lastPromotion) < 0.6 }
     /// What was recommended when the rider chose; picking something else then was deliberate.
@@ -439,6 +443,9 @@ final class JourneyPlannerModel: ObservableObject {
         if !started, let replaced, replaced.id != selectedID, selectedID == best?.id {
             lastPromotion = Date()
             promoted = news(over: replaced)
+#if DEBUG
+            promotions.append(["from": replaced.id, "to": promoted?.id ?? "", "gain": promoted?.gain ?? ""])
+#endif
         }
         var found: BetterRoute?
         if !started, comparisonChanged, !checkingWalks, best?.id != seenRecommendation, let selected { found = news(over: selected) }

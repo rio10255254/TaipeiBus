@@ -193,12 +193,12 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     private func checkUntouchedCard(_ language: String) {
         launch(["--preview-mixed-planning","--preview-late-untouched","--usability-fixture","--test-journey-selection","--test-map-controls","--test-language",language])
         guard requireRouteMenu() else { return }
-        let first=state()["selected"] as? String ?? ""
-        XCTAssertFalse(first.isEmpty)
-        waitFor("The recommendation takes the card nobody has touched") {
+        // The app keeps note of the change: a busy machine may take longer over its first look than the change takes.
+        waitFor("The recommendation takes the card nobody has touched, and says what it gains") {
             let value=self.state(), choices=value["options"] as? [[String:Any]] ?? []
-            guard let recommended=choices.first?["id"] as? String, recommended != first else { return false }
-            return value["selected"] as? String == recommended && value["promoted"] as? String == recommended
+            guard let recommended=choices.first?["id"] as? String, let change=(value["promotions"] as? [[String:String]])?.last,
+                  let first=change["from"], !first.isEmpty, first != recommended else { return false }
+            return value["selected"] as? String == recommended && change["to"] == recommended && change["gain"]?.isEmpty == false
         }
         capture("mixed-untouched-promoted-"+language)
         let recommended=state()["selected"] as? String ?? ""
