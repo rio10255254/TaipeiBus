@@ -31,6 +31,8 @@ public struct BusDayService: Sendable {
     public var departures: [Int] = []
     /// The times are for the boarding stop itself (a metro platform), not for the first stop of the route.
     public var atStop = false
+    /// The city says this route rests on such a day.
+    public var rests = false
     public init(window: BusServiceWindow? = nil, headway: BusHeadway? = nil, departures: [Int] = [], atStop: Bool = false) {
         self.window = window; self.headway = headway; self.departures = departures.sorted(); self.atStop = atStop
     }
@@ -43,6 +45,15 @@ public struct BusDayService: Sendable {
         let first = Double(window.firstMinute * 60), last = Double(window.lastMinute * 60), since = ahead(last, time)
         guard since <= ahead(last, first), since > (atStop ? 60 : max(0, offset) * 1.33 + 900) else { return nil }
         return ahead(time, first)
+    }
+    /// 「例假日停駛」, 「假日及寒、暑假停駛」 or 「平常日停駛」 as a remark of its own. One about a detour or a single
+    /// stop (「繞駛芳蘭路例假日停駛」) says nothing about the route.
+    public static func rests(_ notes: [String], holiday: Bool) -> Bool {
+        notes.contains { note in
+            note.components(separatedBy: CharacterSet(charactersIn: "；;。\n")).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.contains { clause in
+                clause.hasSuffix("停駛") && clause.count <= 14 && (holiday ? ["例假日", "假日"] : ["平常日停", "平日停"]).contains(where: clause.hasPrefix)
+            }
+        }
     }
     public static func publishedDepartures(_ text: String) -> [Int] {
         // Service notes such as "08:00–20:00 繞駛醫院" are not a timetable.
@@ -140,6 +151,12 @@ public enum BoardingTime {
         }
         // A bus is never guessed from the headway after the last one has gone by.
         let opening = max(0, minimumServiceWait - ready, service?.closedFor(secondsOfDay: secondsOfDay + ready, offset: boardingOffset) ?? 0)
+        // Before the first bus of the day: it leaves the first stop on time and may be a little quick to this one.
+        if opening > 0, official == nil || official! < 0, service?.headway != nil || service?.window != nil {
+            let along = service?.atStop == true ? 0 : max(0, boardingOffset), wait = max(buffer, opening + along * 0.75)
+            return BoardingWait(seconds: wait, lowerSeconds: max(buffer, opening + along * 0.6), upperSeconds: max(wait, opening + along * 1.33) + 300,
+                evidence: .timetable, missedNext: false, untilOpening: true)
+        }
         if let headway = service?.headway {
             if official == nil || official! < 0 {
                 let expected = max(buffer, opening, official == -1 ? headway.midpoint : headway.midpoint / 2)

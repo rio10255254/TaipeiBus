@@ -593,7 +593,7 @@ public struct MultimodalPlanner: Sendable {
                                 }
                                 let rail = pattern.route.mode != .bus
                                 let currentService = rail ? railService(pIndex, from: index, to: nil, ready: source.elapsed, cache: &railSlots[group]) : service(pIndex, ready: source.elapsed, cache: &serviceSlots[group])
-                                let official = estimates.value(routeID: pattern.route.parentID, stopID: stop.id, at: date)
+                                let official = estimates.value(routeID: pattern.route.parentID, stopID: stop.id, at: date) ?? (currentService.rests ? -4 : nil)
                                 if let official, [-2,-3,-4].contains(official) { continue }
                                 // No rail service runs from here right now (e.g. a short-turn pattern
                                 // published as 0 for this period): never treat that as a short wait.

@@ -308,8 +308,10 @@ public struct TripPlanner: Sendable {
             }
             return result
         }
-        let arrivals = patterns.map { pattern in pattern.stops.map {
-            estimates?.value(routeID: pattern.route.parentID, stopID: $0.id, at: date)
+        let services = patterns.map { $0.route.servicePlans[$0.direction]?.service(at: date) }
+        // A route that rests today is out, as when the city says so stop by stop.
+        let arrivals = zip(patterns, services).map { pattern, service in pattern.stops.map {
+            estimates?.value(routeID: pattern.route.parentID, stopID: $0.id, at: date) ?? (service?.rests == true ? -4 : nil)
         } }
         let families = patterns.map { "\($0.route.parentID):\($0.direction)" }
         // Routes compared by number instead of by name in the transfer loop.
@@ -318,7 +320,6 @@ public struct TripPlanner: Sendable {
         let familyIndex = Dictionary(uniqueKeysWithValues: Set(families).sorted().enumerated().map { ($0.element,$0.offset) })
         let familyIDs = families.map { familyIndex[$0]! }
         let timeOfDay = BusServiceWindow.secondsOfDay(at: date)
-        let services = patterns.map { $0.route.servicePlans[$0.direction]?.service(at: date) }
         let serviceWaits = patterns.enumerated().map { index, pattern in
             pattern.route.minimumServiceWait(direction: pattern.direction, at: date,
                 fullRouteSeconds: routeTimes[index].last ?? 0)

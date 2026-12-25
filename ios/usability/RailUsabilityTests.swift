@@ -69,7 +69,8 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         let first = options.first ?? [:]
         XCTAssertEqual(first["stranded"] as? Double ?? -1, 0, "\(first)")
         XCTAssertLessThan(first["trip"] as? Double ?? .infinity, 2 * 3_600, "\(first)")
-        XCTAssertTrue(options.contains { self.modes($0).contains("metro") }, "The first metro of the morning is one way to go: \(options)")
+        XCTAssertEqual(first["unknown"] as? Int ?? -1, 0, "The first bus or metro of the morning has a time: \(first)")
+        XCTAssertTrue(app.staticTexts["journey-morning-note"].exists, "It says that these are trips of the morning")
         openSteps(); capture("city-night-steps")
         XCTAssertFalse(app.staticTexts["末班已過"].exists, "Tonight's last bus says nothing about the morning")
     }

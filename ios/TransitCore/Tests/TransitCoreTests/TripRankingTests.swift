@@ -54,6 +54,17 @@ final class TripRankingTests: XCTestCase {
         XCTAssertEqual(TripRanking.stranding([("walk", walk), (morning.id, timing(morning, night))]), [])
         XCTAssertEqual(TripRanking.stranding([(tonight.id, timing(tonight, night)), (morning.id, timing(morning, night))]), [morning.id])
     }
+    func testNobodyGoesOutAtNightForABusOfUnknownHours() {
+        let unknown = buses("unknown", [("預約車", [], 900)])
+        var route = BusRoute(id: "內湖幹線", parentID: "內湖幹線", name: "內湖幹線", variantName: "", departure: "起點", destination: "終點")
+        let hours = BusDayService(window: BusServiceWindow(first: "0450", last: "2330"), headway: BusHeadway(published: "0510"))
+        route.servicePlans = ["0": BusServicePlan(weekday: hours, holiday: hours)]; route.serviceWindows = ["0": [hours.window!]]
+        let template = buses("morning", [("x", [], 1_800)])
+        let morning = template.replacingRides([TransitRide(route: route, direction: "0", stops: template.rides[0].stops, coordinates: [])])
+        XCTAssertEqual(TripRanking.recommended([unknown, morning], estimates: .init(), at: night, limit: 3).map(\.id), [morning.id])
+        let day = night.addingTimeInterval(9 * 3_600)
+        XCTAssertEqual(TripRanking.recommended([unknown, morning], estimates: .init(), at: day, limit: 3, diverse: false).count, 2)
+    }
     func testTonightsLastBusSaysNothingAboutTheMorning() {
         let services = [BusDayService(departures: [360, 370]), BusDayService(departures: [370, 385, 400])]
         let value = TripRanking.assess(riding: [600, 600], walking: [300, 60, 60], arrivals: [nil, -3], services: services, at: night)
