@@ -35,6 +35,8 @@ public struct TripAssessment: Sendable {
     public var waitingOnTheWay: Double {
         waitingSeconds - (anchorIndex.map { max(0, waits[$0].seconds - ($0 == trainIndex ? 120 : TripRanking.firstRideMargin)) } ?? 0)
     }
+    /// Time at home before the first bus or metro of the morning. Zero for a trip that starts now, or waits for a train.
+    public var morningSeconds: Double { trainIndex == nil && anchorIndex != nil ? heldSeconds + waitingSeconds - waitingOnTheWay : 0 }
     /// The same trip, set out on `seconds` later than it is asked for.
     func held(_ seconds: Double, from date: Date) -> TripAssessment {
         var value = TripAssessment(score: score + seconds, elapsedSeconds: elapsedSeconds + seconds, walkingSeconds: walkingSeconds,
@@ -69,7 +71,7 @@ public enum TripRanking {
         var elapsed = 0.0, lower = 0.0, upper = 0.0, waiting = 0.0, unknown = 0, missed = false, spread = 0.0
         var waits: [BoardingWait] = []
         let timeOfDay = serviceTimeOfDay ?? BusServiceWindow.secondsOfDay(at: date)
-        var unavailable = arrivals.contains { value in value.map { [-2, -3, -4].contains($0) } ?? false }
+        var unavailable = false, overnight = false
         for index in riding.indices {
             elapsed += walks[index]
             lower += walks[index]; upper += walks[index]
@@ -82,7 +84,10 @@ public enum TripRanking {
                 waiting += wait; elapsed = max(elapsed, departure) + ride; lower = elapsed; upper = elapsed; spread = 0
                 continue
             }
-            let arrival = arrivals[index]
+            // The last bus of tonight has gone: no news for one boarded after hours of waiting for the morning.
+            let live = arrivals[index], closed = live.map { [-2, -3, -4].contains($0) } ?? false
+            if closed, !overnight { unavailable = true }
+            let arrival = overnight ? nil : live
             let buffer = boardingBuffers.indices.contains(index) ? max(0, boardingBuffers[index]) :
                 ConnectionTiming.buffer(first: index == 0, walking: walks[index])
             let ready = index > 0 && upper - lower > 120 ? upper : elapsed
@@ -121,6 +126,7 @@ public enum TripRanking {
                 upperSeconds: max(0, upper - ride - beforeLower),
                 evidence: result.evidence, missedNext: result.missedNext, departureSeconds: result.departureSeconds))
             waiting += wait
+            if wait >= longWait { overnight = true }
         }
         elapsed += walks.last ?? 0
         lower += walks.last ?? 0; upper += walks.last ?? 0
@@ -144,14 +150,23 @@ public enum TripRanking {
     public static let longWait = 3_600.0
     /// How early to be at the first bus or metro of the morning.
     public static let firstRideMargin = 300.0
-    /// Trips that strand the rider for hours, where another gets there no later than that wait is long.
-    static func strands(_ trip: (total: Double, stranded: Double), among others: [(total: Double, stranded: Double, known: Bool)]) -> Bool {
-        trip.stranded > 0 && others.contains { $0.stranded == 0 && $0.known && $0.total <= trip.total + trip.stranded }
+    struct Night {
+        let total: Double, stranded: Double
+        /// Hours at home until the first bus or metro of the morning; zero for a trip that starts now, or by train.
+        let idle: Double
+        let known: Bool, rides: Bool
+    }
+    /// Trips that strand the rider for hours, where another gets there no later than that wait is long, and trips
+    /// of tomorrow morning where another has arrived before they even begin.
+    static func strands(_ trip: Night, among others: [Night]) -> Bool {
+        (trip.stranded > 0 && others.contains { $0.stranded == 0 && $0.known && $0.total <= trip.total + trip.stranded }) ||
+            (trip.idle > 0 && others.contains { $0.stranded == 0 && $0.known && $0.rides && $0.total <= trip.idle })
     }
     /// The trips to leave out for that reason, by id.
     public static func stranding(_ trips: [(id: String, timing: JourneyDuration)]) -> [String] {
-        let totals = trips.map { (total: $0.timing.totalSeconds, stranded: $0.timing.strandedSeconds, known: $0.timing.unknownWaits == 0) }
-        return zip(trips, totals).filter { strands(($0.1.total, $0.1.stranded), among: totals) }.map(\.0.id)
+        let nights = trips.map { Night(total: $0.timing.totalSeconds, stranded: $0.timing.strandedSeconds, idle: $0.timing.morningSeconds,
+                                       known: $0.timing.unknownWaits == 0, rides: !$0.timing.waits.isEmpty) }
+        return zip(trips, nights).filter { strands($0.1, among: nights) }.map(\.0.id)
     }
     /// From here on a rider waits at home, not at the station.
     public static let shortestHold = 1_800.0
@@ -185,10 +200,12 @@ public enum TripRanking {
             // The same for a city trip that would wait hours at a transfer: set out later, if that arrives as early.
             guard !trip.rides.contains(where: { $0.train != nil }), !value.unavailable,
                   let wait = value.waits.dropFirst().filter({ $0.evidence != .unknown }).map(\.seconds).max(), wait >= longWait else { return value }
+            // After a night at a station, a quarter of that time is well worth arriving later by.
+            let later = max(300, min(2_700, wait / 4))
             for margin in [600.0, 1_500, 2_700] {
-                let seconds = ((wait - margin) / 60).rounded(.down) * 60, later = assessed(date.addingTimeInterval(seconds), .init(), [])
-                if !later.unavailable, later.unknownWaits <= value.unknownWaits, seconds + later.elapsedSeconds <= value.elapsedSeconds + 300 {
-                    return later.held(seconds, from: date)
+                let seconds = ((wait - margin) / 60).rounded(.down) * 60, trip = assessed(date.addingTimeInterval(seconds), .init(), [])
+                if !trip.unavailable, trip.unknownWaits <= value.unknownWaits, trip.strandedSeconds == 0, seconds + trip.elapsedSeconds <= value.elapsedSeconds + later {
+                    return trip.held(seconds, from: date)
                 }
             }
             return value
@@ -252,9 +269,10 @@ public enum TripRanking {
         let usable = trips.filter { scores[$0.id]?.unavailable == false }
         let totals = usable.map { trip in
             let value = scores[trip.id]!
-            return (total: value.elapsedSeconds, stranded: value.strandedSeconds, known: value.unknownWaits == 0)
+            return Night(total: value.elapsedSeconds, stranded: value.strandedSeconds, idle: value.morningSeconds,
+                         known: value.unknownWaits == 0, rides: !value.waits.isEmpty)
         }
-        let ordered = usable.enumerated().filter { !strands((totals[$0.offset].total, totals[$0.offset].stranded), among: totals) }.map(\.element).sorted {
+        let ordered = usable.enumerated().filter { !strands(totals[$0.offset], among: totals) }.map(\.element).sorted {
             let a = scores[$0.id]!.score, b = scores[$1.id]!.score
             if a != b { return a < b }
             if $0.transfers != $1.transfers { return $0.transfers < $1.transfers }

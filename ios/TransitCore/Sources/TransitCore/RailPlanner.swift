@@ -241,8 +241,9 @@ public struct RailPlanner: Sendable {
                 if extra > 0 && !easier && (saving <= 0 || (extra > 2_700 && saving < extra / 36)) { return true }
                 // Setting out tomorrow is no alternative to being there tonight.
                 if deadline == nil, other.arrive <= offer.leave { return true }
-                // Nor is a night in trains around the island, to arrive half an hour before the first fast one.
-                return longer > 2_700 && saving < longer / 36 && -extra < longer / 3
+                // Nor is a night in trains around the island, to arrive a little before the first fast one: every
+                // hour more on the way has to save NT$150 there.
+                return longer > 2_700 && saving < longer / 24 && -extra < longer / 3
             }
         }
     }

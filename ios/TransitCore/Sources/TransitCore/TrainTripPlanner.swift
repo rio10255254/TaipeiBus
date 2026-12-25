@@ -127,7 +127,8 @@ public struct TrainTripPlanner: Sendable {
         for trip in city(from, to, date, now).prefix(12) where !trip.rides.isEmpty {
             let timing = TripRanking.assessment(trip, estimates: estimates, at: date, preferences: preferences)
             // A train is not caught by a bus nobody knows the time of.
-            guard !timing.unavailable, timing.unknownWaits == 0, timing.score < best.cost else { continue }
+            // Nor does anyone on the way wait at a station for hours until the metro opens.
+            guard !timing.unavailable, timing.unknownWaits == 0, timing.morningSeconds == 0, timing.score < best.cost else { continue }
             best = (Way(trip: trip, drives: false, distance: distance, seconds: timing.elapsedSeconds,
                         margin: min(420, max(60, timing.latestSeconds - timing.elapsedSeconds)), effort: max(0, timing.score - timing.elapsedSeconds)), timing.score)
         }

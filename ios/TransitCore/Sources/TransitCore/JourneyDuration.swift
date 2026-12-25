@@ -10,6 +10,8 @@ public struct JourneyDuration: Equatable, Sendable {
     private let anchorIndex: Int?
     /// Hours at a stop on the way, see `TripAssessment`.
     public let strandedSeconds: Double
+    /// Hours at home until the first bus or metro of the morning, see `TripAssessment`.
+    public let morningSeconds: Double
     /// How long the rider may still stay before setting out, two minutes early for a train and five for the first bus
     /// or metro. Zero when it is time to go, and once the trip is under way.
     public private(set) var idleSeconds: Double
@@ -205,7 +207,7 @@ public struct JourneyDuration: Equatable, Sendable {
     public init(assessment: TripAssessment, riding: [Double]) {
         walkingSeconds = assessment.walkingSeconds
         waitingSeconds = assessment.waitingSeconds
-        heldSeconds = assessment.heldSeconds; anchorIndex = assessment.anchorIndex; strandedSeconds = assessment.strandedSeconds
+        heldSeconds = assessment.heldSeconds; anchorIndex = assessment.anchorIndex; strandedSeconds = assessment.strandedSeconds; morningSeconds = assessment.morningSeconds
         idleSeconds = assessment.heldSeconds + max(0, assessment.waitingSeconds - assessment.waitingOnTheWay)
         ridingSeconds = riding.reduce(0) { $0 + max(0, $1) }
         uncertainWaits = assessment.uncertainWaits

@@ -29,8 +29,20 @@ public struct BusDayService: Sendable {
     public var window: BusServiceWindow?
     public var headway: BusHeadway?
     public var departures: [Int] = []
-    public init(window: BusServiceWindow? = nil, headway: BusHeadway? = nil, departures: [Int] = []) {
-        self.window = window; self.headway = headway; self.departures = departures.sorted()
+    /// The times are for the boarding stop itself (a metro platform), not for the first stop of the route.
+    public var atStop = false
+    public init(window: BusServiceWindow? = nil, headway: BusHeadway? = nil, departures: [Int] = [], atStop: Bool = false) {
+        self.window = window; self.headway = headway; self.departures = departures.sorted(); self.atStop = atStop
+    }
+    /// Seconds until the first bus of the next service day, once tonight's last one has surely passed a stop
+    /// `offset` seconds along the route: a third slower than usual and a quarter of an hour late. A platform's own hours
+    /// are kept to the minute. Nil while one may come.
+    func closedFor(secondsOfDay time: Double, offset: Double) -> Double? {
+        guard let window, window.firstMinute != window.lastMinute else { return nil }
+        func ahead(_ from: Double, _ to: Double) -> Double { let gap = (to - from).truncatingRemainder(dividingBy: 86_400); return gap < 0 ? gap + 86_400 : gap }
+        let first = Double(window.firstMinute * 60), last = Double(window.lastMinute * 60), since = ahead(last, time)
+        guard since <= ahead(last, first), since > (atStop ? 60 : max(0, offset) * 1.33 + 900) else { return nil }
+        return ahead(time, first)
     }
     public static func publishedDepartures(_ text: String) -> [Int] {
         // Service notes such as "08:00–20:00 繞駛醫院" are not a timetable.
@@ -115,14 +127,17 @@ public enum BoardingTime {
                 upperSeconds: wait + bus.spread, evidence: .gps, missedNext: missed, departureSeconds: bus.seconds)
         }
         if let service, !service.departures.isEmpty {
-            let times = service.departures.map { Double($0 * 60) + boardingOffset - secondsOfDay }
+            // After the last one of the day comes the first one of tomorrow.
+            let today = service.departures.map { Double($0 * 60) + (service.atStop ? 0 : boardingOffset) - secondsOfDay }
+            let times = service.atStop ? today : today + today.map { $0 + 86_400 }
             if let arrival = times.first(where: { $0 >= safe }) {
                 let wait = arrival - ready
                 return BoardingWait(seconds: wait, lowerSeconds: max(0, wait - 60), upperSeconds: wait + 120,
                     evidence: .timetable, missedNext: missed)
             }
         }
-        let opening = max(0, minimumServiceWait - ready)
+        // A bus is never guessed from the headway after the last one has gone by.
+        let opening = max(0, minimumServiceWait - ready, service?.closedFor(secondsOfDay: secondsOfDay + ready, offset: boardingOffset) ?? 0)
         if let headway = service?.headway {
             if official == nil || official! < 0 {
                 let expected = max(buffer, opening, official == -1 ? headway.midpoint : headway.midpoint / 2)

@@ -46,6 +46,21 @@ final class TripRankingTests: XCTestCase {
         XCTAssertLessThan(value.tripSeconds, 75 * 60)
         XCTAssertLessThan(value.totalSeconds, 5.5 * 3_600)
     }
+    func testTheMorningIsNotOfferedWhileATripTonightGetsThere() {
+        let tonight = buses("tonight", [("212夜", [55, 95], 1_800)]), morning = buses("morning", [("藍幹線", [350, 360, 370], 900)])
+        XCTAssertEqual(TripRanking.recommended([morning, tonight], estimates: .init(), at: night, limit: 3).map(\.id), [tonight.id])
+        // On foot all night is not a reason to leave the morning out.
+        let walk = JourneyDuration(riding: [], walking: [9_000], arrivals: [], at: night)
+        XCTAssertEqual(TripRanking.stranding([("walk", walk), (morning.id, timing(morning, night))]), [])
+        XCTAssertEqual(TripRanking.stranding([(tonight.id, timing(tonight, night)), (morning.id, timing(morning, night))]), [morning.id])
+    }
+    func testTonightsLastBusSaysNothingAboutTheMorning() {
+        let services = [BusDayService(departures: [360, 370]), BusDayService(departures: [370, 385, 400])]
+        let value = TripRanking.assess(riding: [600, 600], walking: [300, 60, 60], arrivals: [nil, -3], services: services, at: night)
+        XCTAssertFalse(value.unavailable); XCTAssertEqual(value.waits.last?.evidence, .timetable)
+        XCTAssertTrue(TripRanking.assess(riding: [600, 600], walking: [300, 60, 60], arrivals: [nil, -3],
+            services: [BusDayService(departures: [55, 65]), services[1]], at: night).unavailable)
+    }
     func testSmallCyclingSavingDoesNotOutweighAnotherRentalButAClearSavingDoes() {
         let simpler=TripRanking.assess(riding:[900],walking:[1500,0],arrivals:[nil],cyclingSeconds:900,rentalCount:1)
         let smallSaving=TripRanking.assess(riding:[900],walking:[1440,0],arrivals:[nil],cyclingSeconds:900,rentalCount:2)

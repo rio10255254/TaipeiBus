@@ -30,6 +30,25 @@ final class ServiceTimingTests: XCTestCase {
         XCTAssertEqual(result.lowerSeconds, 300); XCTAssertEqual(result.upperSeconds, 900)
         XCTAssertTrue(result.label.contains("約"))
     }
+    func testNoBusIsGuessedAfterTheLastOneHasGoneBy() throws {
+        // 內湖幹線: the last one leaves at 23:30 and passes this stop about ten minutes later.
+        let service = BusDayService(window: BusServiceWindow(first: "0450", last: "2330"), headway: BusHeadway(published: "0510"))
+        func wait(_ hour: Double, _ minute: Double) -> Double {
+            BoardingTime.wait(official: nil, readyAt: 0, buffer: 60, service: service, secondsOfDay: hour * 3_600 + minute * 60, boardingOffset: 600).seconds
+        }
+        XCTAssertLessThan(wait(22, 0), 600); XCTAssertLessThan(wait(23, 45), 600, "It may be running late")
+        XCTAssertEqual(wait(1, 14), 3 * 3_600 + 36 * 60, accuracy: 1); XCTAssertEqual(wait(0, 10), 4 * 3_600 + 40 * 60, accuracy: 1)
+        // A night bus runs across midnight.
+        let night = BusDayService(window: BusServiceWindow(first: "2300", last: "0020"), headway: BusHeadway(published: "2030"))
+        XCTAssertNil(night.closedFor(secondsOfDay: 23.5 * 3_600, offset: 600)); XCTAssertNil(night.closedFor(secondsOfDay: 0.5 * 3_600, offset: 600))
+        XCTAssertNotNil(night.closedFor(secondsOfDay: 2 * 3_600, offset: 600))
+        // A bus the city still announces counts, whatever the hour.
+        XCTAssertEqual(BoardingTime.wait(official: 300, readyAt: 0, buffer: 60, service: service, secondsOfDay: 4_440, boardingOffset: 600).seconds, 300)
+    }
+    func testAfterTheLastDepartureOfATimetableComesTheFirstOfTomorrow() {
+        let result = BoardingTime.wait(official: nil, readyAt: 0, buffer: 60, service: BusDayService(departures: [390, 450, 510]), secondsOfDay: 23 * 3_600, boardingOffset: 120)
+        XCTAssertEqual(result.evidence, .timetable); XCTAssertEqual(result.seconds, 7.5 * 3_600 + 120)
+    }
     func testTimetableAndServiceNotesAreDistinguished() {
         XCTAssertEqual(BusDayService.publishedDepartures("06:30、07:30、08:30 發車"), [390, 450, 510])
         XCTAssertTrue(BusDayService.publishedDepartures("每日08:00~20:00繞駛醫院，06:30、07:30不停靠").isEmpty)

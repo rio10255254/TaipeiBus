@@ -191,6 +191,31 @@ public struct MultimodalPlanner: Sendable {
                      preferences: LiveSettings.Planning = .init(), estimates: EstimateFeed = .init(), at date: Date = Date(),
                      bikeNetwork: BikeNetwork = .empty, bikeAvailability: BikeAvailability? = nil,
                      onPreliminary: (@Sendable ([TransitTrip]) -> Void)? = nil) -> [TransitTrip] {
+        let trips = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, estimates: estimates,
+                            at: date, bikeNetwork: bikeNetwork, bikeAvailability: bikeAvailability, onPreliminary: onPreliminary)
+        // Once the metro has closed, its first trains of the morning: planned as of then, and timed from now.
+        func byMetro(_ trip: TransitTrip) -> Bool { trip.rides.contains { $0.route.mode != .bus } }
+        guard !Task.isCancelled, !trips.contains(where: byMetro),
+              let opening = metadata.metro.morningOpening(near: origin, within: 5_000, at: date) else { return trips }
+        let morning = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, at: opening)
+            .filter(byMetro).map { trip in
+                trip.replacingRides(trip.rides.map { ride in
+                    guard ride.route.mode != .bus else { return ride }
+                    var ride = ride
+                    ride.railService = metadata.metro.combinedService(routeID: ride.route.id, direction: ride.direction,
+                        from: ride.boarding.stationID, to: ride.alighting.stationID, at: date)
+                    return ride
+                })
+            }
+        guard !morning.isEmpty else { return trips }
+        let unique = Dictionary((trips + morning).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return Self.balanced(TripRanking.recommended(Array(unique.values), estimates: estimates, at: date, preferences: preferences,
+                                                     limit: unique.count, diverse: false), limit: limit)
+    }
+    private func planned(from origin: Coordinate, to destination: Coordinate, maximumWalk: Double, limit: Int,
+                         preferences: LiveSettings.Planning, estimates: EstimateFeed = .init(), at date: Date,
+                         bikeNetwork: BikeNetwork = .empty, bikeAvailability: BikeAvailability? = nil,
+                         onPreliminary: (@Sendable ([TransitTrip]) -> Void)? = nil) -> [TransitTrip] {
         guard RegionCatalog.shared.sharedRegion(origin, destination) != nil, maximumWalk > 0, limit > 0 else { return [] }
         let profile = ProcessInfo.processInfo.environment["BUS_PLANNING_PROFILE"] == "1"
         let began = ProcessInfo.processInfo.systemUptime

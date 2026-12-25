@@ -217,7 +217,43 @@ public struct MetroNetwork: Codable, Sendable {
         guard let pattern = pattern(routeID, direction: direction) else { return nil }
         let window = BusServiceWindow(first: pattern.firstDeparture, last: pattern.lastDeparture)
         let headway = activeHeadway(pattern, at: date).map { BusHeadway(lowerSeconds: $0.lower, upperSeconds: $0.upper) }
-        return BusDayService(window: window, headway: headway)
+        return BusDayService(window: window, headway: headway, atStop: true)
+    }
+    /// The first trains of the next morning from `from`, in minutes from the midnight before `date`, when nothing runs
+    /// from there any more and service begins within eight hours. Only the first is published; the rest follow at that
+    /// hour's headway. Given for today and tomorrow, so that they also hold for someone setting out after midnight.
+    func morningDepartures(lineID: String, direction: String, from: String, to: String?, at date: Date) -> [Int] {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let midnight = calendar.startOfDay(for: date), now = BusServiceWindow.secondsOfDay(at: date) / 60
+        var best: (first: Int, headway: Double)?
+        for candidate in patterns where candidate.lineID == lineID && candidate.direction == direction {
+            guard let start = candidate.stationIDs.firstIndex(of: from), start < candidate.stationIDs.count - 1 else { continue }
+            if let to { guard let end = candidate.stationIDs.firstIndex(of: to), end > start else { continue } }
+            guard let window = boardingWindow(routeID: candidate.id, direction: direction, stationID: from),
+                  !isOperating(routeID: candidate.id, direction: direction, stationID: from, at: date) else { return [] }
+            let first = window.firstMinute + (Double(window.firstMinute) < now ? 1440 : 0)
+            guard Double(first) - now <= 480,
+                  let headway = activeHeadway(candidate, at: midnight.addingTimeInterval(Double(first) * 60 + 60)) else { continue }
+            if best.map({ first < $0.first }) ?? true { best = (first, headway.upper / 60) }
+        }
+        guard let best else { return [] }
+        let trains = stride(from: Double(best.first), through: Double(best.first) + 120, by: max(1, best.headway)).map { Int($0.rounded(.up)) }
+        return best.first >= 1440 ? trains.map { $0 - 1440 } + trains : trains
+    }
+    /// When the first train of the morning leaves near a place, if the metro there has closed for the night.
+    func morningOpening(near place: Coordinate, within meters: Double, at date: Date) -> Date? {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let midnight = calendar.startOfDay(for: date), now = BusServiceWindow.secondsOfDay(at: date) / 60
+        let near = Set(stations.filter { $0.coordinate.distance(to: place) <= meters }.map(\.id))
+        guard !near.isEmpty else { return nil }
+        let firsts = patterns.flatMap { pattern in
+            pattern.stationIDs.dropLast().filter(near.contains).compactMap { id -> Int? in
+                guard let window = boardingWindow(routeID: pattern.id, direction: pattern.direction, stationID: id) else { return nil }
+                return window.firstMinute + (Double(window.firstMinute) < now ? 1440 : 0)
+            }
+        }
+        guard let first = firsts.min(), Double(first) - now <= 480 else { return nil }
+        return midnight.addingTimeInterval(Double(first) * 60)
     }
     /// Every train that can actually take the rider from `from` to `to` counts, not only the
     /// planned pattern: on a trunk shared by full-length and short-turn services the combined
@@ -227,21 +263,30 @@ public struct MetroNetwork: Codable, Sendable {
     public func combinedService(routeID: String, direction: String, from: String, to: String? = nil, at date: Date) -> BusDayService? {
         guard let base = pattern(routeID, direction: direction) else { return nil }
         var lowerRate = 0.0, upperRate = 0.0
+        // The hours of this platform: from its first train to its last, whichever service runs it.
+        var hours: (first: Int, last: Int)?
         for candidate in patterns where candidate.lineID == base.lineID && candidate.direction == direction {
             guard let start = candidate.stationIDs.firstIndex(of: from), start < candidate.stationIDs.count - 1 else { continue }
             if let to { guard let end = candidate.stationIDs.firstIndex(of: to), end > start else { continue } }
-            guard isOperating(routeID: candidate.id, direction: direction, stationID: from, at: date),
-                  let headway = activeHeadway(candidate, at: date) else { continue }
+            guard let headway = activeHeadway(candidate, at: date),
+                  let own = boardingWindow(routeID: candidate.id, direction: direction, stationID: from) else { continue }
+            guard isOperating(own, stationID: from, direction: direction, at: date) else { continue }
+            let last = own.lastMinute + (own.lastMinute <= own.firstMinute ? 1440 : 0)
+            hours = (min(hours?.first ?? own.firstMinute, own.firstMinute), max(hours?.last ?? last, last))
             lowerRate += 1 / headway.lower; upperRate += 1 / headway.upper
         }
-        let window = BusServiceWindow(first: base.firstDeparture, last: base.lastDeparture)
+        func clock(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60 % 24, minute % 60) }
+        let window = hours.flatMap { BusServiceWindow(first: clock($0.first), last: clock($0.last)) }
         // Published departures say when the trains leave, which beats how often they do.
         if hasTimetable(stationID: from, direction: direction) {
             let headway = activeHeadway(base, at: date).map { BusHeadway(lowerSeconds: $0.lower, upperSeconds: $0.upper) }
-            return BusDayService(window: window, headway: headway, departures: departures(stationID: from, direction: direction, at: date))
+            return BusDayService(window: window, headway: headway, departures: departures(stationID: from, direction: direction, at: date), atStop: true)
         }
-        guard lowerRate > 0, upperRate > 0 else { return BusDayService(window: window, headway: nil) }
-        return BusDayService(window: window, headway: BusHeadway(lowerSeconds: 1 / lowerRate, upperSeconds: 1 / upperRate))
+        guard lowerRate > 0, upperRate > 0 else {
+            return BusDayService(window: window, headway: nil,
+                departures: morningDepartures(lineID: base.lineID, direction: direction, from: from, to: to, at: date), atStop: true)
+        }
+        return BusDayService(window: window, headway: BusHeadway(lowerSeconds: 1 / lowerRate, upperSeconds: 1 / upperRate), atStop: true)
     }
     /// Expected platform wait for a rider arriving at a random moment: half the headway on
     /// average, never more than one full headway. Rounded to whole minutes for display.
@@ -263,6 +308,9 @@ public struct MetroNetwork: Codable, Sendable {
     /// Do not propose overnight waiting as an ordinary available metro connection.
     public func isOperating(routeID: String, direction: String, stationID: String, at date: Date) -> Bool {
         guard let window = boardingWindow(routeID: routeID, direction: direction, stationID: stationID) else { return false }
+        return isOperating(window, stationID: stationID, direction: direction, at: date)
+    }
+    private func isOperating(_ window: BusServiceWindow, stationID: String, direction: String, at date: Date) -> Bool {
         let t = BusServiceWindow.secondsOfDay(at: date), first = Double(window.firstMinute * 60), last = Double(window.lastMinute * 60)
         guard first <= last ? t >= first && t <= last : t >= first || t <= last else { return false }
         guard hasTimetable(stationID: stationID, direction: direction) else { return true }

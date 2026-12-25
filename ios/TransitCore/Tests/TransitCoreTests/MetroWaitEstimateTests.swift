@@ -19,6 +19,40 @@ final class MetroWaitEstimateTests: XCTestCase {
         return try XCTUnwrap(trips.first { $0.rides.count == 1 }?.rides.first)
     }
 
+    private let station = Coordinate(latitude: 25.0478, longitude: 121.5170), neihu = Coordinate(latitude: 25.0837, longitude: 121.5944)
+    private func trips(at date: Date) throws -> [(trip: TransitTrip, timing: JourneyDuration)] {
+        var metadata = TransitMetadata(); try network().attach(to: &metadata)
+        return MultimodalPlanner(metadata: metadata).plan(from: station, to: neihu, at: date).map {
+            ($0, JourneyDuration(assessment: TripRanking.assessment($0, estimates: .init(), at: date), riding: $0.rideSeconds))
+        }
+    }
+    func testAtNightTheFirstMetroOfTheMorningIsOffered() throws {
+        let metro = try network()
+        for time in ["00:42:00", "01:30:00", "03:00:00", "05:05:00"] {
+            let date = taipei("2026-10-07 " + time), found = try trips(at: date)
+            XCTAssertFalse(found.isEmpty, time)
+            for (trip, timing) in found {
+                XCTAssertEqual(timing.unknownWaits, 0); XCTAssertEqual(timing.strandedSeconds, 0, "\(time) \(trip.id)")
+                XCTAssertLessThan(timing.tripSeconds, 100 * 60, "The night at home is not part of the trip")
+                for (ride, clock) in zip(trip.rides, try XCTUnwrap(timing.rideTimes(walking: trip.planningWalkSeconds, riding: trip.rideSeconds))) {
+                    XCTAssertTrue(metro.isOperating(routeID: ride.route.id, direction: ride.direction, stationID: ride.boarding.stationID,
+                        at: date.addingTimeInterval(clock.board + 30)), "\(time): \(ride.route.name) is boarded before it opens")
+                }
+                // Less than an hour before the first train the wait is simply part of the trip.
+                guard time < "05" else { XCTAssertNil(timing.leaveBy(trip.rides)); continue }
+                let leave = try XCTUnwrap(timing.leaveBy(trip.rides))
+                XCTAssertGreaterThan(leave, taipei("2026-10-07 05:00:00")); XCTAssertLessThan(leave, taipei("2026-10-07 06:30:00"))
+            }
+        }
+    }
+    func testByDayAndBeforeTheLastTrainNothingIsPutOffToTheMorning() throws {
+        for time in ["2026-10-07 08:00:00", "2026-10-07 14:00:00", "2026-10-07 23:30:00"] {
+            let found = try trips(at: taipei(time))
+            XCTAssertFalse(found.isEmpty)
+            for (_, timing) in found { XCTAssertEqual(timing.morningSeconds, 0); XCTAssertLessThan(timing.totalSeconds, 2 * 3_600) }
+        }
+    }
+
     func testPublishedZeroHeadwayMeansTheShortTurnIsNotRunning() throws {
         let metro = try network()
         // Weekday 23:30: the Beitou–Daan short turn is published with a 0-minute headway.

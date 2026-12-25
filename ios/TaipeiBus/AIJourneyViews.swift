@@ -1206,9 +1206,15 @@ struct TripConditionsBar: View {
             Text(warnings.joined(separator: "\n")).font(.caption).foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("assistant-trip-bike-issue")
         }
+        let leading = planner.options.first.flatMap { planner.duration($0, at: Date()) }
+        if let leading, leading.morningSeconds > 0 {
+            Text(AppText.text("捷運與公車已收班，先列出早上的班次。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("journey-morning-note")
+        }
         if let departure = planner.scheduledDeparture {
             // Between about 1:00 and 5:00 almost nothing runs; say so instead of leaving 待確認 unexplained.
-            if (1..<5).contains(AssistantJourneyRequest.calendar.component(.hour, from: departure)) {
+            if (1..<5).contains(AssistantJourneyRequest.calendar.component(.hour, from: departure)), leading.map({ $0.unknownWaits > 0 }) ?? true {
                 Text(AppText.text("這個時段公車與捷運大多已停駛，時間無法確認；可以改晚一點出發。"))
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("journey-night-note")
