@@ -208,17 +208,18 @@ public enum FeedDecoder {
                 let name = text(row["nameZh"])
                 // Published path references can retain explicitly withdrawn platforms.
                 // Exclude that route's stop, while other active stops at the physical station remain available.
-                guard !["裁撤", "停用", "暫停使用", "暂停使用"].contains(where: name.contains) else { continue }
+                guard !["裁撤", "停用", "暫停使用", "暂停使用", "取消停靠"].contains(where: name.contains) else { continue }
                 let stationID = text(row["stopLocationId"]).isEmpty ? id : text(row["stopLocationId"])
                 var stop = BusStop(id: id, routeID: text(row["routeId"]), stationID: stationID,
                                    name: name, direction: text(row["goBack"]),
                                    sequence: Int(number(row["seqNo"]) ?? 0), coordinate: coordinate)
                 stop.englishName = text(row["nameEn"])
+                stop.isMarker = name.contains("虛擬站") || name.contains("不停靠")
                 metadata.stops[id] = stop
                 // Expressway routes list markers such as 「國道1號41Km(虛擬站不停靠)」 so the line can be drawn
                 // and timed. No bus stops there: the marker stays in the route's stop order but is never a
                 // station, so it cannot be searched, shown as a nearby stop, boarded, alighted or transferred at.
-                if name.contains("虛擬站") || name.contains("不停靠") { continue }
+                if stop.isMarker { continue }
                 // Taken out of the dictionary while it changes, so its arrays grow in place instead of
                 // being copied for every stop a busy station has.
                 var station = metadata.stations.removeValue(forKey: stationID)

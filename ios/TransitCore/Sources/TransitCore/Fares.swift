@@ -45,7 +45,7 @@ public enum FareClass: String, CaseIterable, Codable, Identifiable, Sendable {
 /// Official fares (MOTC TDX, bundled): the metro fare between stations and the electronic ticket fare of
 /// each bus route, per rider class, with the bus fare buffer zones. A trip's fare adds up its rides; metro
 /// rides one after another are one journey through the gates, and a direct metro↔bus transfer takes off
-/// the class's transfer discount. A TPASS 基北北桃 monthly pass covers both metro operators and the city
+/// the class's transfer discount. A TPASS 基北北桃 monthly pass covers these cities' metros and the city
 /// buses in the table. YouBike is not included.
 public struct FareTable: Sendable {
     struct Metro: Decodable, Sendable {
@@ -66,7 +66,9 @@ public struct FareTable: Sendable {
     public let updated: String
 
     /// The metro operators and, through the bus table, the city buses a TPASS 基北北桃 pass covers.
-    static let passOperators: Set<String> = ["TRTC", "NTMC"]
+    static let passOperators: Set<String> = ["TRTC", "NTMC", "TYMC", "NTDLRT", "NTALRT"]
+    /// The cities whose buses it covers beside those in the table; what one costs without it is not published.
+    static let passSources: Set<String> = ["tyn", "kel"]
 
     public static let shared: FareTable = {
         guard let url = Bundle.module.url(forResource: "fares", withExtension: "json"),
@@ -120,7 +122,8 @@ public struct FareTable: Sendable {
         return (price * sections, located)
     }
 
-    /// Whether a TPASS 基北北桃 pass covers a metro ride: Taipei Metro and New Taipei Metro, fare table or not.
+    /// Whether a TPASS 基北北桃 pass covers a metro ride: Taipei Metro, New Taipei Metro with its light rails, and the airport line,
+    /// fare table or not. Not the Maokong gondola.
     func passCovers(metro ride: TransitRide) -> Bool {
         let parts = ride.boarding.stationID.split(separator: ":")
         return parts.count == 3 && Self.passOperators.contains(String(parts[1]))
@@ -159,6 +162,8 @@ public struct FareTable: Sendable {
                 // stretches by its own list, so with it a train's price stays open.
                 let half = [.child, .elderly, .disabled].contains(fareClass)
                 units.append((.other, pass && train.kind.isLocal ? nil : train.fare.map { half ? ($0 + 1) / 2 : $0 }, true, index, index)); index += 1
+            } else if pass, ride.route.mode == .bus, Self.passSources.contains(ride.route.source) {
+                units.append((.bus, 0, true, index, index)); index += 1
             } else if ride.route.mode == .bus, let fare = busFare(ride, metadata: metadata, fareClass: fareClass) {
                 // Every route in the table is a Taipei or New Taipei city bus, which the pass covers.
                 units.append(pass ? (.bus, 0, true, index, index) : (.bus, fare.price, fare.located, index, index)); index += 1

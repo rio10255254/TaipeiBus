@@ -22,7 +22,7 @@ public struct TransitRide: Identifiable, Sendable {
     }
     public var boarding: BusStop { stops.first! }
     public var alighting: BusStop { stops.last! }
-    public var stopCount: Int { stops.count - 1 }
+    public var stopCount: Int { stops.dropFirst().reduce(0) { $1.isMarker ? $0 : $0 + 1 } }
 }
 
 public struct TransitTrip: Identifiable, Sendable {

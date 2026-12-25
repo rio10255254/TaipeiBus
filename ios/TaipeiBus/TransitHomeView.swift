@@ -2197,7 +2197,7 @@ private struct FareSettingsView: View {
             Section {
                 Toggle(AppText.text("使用 TPASS 月票"), isOn: $model.tpassOn).accessibilityIdentifier("tpass-toggle")
             } footer: {
-                Text(AppText.text("基北北桃 TPASS 涵蓋臺北捷運、新北捷運與雙北市區公車，這些路段不另計車資。"))
+                Text(AppText.text("基北北桃 TPASS 涵蓋臺北捷運、新北捷運與輕軌、機場捷運，以及四市的市區公車，這些路段不另計車資。貓空纜車需另外付費。"))
             }
         }
         .navigationTitle(AppText.text("車資")).navigationBarTitleDisplayMode(.inline)
@@ -2225,10 +2225,10 @@ private struct DataSourcesView: View {
             } header: { SectionHeader(title: AppText.text("捷運"), symbol: "tram.fill", color: .red) }
             Section {
                 Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，未含誤點；搭乘前請以車站公告為準。"))
-                Text(AppText.text("高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX。"))
-                Text(AppText.text("臺中市公車的路線、站牌與發車時刻來自交通部 TDX，內建於 App，沒有即時位置；沒公布回程時刻的路線以去程班距推估。"))
+                Text(AppText.text("機場捷運、淡海與安坑輕軌、貓空纜車、高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX。"))
+                Text(AppText.text("臺中市、桃園市與基隆市公車的路線、站牌與發車時刻來自交通部 TDX，內建於 App，沒有即時位置；沒公布回程時刻的路線以去程班距推估。"))
                 Link(AppText.text("台鐵開放資料"), destination: URL(string: "https://ods.railway.gov.tw/tra-ods-web/ods")!)
-            } header: { SectionHeader(title: AppText.text("火車與中南部運輸"), symbol: "train.side.front.car", color: .orange) }
+            } header: { SectionHeader(title: AppText.text("火車與其他城市運輸"), symbol: "train.side.front.car", color: .orange) }
             Section {
                 Text(AppText.text("YouBike 站點內建於 App，含臺北市與新北市。App 使用期間會預先載入兩市公開的車輛與空位資料，供自行車路線比較，並保留近期報告供再次開啟使用。臺北市資料約每分鐘更新，新北市約每 5 分鐘；實際借還以現場為準。"))
                 Text(AppText.text("路線規劃會在借車站有車、還車站有空位時才提出 YouBike 方案；沒有即時車位資料就不提出。"))

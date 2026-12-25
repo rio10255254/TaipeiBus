@@ -5,6 +5,9 @@ import Foundation
 public enum TrainStyle: Int, CaseIterable, Sendable {
     case taipei, wenhu, circular, sanying, kaohsiung, kaohsiungTram, taichung
     case highSpeed, express3000, tilting, express, commuter, coach
+    case airportCommuter, airportExpress, danhai, ankeng
+    /// Low-floor trams in short sections, 台灣車輛's and CAF's alike.
+    var isTram: Bool { self == .kaohsiungTram || self == .danhai || self == .ankeng }
 
     public static func of(lineID: String, kind: RailTrainKind? = nil) -> TrainStyle {
         switch kind {
@@ -20,6 +23,10 @@ public enum TrainStyle: Int, CaseIterable, Sendable {
         if lineID.contains(":TRTC:") { return .taipei }
         if lineID.hasSuffix("NTMC:Y") { return .circular }
         if lineID.hasSuffix("NTMC:LB") { return .sanying }
+        if lineID.hasSuffix("TYMC:AE") { return .airportExpress }
+        if lineID.contains(":TYMC:") { return .airportCommuter }
+        if lineID.contains(":NTDLRT:") { return .danhai }
+        if lineID.contains(":NTALRT:") { return .ankeng }
         if lineID.contains(":KLRT:") { return .kaohsiungTram }
         if lineID.contains(":TMRT:") { return .taichung }
         return lineID.contains(":KRTC:") ? .kaohsiung : .taipei
@@ -36,6 +43,9 @@ public enum TrainStyle: Int, CaseIterable, Sendable {
         case .sanying: .init(cars: 2, cab: 20, middle: 20, width: 2.65, height: 3.6)
         case .kaohsiung: .init(cars: 3, cab: 21.95, middle: 21.56, width: 3.15, height: 3.7)
         case .kaohsiungTram: .init(cars: 5, cab: 8.4, middle: 5.8, width: 2.65, height: 3.55)
+        case .airportCommuter: .init(cars: 4, cab: 20.78, middle: 20.25, width: 3.03, height: 3.75)
+        case .airportExpress: .init(cars: 5, cab: 20.78, middle: 20.25, width: 3.03, height: 3.75)
+        case .danhai, .ankeng: .init(cars: 5, cab: 8.3, middle: 6, width: 2.65, height: 3.6)
         case .taichung: .init(cars: 2, cab: 22.17, middle: 22.17, width: 2.98, height: 3.78)
         case .highSpeed: .init(cars: 12, cab: 27, middle: 25, width: 3.38, height: 3.65)
         case .express3000: .init(cars: 12, cab: 20.6, middle: 19.9, width: 2.87, height: 3.85)
@@ -90,8 +100,8 @@ private struct Car {
     init(style: TrainStyle, cab: Bool) {
         self.style = style; self.cab = cab
         let size = style.size
-        gap = style == .kaohsiungTram ? 0.35 : style == .highSpeed ? 0.3 : 0.55
-        half = size.width / 2; top = size.height; floor = style == .kaohsiungTram ? 0.28 : style == .highSpeed ? 0.42 : style == .wenhu ? 0.62 : 0.85
+        gap = style.isTram ? 0.35 : style == .highSpeed ? 0.3 : 0.55
+        half = size.width / 2; top = size.height; floor = style.isTram ? 0.28 : style == .highSpeed ? 0.42 : style == .wenhu ? 0.62 : 0.85
         let long = (cab ? size.cab : size.middle)
         back = -long / 2 + gap / 2
         let ahead: Double = switch style {
@@ -99,7 +109,8 @@ private struct Car {
         case .express3000: 3.6
         case .tilting: 3.2
         case .circular, .sanying: 1.7
-        case .taichung, .kaohsiungTram: 1.5
+        case .taichung, .kaohsiungTram, .danhai, .ankeng: 1.5
+        case .airportCommuter, .airportExpress: 1.2
         case .commuter: 0.9
         case .taipei, .kaohsiung: 0.8
         case .wenhu: 0.35
@@ -134,6 +145,17 @@ private struct Car {
         case .kaohsiungTram:
             let green: Ink = (0.07, 0.30, 0.25)
             return t > 0.35 && z > 1.5 ? green : z > 3.05 && !roof ? green : roof ? (0.88, 0.90, 0.89) : white
+        case .airportCommuter, .airportExpress:
+            // Named after the whistling thrush: the ordinary train in blue, the express in purple.
+            let colour: Ink = style == .airportCommuter ? (0.00, 0.34, 0.72) : (0.48, 0.24, 0.64)
+            if t > 0.3 { return z > 1.6 ? black : z > 1.1 ? colour : steel }
+            return roof ? (0.77, 0.79, 0.81) : z > 3.05 || z > 1.16 && z < 1.58 ? colour : steel
+        case .danhai:
+            let water: Ink = (0.20, 0.62, 0.82)
+            return t > 0.35 && z > 1.5 || z > 3.05 && !roof ? water : roof ? (0.88, 0.90, 0.91) : z < 1.02 ? water : white
+        case .ankeng:
+            let olive: Ink = (0.62, 0.57, 0.37)
+            return t > 0.35 && z > 1.5 || z > 3.05 && !roof ? olive : roof ? (0.89, 0.89, 0.88) : z < 1.02 ? olive : white
         case .taichung:
             let green: Ink = (0.49, 0.74, 0.12)
             if t > 0.3 { return z > 3.1 ? black : z > 1.2 ? (t > 0.75 ? black : green) : white }
@@ -196,6 +218,8 @@ private struct Car {
         case .sanying: return [1.30, 1.5, 3.02]
         case .kaohsiung: return [1.18, 1.62, 3.0]
         case .kaohsiungTram: return [1.5]
+        case .danhai, .ankeng: return [1.02, 1.5, 3.05]
+        case .airportCommuter, .airportExpress: return [1.16, 1.58, 3.05]
         case .taichung: return [1.12, 1.28, 3.02]
         case .highSpeed: return [1.10, 1.52, 1.62, 2.3]
         case .express3000: return [1.45, 2.3]
@@ -223,7 +247,8 @@ private struct Car {
         case .express3000: return (1 - 0.05 * t - 0.30 * pow(t, 3), 1 - 0.10 * t - 0.42 * pow(t, 2.4), floor - 0.35 * t)
         case .tilting: return (1 - 0.06 * t - 0.26 * pow(t, 3), 1 - 0.12 * t - 0.30 * pow(t, 2), floor - 0.35 * t)
         case .circular, .sanying: return (1 - 0.04 * t - 0.12 * pow(t, 3), 1 - 0.04 * t - 0.20 * pow(t, 2.5), floor - 0.30 * t)
-        case .taichung, .kaohsiungTram: return (1 - 0.03 * t - 0.12 * pow(t, 3), 1 - 0.03 * t - 0.16 * pow(t, 2.5), floor - (style == .taichung ? 0.35 : 0.05) * t)
+        case .airportCommuter, .airportExpress: return (1 - 0.04 * t - 0.10 * pow(t, 3), 1 - 0.03 * t - 0.12 * pow(t, 2.5), floor - 0.30 * t)
+        case .taichung, .kaohsiungTram, .danhai, .ankeng: return (1 - 0.03 * t - 0.12 * pow(t, 3), 1 - 0.03 * t - 0.16 * pow(t, 2.5), floor - (style == .taichung ? 0.35 : 0.05) * t)
         case .commuter: return (1 - 0.02 * t - 0.10 * pow(t, 3), 1 - 0.02 * t - 0.06 * pow(t, 2), floor - 0.35 * t)
         case .taipei, .kaohsiung: return (1 - 0.05 * t, 1 - 0.025 * t, floor - 0.25 * t)
         case .wenhu, .express, .coach: return (1 - 0.04 * t, 1 - 0.03 * t, floor - 0.1 * t)
@@ -234,7 +259,7 @@ private struct Car {
         switch style {
         case .highSpeed: 0
         case .express3000, .tilting: 0.5
-        case .circular, .sanying, .taichung, .kaohsiungTram: 0.75
+        case .circular, .sanying, .taichung, .kaohsiungTram, .danhai, .ankeng, .airportCommuter, .airportExpress: 0.75
         case .commuter: 0.35
         case .taipei, .kaohsiung: 0.38
         default: 0.12
@@ -302,7 +327,7 @@ private struct Car {
         let outline = section()
         // Running gear, hidden behind skirts on the trams and the high-speed trains.
         let long = front - back
-        if style == .kaohsiungTram || style == .highSpeed {
+        if style.isTram || style == .highSpeed {
             box(x: -half * 0.86...half * 0.86, y: back + 0.3...front - 0.1, z: 0.12...floor + 0.1, Self.under)
         } else {
             box(x: -half * 0.80...half * 0.80, y: back + long * 0.36...front - long * 0.34, z: 0.42...floor + 0.05, Self.under)
@@ -366,7 +391,11 @@ private struct Car {
             mask([(w * 0.93, 1.72), (w * 0.95, 3.12), (w * 0.78, 3.48), (0, 3.56), (0, 1.30), (w * 0.45, 1.36)], Self.black, proud: 0.04)
             mask([(w * 0.80, 1.98), (w * 0.84, 3.05), (w * 0.70, 3.24), (0, 3.28), (0, 1.90)], Self.glass, glass: true, proud: 0.06)
             lamps(x: w * 0.80, z: 1.30, width: 0.26, height: 0.32)
-        case .kaohsiungTram:
+        case .airportCommuter, .airportExpress:
+            mask([(w * 0.90, 1.70), (w * 0.94, 2.05), (w * 0.93, 3.15), (w * 0.76, 3.46), (0, 3.54), (0, 1.58)], Self.black, proud: 0.04)
+            mask([(w * 0.78, 1.95), (w * 0.83, 2.20), (w * 0.82, 3.02), (w * 0.68, 3.22), (0, 3.26), (0, 1.90)], Self.glass, glass: true, proud: 0.06)
+            lamps(x: w * 0.76, z: 1.34, width: 0.42, height: 0.2)
+        case .kaohsiungTram, .danhai, .ankeng:
             mask([(w * 0.84, 1.30), (w * 0.92, 1.60), (w * 0.92, 3.10), (w * 0.72, 3.40), (0, 3.44), (0, 1.30)], Self.black, proud: 0.04)
             mask([(w * 0.80, 1.55), (w * 0.84, 2.92), (0, 2.96), (0, 1.55)], Self.glass, glass: true, proud: 0.06)
             lamps(x: w * 0.72, z: 1.02, width: 0.36)
@@ -402,7 +431,9 @@ private struct Car {
         case .wenhu: Plan(doors: [0.27, 0.73], width: 1.7, ink: (0.93, 0.94, 0.95), sill: 1.68, head: 2.95)
         case .circular, .sanying: Plan(doors: [0.2, 0.5, 0.8], width: 1.6, ink: (0.86, 0.88, 0.89), sill: 1.70, head: 2.88)
         case .taichung: Plan(doors: [0.12, 0.37, 0.63, 0.88], width: 1.6, ink: (0.70, 0.72, 0.74), sill: 1.72, head: 2.92)
-        case .kaohsiungTram: Plan(doors: cab ? [0.62] : [0.5], width: 1.5, ink: (0.07, 0.30, 0.25), sill: 1.15, head: 2.98)
+        case .airportCommuter, .airportExpress: Plan(doors: [0.18, 0.5, 0.82], width: 1.5, ink: (0.70, 0.72, 0.74), sill: 1.76, head: 2.90)
+        case .kaohsiungTram, .danhai, .ankeng:
+            Plan(doors: cab ? [0.62] : [0.5], width: 1.5, ink: style == .danhai ? (0.12, 0.44, 0.62) : style == .ankeng ? (0.45, 0.41, 0.26) : (0.07, 0.30, 0.25), sill: 1.15, head: 2.98)
         case .commuter: Plan(doors: [0.16, 0.5, 0.84], width: 1.5, ink: (0.68, 0.70, 0.73), sill: 1.80, head: 2.80)
         case .highSpeed: Plan(doors: cab ? [0.05] : [0.04, 0.96], width: 0.9, ink: (0.90, 0.91, 0.91), sill: 1.95, head: 2.55)
         case .express3000, .tilting, .express: Plan(doors: cab ? [0.07] : [0.06, 0.94], width: 0.9, ink: (0.86, 0.87, 0.88), sill: 1.85, head: 2.65)
@@ -417,7 +448,7 @@ private struct Car {
         case .highSpeed: (pane, gap) = (0.62, 0.42)
         case .express3000, .tilting, .express, .coach: (pane, gap) = (1.15, 0.5)
         case .commuter: (pane, gap) = (1.3, 0.25)
-        case .kaohsiungTram: (pane, gap) = (1.9, 0.06)
+        case .kaohsiungTram, .danhai, .ankeng: (pane, gap) = (1.9, 0.06)
         default: (pane, gap) = (1.45, 0.14)
         }
         var edges = [back + 0.45]
@@ -445,7 +476,7 @@ private struct Car {
                 for (low, high) in zip(marks, marks.dropFirst()) {
                     let body = paint((low + high) / 2, ahead: 0, roof: false)
                     side((middle - leaf / 2 + 0.01)...(middle + leaf / 2 - 0.01), low...high,
-                         style == .kaohsiungTram || style == .coach ? door : (body.0 * 0.92, body.1 * 0.92, body.2 * 0.92), proud: 0.03, slide: slide)
+                         style.isTram || style == .coach ? door : (body.0 * 0.92, body.1 * 0.92, body.2 * 0.92), proud: 0.03, slide: slide)
                 }
                 side((middle - leaf * 0.32)...(middle + leaf * 0.32), (double ? sill - 0.25 : sill)...head, Self.glass, cabin: true, proud: 0.042, slide: slide)
             }
@@ -465,7 +496,7 @@ private struct Car {
         case .highSpeed:
             // Two low air conditioning humps; every third car would carry a pantograph, left out as too fine to see.
             for y in [middle - long * 0.26, middle + long * 0.22] { box(x: -0.75...0.75, y: y - 1.6...y + 1.6, z: top - 0.06...top + 0.10, (0.86, 0.87, 0.88)) }
-        case .kaohsiungTram:
+        case .kaohsiungTram, .danhai, .ankeng:
             box(x: -0.95...0.95, y: back + 0.5...front - (cab ? 2.2 : 0.5), z: top - 0.06...top + 0.26, (0.80, 0.82, 0.82))
         case .wenhu:
             box(x: -0.62...0.62, y: middle - 1.6...middle + 1.6, z: top - 0.05...top + 0.12, (0.86, 0.87, 0.88))

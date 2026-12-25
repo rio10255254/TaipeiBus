@@ -56,14 +56,24 @@ final class MetroWaitEstimateTests: XCTestCase {
         let metro = try network(), day = taipei("2026-10-07 00:00:00")
         for line in metro.lines {
             let pattern = try XCTUnwrap(metro.patterns.first { $0.lineID == line.id }), from = pattern.stationIDs[0]
-            let window = try XCTUnwrap(metro.boardingWindow(routeID: pattern.id, direction: pattern.direction, stationID: from))
-            // Ten minutes before the last train, with half an hour to walk.
-            let date = day.addingTimeInterval(Double(window.lastMinute * 60) - 600)
+            // The last train of any kind: the airport line's last ones stop short of the end.
+            let last = try XCTUnwrap(metro.patterns.filter { $0.lineID == line.id && $0.direction == pattern.direction && $0.stationIDs.dropLast().contains(from) }
+                .compactMap { metro.boardingWindow(routeID: $0.id, direction: $0.direction, stationID: from)?.lastMinute }.max { ($0 < 180 ? $0 + 1_440 : $0) < ($1 < 180 ? $1 + 1_440 : $1) })
+            // Ten minutes before it, with half an hour to walk.
+            let date = day.addingTimeInterval(Double(last * 60) - 600)
             let service = metro.combinedService(routeID: pattern.id, direction: pattern.direction, from: from, to: pattern.stationIDs[1], at: date.addingTimeInterval(1_800))
             let timing = TripRanking.assess(riding: [120], walking: [1_800, 0], arrivals: [nil], services: [service], at: date)
             XCTAssertEqual(timing.unknownWaits, 0, line.id)
-            XCTAssertGreaterThan(timing.waits[0].seconds, 3 * 3_600, line.id); XCTAssertLessThan(timing.waits[0].seconds, 9 * 3_600, line.id)
+            XCTAssertGreaterThan(timing.waits[0].seconds, 3 * 3_600, line.id); XCTAssertLessThan(timing.waits[0].seconds, (line.mode == .gondola ? 12 : 9) * 3_600, line.id)
         }
+    }
+    func testTheEarlyTrainToTheAirportIsOfferedAtNight() throws {
+        var metadata = TransitMetadata(); try network().attach(to: &metadata)
+        let date = taipei("2026-10-07 02:00:00")
+        let best = try XCTUnwrap(MultimodalPlanner(metadata: metadata).plan(from: station, to: .init(latitude: 25.0806, longitude: 121.2386), at: date).first)
+        XCTAssertEqual(best.rides.map(\.route.parentID), ["metro:TYMC:AE"])
+        let timing = JourneyDuration(assessment: TripRanking.assessment(best, estimates: .init(), at: date), riding: best.rideSeconds)
+        XCTAssertLessThan(try XCTUnwrap(timing.leaveBy(best.rides)), taipei("2026-10-07 05:30:00"), "The first express leaves at 05:30")
     }
     func testByDayAndBeforeTheLastTrainNothingIsPutOffToTheMorning() throws {
         for time in ["2026-10-07 08:00:00", "2026-10-07 14:00:00", "2026-10-07 23:30:00"] {

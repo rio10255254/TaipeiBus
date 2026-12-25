@@ -40,10 +40,11 @@ def metro_table(rows):
     return {'stations': codes, 'classes': classes, 'matrices': matrices}
 
 def add_regional(path, raw):
-    """Adds the Kaohsiung and Taichung metros from their own snapshot to an existing table."""
+    """Adds the metros of a collect-rail-data.py snapshot (the south, or the airport line and light rails) to an existing table."""
     table = json.loads(path.read_text(encoding='utf-8'))
     data = json.load(gzip.open(raw, 'rt', encoding='utf-8'))['data']
-    for operator in ('KRTC', 'KLRT', 'TMRT'):
+    for operator in ('KRTC', 'KLRT', 'TMRT', 'TYMC', 'NTDLRT', 'NTALRT', 'TRTCMG'):
+        if operator + '/ODFare' not in data: continue
         entry = metro_table(data[operator + '/ODFare']); table['metro'][operator] = entry
         print(operator, len(entry['stations']), 'stations', entry['classes'])
     path.write_text(json.dumps(table, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')

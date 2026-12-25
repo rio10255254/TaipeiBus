@@ -125,7 +125,8 @@ struct NativeBusMap: UIViewRepresentable {
         }
         /// The metro lines that matter right now: the selected train's line, a selected metro
         /// route, or the lines a planned trip rides. Every other line steps back.
-        private var metroFocusLines: Set<String> {
+        private var metroFocusLines: Set<String> { model.metadata.metro.sharingTrack(metroChosenLines) }
+        private var metroChosenLines: Set<String> {
             let metro = model.metadata.metro
             if let train = model.metroTrain(model.selectedTrainID), let pattern = metro.pattern(train.patternID, direction: train.direction) {
                 return [pattern.lineID]
@@ -765,11 +766,9 @@ struct NativeBusMap: UIViewRepresentable {
             let key = "\(network.generatedAt):\(network.stations.count):\(darkMode):\(AppLanguage.current):\(focusLines.sorted())"
             if key != lastMetroKey {
             lastMetroKey = key
-            var seen = Set<String>()
-            let lines = network.patterns.filter { $0.direction == "0" }.compactMap { pattern -> [MLNPolylineFeature]? in
-                // Operating branches remain visible; exact duplicate shapes are drawn once.
-                let signature = pattern.stationIDs.joined(separator: "|")
-                guard seen.insert(signature).inserted, let line = network.line(pattern.lineID) else { return nil }
+            // Branches each show; what runs on the same track is drawn once.
+            let lines = network.drawnPatterns.compactMap { pattern, _ -> [MLNPolylineFeature]? in
+                guard let line = network.line(pattern.lineID) else { return nil }
                 let color = RouteTint.mapHex(for: line.name, dark: darkMode)
                 // Viaduct pieces step back under their 3D deck at close street zoom.
                 let pieces = network.heightProfile(pattern)?.pieces(of: RouteLine(coordinates: pattern.coordinates))

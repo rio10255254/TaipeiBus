@@ -34,7 +34,8 @@ final class TrainModelTests: XCTestCase {
     }
     func testEachSystemHasItsOwnTrain() {
         let lines = ["metro:TRTC:R": TrainStyle.taipei, "metro:TRTC:BR": .wenhu, "metro:NTMC:Y": .circular, "metro:NTMC:LB": .sanying,
-                     "metro:KRTC:O": .kaohsiung, "metro:KLRT:C": .kaohsiungTram, "metro:TMRT:G": .taichung]
+                     "metro:KRTC:O": .kaohsiung, "metro:KLRT:C": .kaohsiungTram, "metro:TMRT:G": .taichung,
+                     "metro:TYMC:A": .airportCommuter, "metro:TYMC:AE": .airportExpress, "metro:NTDLRT:V": .danhai, "metro:NTALRT:K": .ankeng]
         for (line, style) in lines { XCTAssertEqual(TrainStyle.of(lineID: line), style, line) }
         XCTAssertEqual(TrainStyle.of(lineID: "rail:THSR", kind: .hsr), .highSpeed)
         XCTAssertEqual(TrainStyle.of(lineID: "rail:TRA", kind: .local), .commuter)

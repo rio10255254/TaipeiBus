@@ -99,7 +99,7 @@ extension MetroLevelsTests {
         let mesh = MetroStructureMesh.viaducts(network: metro, origin: origin, metersPerWorld: metersPerWorld) { _ in (1, 0, 0) }
         XCTAssertEqual(mesh.count % 3, 0)
         XCTAssertGreaterThan(mesh.count, 3_000)
-        XCTAssertLessThan(mesh.count * 48, 12_000_000, "Static mesh stays a few megabytes")
+        XCTAssertLessThan(mesh.count * 48, 14_000_000, "Static mesh stays a few megabytes")
         XCTAssertTrue(mesh.allSatisfy { $0.z >= -0.01 && $0.z < 40 }, "Viaducts are above ground")
         XCTAssertTrue(mesh.contains { $0.z == 0 }, "Piers reach the street")
         // Seen from above a deck is concrete with the line's colour only along its edges.

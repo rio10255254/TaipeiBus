@@ -47,7 +47,7 @@ def height(tags, south):
         return 9 + 4 * max(1, level)
     return 0.0
 
-SKIP = ('機廠', '袋狀軌', '袋形軌', '測試軌', '卸載軌', '機場捷運', 'Crossover')
+SKIP = ('機廠', '袋狀軌', '袋形軌', '測試軌', '卸載軌', 'Crossover')
 segments = []  # (a, b, height, bearing, name)
 for way in tracks['elements']:
     tags = way.get('tags', {})
@@ -123,7 +123,8 @@ def keyframes(samples, step, grade=0.05):
 # into 高鐵臺中站 carries no tag at all.
 TMRT_DEPOT = next((s['coordinate']['latitude'], s['coordinate']['longitude']) for s in network['stations'] if s['name'] == '北屯總站')
 
-lines = {line['id']: line['name'] for line in network['lines']}
+# OpenStreetMap names the airport line's track once for both services.
+lines = {line['id']: line['name'].removesuffix('普通車').removesuffix('直達車') for line in network['lines']}
 profiles, audit = {}, {}
 STEP = 10.0
 for pattern in network['patterns']:
@@ -143,6 +144,8 @@ for pattern in network['patterns']:
         if ':TMRT:' in pattern['id'] and level == 0 and distance(point, TMRT_DEPOT) > 700: level = 13
         samples.append(level)
         distance_along += STEP
+    # The gondola hangs from its cable: it has no viaduct to draw.
+    if ':TRTCMG:' in pattern['id']: samples = [0.0] * len(samples)
     frames, coverage = keyframes(samples, STEP)
     key = pattern['id'] + '|' + pattern['direction']
     profiles[key] = frames

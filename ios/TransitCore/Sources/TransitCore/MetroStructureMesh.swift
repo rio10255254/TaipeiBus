@@ -40,7 +40,7 @@ public enum MetroStructureMesh {
             return false
         }
         var signatures = Set<String>()
-        for pattern in network.patterns where pattern.direction == "0" {
+        for (pattern, _) in network.drawnPatterns {
             guard signatures.insert(pattern.stationIDs.joined(separator: "|")).inserted,
                   let profile = network.heightProfile(pattern), let line = network.line(pattern.lineID),
                   let geometry = MetroPatternGeometry(pattern: pattern, profile: profile) else { continue }

@@ -1598,7 +1598,9 @@ final class TransitAppModel: ObservableObject {
         }.map(\.center)
         var points = [location.usableCoordinate, mapCenter].compactMap { $0 } + saved
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("TXG") }) { points += RegionCatalog.shared.regions.filter { $0.id == "taichung" }.map(\.center) }
+        points += RegionCatalog.shared.regions.filter { region in
+            RegionCatalog.shared.sources(.timetable, in: region).contains { source in ProcessInfo.processInfo.arguments.contains { $0.hasPrefix(source.idPrefix + "-") } }
+        }.map(\.center)
 #endif
         guard cityTask == nil, !metadata.routes.isEmpty,
               RegionCatalog.shared.timetables(around: points).contains(where: { !metadata.cities.contains($0.id) }) else { return }
@@ -1612,7 +1614,9 @@ final class TransitAppModel: ObservableObject {
         mapCenter = point
         addCitiesInBackground()
         let catalog = RegionCatalog.shared
-        let buses = catalog.region(at: point).map { !catalog.sources(.bus, in: $0).isEmpty } ?? false
+        // Taoyuan and Keelung are planned with Taipei, but only the buses that come from there report where they are.
+        let buses = catalog.region(at: point).map { !catalog.sources(.bus, in: $0).isEmpty } ?? false &&
+            (catalog.timetables(around: [point]).isEmpty || snapshot.vehicles.contains { $0.coordinate.distance(to: point) < 3_000 })
         if buses != mapShowsBuses { mapShowsBuses = buses }
         if stationBrowsing, stationBrowseCenter.map({ $0.distance(to: point) > 30 }) ?? true { stationBrowseCenter = point }
     }
@@ -1899,7 +1903,7 @@ final class TransitAppModel: ObservableObject {
     /// What the fare labels are worked out for, in Chinese for the voice assistant to say with them:
     /// 「悠遊卡學生票，已扣捷運公車轉乘優惠」, or 「TPASS 月票…」 when the pass is on.
     var fareDescription: String {
-        if tpassOn { return "TPASS 月票，雙北捷運與市區公車不另收費" }
+        if tpassOn { return "TPASS 月票，北北基桃的捷運、輕軌與市區公車不另收費" }
         return "悠遊卡\(fareClass.ticketName)，已扣捷運公車轉乘優惠"
     }
 
@@ -2243,7 +2247,7 @@ final class TransitAppModel: ObservableObject {
             if estimate.entering { return AppText.text("進站中") }
             return estimate.seconds < 45 ? AppText.text("即將進站") : AppText.text("約 %@ 分", max(1, Int((estimate.seconds / 60).rounded())))
         }
-        if let next = timetabledWait(stationID: ride.boarding.stationID, direction: ride.direction, at: date) { return AppText.minutes(next) }
+        if let next = timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date) { return AppText.minutes(next) }
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("營運時間外") }
         return AppText.text("約 %@ 分", max(1, Int((MetroNetwork.expectedWait(headway).typical / 60).rounded())))
     }
@@ -2252,7 +2256,7 @@ final class TransitAppModel: ObservableObject {
         if ride.train != nil { return brief ? AppText.text("依時刻表") : AppText.text("時刻表時間，未含誤點") }
         if metroArrival(ride, at: date) != nil { return AppText.text("官方下班列車") }
         if metroPlatformEstimate(ride, at: date) != nil { return brief ? AppText.text("進站推估") : AppText.text("依列車進站紀錄推估") }
-        if timetabledWait(stationID: ride.boarding.stationID, direction: ride.direction, at: date) != nil { return AppText.text("依時刻表") }
+        if timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date) != nil { return AppText.text("依時刻表") }
         if brief { return AppText.text("班距推估") }
         guard let headway = metroHeadway(ride, at: date) else { return AppText.text("依官方班距估計") }
         return AppText.text("班距推估") + " · " + metroFrequencyLabel(headway)
@@ -2269,14 +2273,14 @@ final class TransitAppModel: ObservableObject {
             if estimate.entering { return AppText.text("進站中") }
             return estimate.seconds < 45 ? AppText.text("即將進站") : AppText.text("約 %@ 分", max(1, Int((estimate.seconds / 60).rounded())))
         }
-        if let next = timetabledWait(stationID: stationID, direction: direction, at: date) { return AppText.minutes(next) }
+        if let next = timetabledWait(serviceID: serviceID, stationID: stationID, direction: direction, to: terminus, at: date) { return AppText.minutes(next) }
         guard let headway else { return AppText.text("營運時間外") }
         return metroFrequencyLabel(headway)
     }
-    /// Minutes to the next published departure, where the operator publishes them (高雄捷運, 輕軌).
-    private func timetabledWait(stationID: String, direction: String, at date: Date) -> Int? {
+    /// Minutes to the next published departure, where the operator publishes them (高雄捷運, 機場捷運, 輕軌).
+    private func timetabledWait(serviceID: String, stationID: String, direction: String, to: String?, at date: Date) -> Int? {
         let now = BusServiceWindow.secondsOfDay(at: date) / 60
-        guard let next = metadata.metro.departures(stationID: stationID, direction: direction, at: date).first(where: { Double($0) >= now }) else { return nil }
+        guard let next = metadata.metro.combinedService(routeID: serviceID, direction: direction, from: stationID, to: to, at: date)?.departures.first(where: { Double($0) >= now }) else { return nil }
         let wait = Int((Double(next) - now).rounded(.up)); return wait <= 90 ? wait : nil
     }
     /// The soonest arrival among a stop's bus routes, official or by the timetable, or nil when none is on its way.
@@ -2383,7 +2387,7 @@ final class TransitAppModel: ObservableObject {
         // Keep unmapped intermediate platforms in the list until a later known
         // platform is passed. Missing geometry must not silently remove a stop.
         let passed = planned.indices.filter { passedIDs.contains(planned[$0].id) }
-        return Array(planned.dropFirst((passed.max() ?? -1) + 1))
+        return planned.dropFirst((passed.max() ?? -1) + 1).filter { !$0.isMarker }
     }
     func onboardTimeLabel(_ bus: BusVehicle, ride: TransitRide, stopID: String, at date: Date) -> String {
         let display = arrivalDisplay(bus, stopID: stopID, at: date, onboard: true)
@@ -2470,7 +2474,7 @@ final class TransitAppModel: ObservableObject {
     }
     var upcomingStops: [StopProgress] {
         guard let vehicle = selectedVehicle else { return [] }
-        return metadata.journey(routeID: vehicle.routeID, direction: vehicle.direction)?.upcoming(vehicle: vehicle, at: Date()) ?? []
+        return metadata.journey(routeID: vehicle.routeID, direction: vehicle.direction)?.upcoming(vehicle: vehicle, at: Date()).filter { !$0.stop.isMarker } ?? []
     }
     func switchDirection() {
         guard let route = selectedRoute, let next = routeDirections.first(where: { $0 != direction }) else { return }

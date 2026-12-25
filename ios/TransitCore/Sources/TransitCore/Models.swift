@@ -1,13 +1,13 @@
 import Foundation
 
 public enum TransportMode: String, Codable, Sendable {
-    case bus, metro, lightRail, train, highSpeed
-    /// 捷運 and 輕軌: a frequent service one simply walks onto.
-    public var isMetro: Bool { self == .metro || self == .lightRail }
+    case bus, metro, lightRail, gondola, train, highSpeed
+    /// 捷運, 輕軌 and 貓空纜車: a frequent service one simply walks onto.
+    public var isMetro: Bool { self == .metro || self == .lightRail || self == .gondola }
     /// 台鐵 and 高鐵: one particular train of the timetable.
     public var isTrain: Bool { self == .train || self == .highSpeed }
     /// The SF Symbol of the vehicle.
-    public var symbol: String { self == .bus ? "bus.fill" : isTrain ? "train.side.front.car" : "tram.fill" }
+    public var symbol: String { self == .bus ? "bus.fill" : isTrain ? "train.side.front.car" : self == .gondola ? "cablecar.fill" : "tram.fill" }
 }
 
 public struct BusRoute: Identifiable, Sendable {
@@ -62,6 +62,8 @@ public struct BusStop: Identifiable, Sendable {
     public var englishName: String = ""
     public var mode: TransportMode = .bus
     public var serviceID: String = ""
+    /// A point of the route no bus stops at, such as 「國道1號41Km(虛擬站不停靠)」: it draws and times the line only.
+    public var isMarker = false
     public var localizedName: String { AppLanguage.current == .english && !englishName.isEmpty ? englishName : name }
     public var bilingualName: String { localizedName == name ? name : localizedName + "\n" + name }
 }
@@ -337,7 +339,19 @@ public struct StationArrival: Identifiable, Sendable {
     public static func rows(station: Station, metadata: TransitMetadata,
                             snapshot: TransitSnapshot, now: Date) -> [StationArrival] {
         var seen = Set<String>()
-        return station.stopIDs.compactMap { id -> StationArrival? in
+        // A train that runs only late at night (「往機場第一航廈」) has no row while others of its line go the same way;
+        // once none does, the line has one row that says so.
+        var shown = Set<String>()
+        let running = Dictionary(station.stopIDs.compactMap { metadata.stops[$0] }.filter { $0.mode.isMetro }.map { stop in
+            (stop.id, metadata.metro.isOperating(routeID: stop.serviceID, direction: stop.direction, stationID: station.id, at: now))
+        }, uniquingKeysWith: { a, _ in a })
+        let open = Set(running.filter(\.value).keys.compactMap { metadata.stops[$0].map { $0.routeID + ":" + $0.direction } })
+        let stopIDs = station.stopIDs.filter { id in
+            guard let runs = running[id], let stop = metadata.stops[id] else { return true }
+            let line = stop.routeID + ":" + stop.direction
+            return runs || !open.contains(line) && shown.insert(line).inserted
+        }
+        return stopIDs.compactMap { id -> StationArrival? in
             guard let stop = metadata.stops[id], seen.insert("\(stop.mode == .bus ? stop.routeID : stop.serviceID):\(stop.direction)").inserted else { return nil }
             let buses = snapshot.vehicles.compactMap { bus -> VehicleApproach? in
                 guard bus.parentRouteID == stop.routeID, bus.direction == stop.direction,

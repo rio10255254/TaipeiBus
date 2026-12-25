@@ -38,7 +38,7 @@ final class ScheduledTrainTests: XCTestCase {
             }
         }
         print("FASTEST", fastest.mapValues { Int($0) })
-        for (group, speed) in fastest { XCTAssertLessThan(speed, group == "hsr" ? 320 : group.hasPrefix("metro:KLRT") ? 75 : group.hasPrefix("metro") ? 100 : 160, group) }
+        for (group, speed) in fastest { XCTAssertLessThan(speed, group == "hsr" ? 320 : group.hasPrefix("metro:KLRT") ? 75 : group.hasPrefix("metro:TYMC") ? 115 : group.hasPrefix("metro") ? 100 : 160, group) }
     }
     func testKaohsiungsDeparturesBecomeWholeTrains() {
         let red = Self.board.trains.filter { $0.lineID == "metro:KRTC:R" && $0.direction == "0" }

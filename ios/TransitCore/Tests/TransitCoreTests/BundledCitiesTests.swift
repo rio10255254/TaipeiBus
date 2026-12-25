@@ -1,0 +1,60 @@
+#if os(macOS) || os(Linux)
+import XCTest
+@testable import TransitCore
+
+/// The timetables of 桃園 and 基隆 as they ship, beside the metro they lead to.
+final class BundledCitiesTests: XCTestCase {
+    private static let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("TaipeiBus")
+    /// The app's own reader is not part of the package.
+    private static func inflated(_ file: URL) throws -> Data {
+        let tool = Process(), output = Pipe(); tool.executableURL = URL(fileURLWithPath: "/usr/bin/env"); tool.arguments = ["gzip", "-dc", file.path]
+        tool.standardOutput = output; try tool.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile(); tool.waitUntilExit(); return data
+    }
+    private static func city(_ id: String) throws -> TransitMetadata {
+        var feeds: [String: Data] = [:]
+        for name in ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape"] {
+            feeds[name] = try inflated(app.appendingPathComponent("BusMetadata/\(id)/\(name).gz"))
+        }
+        return try FeedDecoder.metadata(sources: [(source: id, feeds: feeds)])
+    }
+    private static let circle: Result<TransitMetadata, Error> = Result {
+        var value = TransitMetadata(); try MetroNetwork(data: Data(contentsOf: app.appendingPathComponent("MetroNetwork.json"))).attach(to: &value)
+        return value.adding(try city("tyn"), id: "tyn").adding(try city("kel"), id: "kel")
+    }
+    private func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text + ":00+08:00")! }
+
+    func testBothCitiesHaveTheirRoutesStopsAndTimes() throws {
+        let value = try Self.circle.get()
+        for (source, routes, stations) in [("tyn", 440, 7_000), ("kel", 150, 900)] {
+            let own = value.routes.values.filter { $0.source == source }
+            XCTAssertGreaterThan(own.count, routes, source); XCTAssertTrue(own.allSatisfy(value.isTimetabled))
+            let prefix = try XCTUnwrap(RegionCatalog.shared.sources[source]).idPrefix
+            XCTAssertTrue(own.allSatisfy { $0.id.hasPrefix(prefix) })
+            XCTAssertGreaterThan(value.stations.keys.filter { $0.hasPrefix(prefix + "-") }.count, stations)
+            // A weekday has buses on nearly all of them, and the week of a holiday did not turn weekdays into weekends.
+            let running = own.filter { route in ["0", "1"].contains { direction in
+                guard let service = route.servicePlans[direction]?.service(at: at("2026-12-28T10:00")) else { return false }
+                return !service.rests && (!service.departures.isEmpty || service.headway != nil)
+            } }
+            XCTAssertGreaterThan(Double(running.count), Double(own.count) * 0.8, source)
+        }
+        XCTAssertFalse(value.routes.values.contains { $0.source == "kel" && $0.name.hasPrefix("0") }, "Internal numbers are not route names")
+    }
+    func testTripsWithinTheCitiesAndOnToTaipei() throws {
+        let value = try Self.circle.get(), planner = MultimodalPlanner(metadata: value), date = at("2026-12-28T10:00")
+        // 大溪老街 to 台北車站: a Taoyuan bus and then a metro.
+        let away = planner.plan(from: Coordinate(latitude: 24.8846, longitude: 121.2880), to: Coordinate(latitude: 25.0478, longitude: 121.5170), at: date)
+        XCTAssertTrue(away.contains { $0.rides.first?.route.source == "tyn" && $0.rides.last?.route.mode == .metro })
+        // 基隆車站 to 八斗子 by the city's own bus, with a time to wait from its timetable.
+        let harbour = try XCTUnwrap(planner.plan(from: Coordinate(latitude: 25.1318, longitude: 121.7397), to: Coordinate(latitude: 25.1405, longitude: 121.7950), at: date).first)
+        XCTAssertEqual(harbour.rides.map(\.route.source), ["kel"])
+        XCTAssertEqual(TripRanking.assessment(harbour, estimates: .init(), at: date).waits.first?.evidence, .timetable)
+        XCTAssertTrue((600...2_700).contains(harbour.rideSeconds[0]), "\(harbour.rideSeconds)")
+        // The pass of the four cities covers it; without the pass its price is not known.
+        XCTAssertEqual(FareTable.shared.estimate(harbour.rides, metadata: value, pass: true)?.total, 0)
+        XCTAssertNil(FareTable.shared.estimate(harbour.rides, metadata: value))
+    }
+}
+#endif

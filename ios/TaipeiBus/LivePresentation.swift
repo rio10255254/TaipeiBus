@@ -456,7 +456,9 @@ enum RouteTint {
     static func hex(for name: String) -> String {
         let metro = ["文湖線":"#b57a25", "板南線":"#0a59ae", "淡水信義線":"#d90023", "松山新店線":"#107547", "中和新蘆線":"#f5a818", "環狀線":"#fedb00", "三鶯線":"#47C1E1",
             "紅線":"#E20B65", "橘線":"#FAA73F", "環狀輕軌":"#5BA83B", "綠線":"#84BD00", "Red Line":"#E20B65", "Orange Line":"#FAA73F", "Circular Light Rail":"#5BA83B", "Green Line":"#84BD00",
-            "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1"]
+            "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1",
+            "機場捷運普通車":"#8246AF", "機場捷運直達車":"#8246AF", "淡海輕軌":"#E63A1E", "安坑輕軌":"#9E925E", "貓空纜車":"#4E8A3C",
+            "Airport MRT Commuter":"#8246AF", "Airport MRT Express":"#8246AF", "Danhai Light Rail":"#E63A1E", "Ankeng Light Rail":"#9E925E", "Maokong Gondola":"#4E8A3C"]
         if let color = metro[name] ?? train(name)?.color { return color }
         let value = name.trimmingCharacters(in: .whitespaces)
         let lower = value.lowercased()
@@ -480,7 +482,7 @@ enum RouteTint {
     }
     static func color(for name: String) -> Color { Color(liveHex: hex(for: name)) }
     static func darkInk(for name: String) -> Bool {
-        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line","橘線","綠線","Orange Line","Green Line"].contains(name)
+        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line","橘線","綠線","Orange Line","Green Line","安坑輕軌","Ankeng Light Rail"].contains(name)
     }
     static func signInk(for name: String) -> Color { darkInk(for: name) ? .black : .white }
     /// The route colour for text and lines on a sheet, lifted in dark mode to stay readable.

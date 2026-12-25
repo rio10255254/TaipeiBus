@@ -781,7 +781,7 @@ private struct BoardingVehicleRow: View {
     private var tracking: Bool { selected && model.following }
     private var nextStop: String? {
         model.metadata.journey(routeID: approach.vehicle.routeID, direction: approach.vehicle.direction)?
-            .upcoming(vehicle: approach.vehicle, at: date).first?.stop.localizedName
+            .upcoming(vehicle: approach.vehicle, at: date).first { !$0.stop.isMarker }?.stop.localizedName
     }
     var body: some View {
         Button {

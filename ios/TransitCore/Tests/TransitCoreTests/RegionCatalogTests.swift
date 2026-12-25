@@ -33,8 +33,14 @@ final class RegionCatalogTests: XCTestCase {
         for (latitude, longitude) in served {
             XCTAssertTrue(Coordinate(latitude: latitude, longitude: longitude).isInServiceArea, "\(latitude), \(longitude)")
         }
-        // Keelung's centre and Yilan wait for their own sources; nonsense coordinates are never served.
-        for (latitude, longitude) in [(25.1318, 121.7397), (24.8590, 121.8230), (24.5, 121.5), (Double.nan, 121.5), (25.0, Double.infinity)] {
+        // Taoyuan and Keelung belong to the same living circle: one trip may cross all four, with their own timetables.
+        for (latitude, longitude, city) in [(25.1318, 121.7397, "kel"), (24.9537, 121.2256, "tyn"), (24.8846, 121.2880, "tyn"), (24.9130, 121.1460, "tyn")] {
+            let point = Coordinate(latitude: latitude, longitude: longitude)
+            XCTAssertEqual(RegionCatalog.shared.sharedRegion(point, .taipei)?.id, "taipei", city)
+            XCTAssertEqual(RegionCatalog.shared.timetables(around: [point]).map(\.id), [city])
+        }
+        // Yilan waits for its own source; nonsense coordinates are never served.
+        for (latitude, longitude) in [(24.8590, 121.8230), (24.5, 121.5), (Double.nan, 121.5), (25.0, Double.infinity)] {
             XCTAssertFalse(Coordinate(latitude: latitude, longitude: longitude).isInServiceArea, "\(latitude), \(longitude)")
         }
         XCTAssertEqual(Coordinate.serviceCenter, Coordinate.taipei)

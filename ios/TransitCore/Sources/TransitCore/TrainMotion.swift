@@ -5,8 +5,8 @@ extension TrainStyle {
     public var acceleration: Double {
         switch self {
         case .wenhu: 0.8
-        case .taipei, .circular, .sanying, .kaohsiung, .taichung: 0.75
-        case .kaohsiungTram: 0.7
+        case .taipei, .circular, .sanying, .kaohsiung, .taichung, .airportCommuter, .airportExpress: 0.75
+        case .kaohsiungTram, .danhai, .ankeng: 0.7
         case .commuter: 0.5
         case .tilting: 0.45
         case .express3000, .express: 0.4
@@ -22,6 +22,8 @@ extension TrainStyle {
         case .commuter, .coach: 110 / 3.6
         case .taipei, .circular, .sanying, .kaohsiung, .taichung, .wenhu: 80 / 3.6
         case .kaohsiungTram: 50 / 3.6
+        case .danhai, .ankeng: 70 / 3.6
+        case .airportCommuter, .airportExpress: 100 / 3.6
         }
     }
     /// The speed its track is banked for, in m/s, and the steepest lean in degrees: the track's own bank, plus
@@ -30,7 +32,8 @@ extension TrainStyle {
         switch self {
         case .wenhu, .circular, .sanying: (14, 4)
         case .taipei, .kaohsiung, .taichung: (17, 4.5)
-        case .kaohsiungTram: (0, 0)
+        case .airportCommuter, .airportExpress: (22, 4.5)
+        case .kaohsiungTram, .danhai, .ankeng: (0, 0)
         case .highSpeed: (75, 7)
         case .tilting: (34, 8)
         case .commuter, .express3000, .express, .coach: (26, 4.5)

@@ -16,8 +16,11 @@ public struct MultimodalPlanner: Sendable {
         let meters: [Double]
         /// Per bus segment, the source `timed` used, so the current estimates replace only paced segments.
         let sources: [TravelTimeModel.Source]
+        /// Points on the way where no bus stops: nobody gets on or off there.
+        let markers: Set<Int>
         init(route: BusRoute, direction: String, stops: [BusStop], cumulative: [Double], dwell: [Double],
              windows: [BusServiceWindow?], fallback: [Double], meters: [Double], sources: [TravelTimeModel.Source] = []) {
+            markers = Set(stops.indices.filter { stops[$0].isMarker })
             self.route = route; self.direction = direction; self.stops = stops; self.cumulative = cumulative; self.dwell = dwell
             self.windows = windows; self.fallback = fallback; self.meters = meters; self.sources = sources
         }
@@ -268,7 +271,7 @@ public struct MultimodalPlanner: Sendable {
                 let calls = calls[index], rail = pattern.route.mode != .bus
                 // Aboard: when and at what cost the ride would have begun at the first stop.
                 var aboard: [(from: Reach, stop: Int, elapsed: Double, cost: Double)] = []
-                for stop in calls.indices {
+                for stop in calls.indices where !pattern.markers.contains(stop) {
                     let run = pattern.cumulative[stop]
                     for ride in aboard {
                         let elapsed = ride.elapsed + run, cost = ride.cost + run
@@ -362,14 +365,27 @@ public struct MultimodalPlanner: Sendable {
                      preferences: LiveSettings.Planning = .init(), estimates: EstimateFeed = .init(), at date: Date = Date(),
                      bikeNetwork: BikeNetwork = .empty, bikeAvailability: BikeAvailability? = nil,
                      onPreliminary: (@Sendable ([TransitTrip]) -> Void)? = nil) -> [TransitTrip] {
-        let trips = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, estimates: estimates,
+        var trips = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, estimates: estimates,
                             at: date, bikeNetwork: bikeNetwork, bikeAvailability: bikeAvailability, onPreliminary: onPreliminary)
+        // Out and back to where the trip began, only to wait on a train that runs already for one that does not.
+        let straight = trips.filter { !$0.rides.dropFirst().contains { $0.boarding.coordinate.distance(to: origin) < 300 } }
+        if !straight.isEmpty { trips = straight }
         // Once the metro has closed, its first trains of the morning: planned as of then, and timed from now.
         func byMetro(_ trip: TransitTrip) -> Bool { trip.rides.contains { $0.route.mode != .bus } }
-        guard !Task.isCancelled, !trips.contains(where: byMetro),
-              let opening = metadata.metro.morningOpening(near: origin, within: 5_000, at: date) else { return trips }
-        let morning = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, at: opening)
-            .filter(byMetro).map { trip in
+        guard !Task.isCancelled else { return trips }
+        let openings = metadata.metro.morningOpenings(near: origin, within: 5_000, at: date)
+        // Lines open at different times: before the last of them has, one that runs already does not settle the matter.
+        guard let first = openings.first, !trips.contains(where: byMetro) || first.timeIntervalSince(date) <= 5_400 else { return trips }
+        // The first line to open may be no use for this trip, which then starts with a wait for the next.
+        var found: [TransitTrip] = []
+        for opening in openings.prefix(3) {
+            let next = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, at: opening).filter(byMetro)
+                .filter { !$0.rides.dropFirst().contains { $0.boarding.coordinate.distance(to: origin) < 300 } }
+            if !next.isEmpty { found = next }
+            if let best = TripRanking.recommended(next, estimates: .init(), at: opening, limit: 1).first,
+               TripRanking.assessment(best, estimates: .init(), at: opening).waitingSeconds <= 1_200 { break }
+        }
+        let morning = found.map { trip in
                 var timed = trip.replacingRides(trip.rides.map { ride in
                     guard ride.route.mode != .bus else { return ride }
                     var ride = ride
@@ -713,7 +729,7 @@ public struct MultimodalPlanner: Sendable {
                 for pIndex in groups[group] {
                     let pattern = patterns[pIndex]
                         var boarding: [(label: Label, index: Int, wait: Double, railHeadway: Double?, unknown: Bool)] = []
-                        for index in pattern.stops.indices {
+                        for index in pattern.stops.indices where !pattern.markers.contains(index) {
                             let stop = pattern.stops[index]
                             // Ride only after boarding; this prevents zero-station transfer legs.
                             for boarded in boarding {

@@ -54,6 +54,14 @@ final class TwoCityFeedTests: XCTestCase {
         let trips = TripPlanner(metadata: metadata).plan(from: marker, to: Coordinate(latitude: 25.04, longitude: 121.517),
                                                          maximumWalk: 1_200, limit: 6)
         XCTAssertTrue(trips.allSatisfy { trip in trip.rides.allSatisfy { $0.boarding.id != "302" && $0.alighting.id != "302" } })
+        // The wider search has its own list of stops.
+        let planner = MultimodalPlanner(metadata: metadata), board = try XCTUnwrap(metadata.stops["301"]).coordinate, end = try XCTUnwrap(metadata.stops["303"]).coordinate
+        for (from, to) in [(marker, end), (board, marker), (board, end)] {
+            for ride in planner.plan(from: from, to: to, maximumWalk: 1_200).flatMap(\.rides) {
+                XCTAssertEqual([ride.boarding.id, ride.alighting.id], ["301", "303"]); XCTAssertEqual(ride.stopCount, 1, "One stop on, whatever is passed")
+            }
+        }
+        XCTAssertFalse(planner.plan(from: board, to: end, maximumWalk: 1_200).isEmpty)
     }
 
     func testALaterCityNeverReplacesAnIdAndAnUnreadableOneIsLeftOut() throws {

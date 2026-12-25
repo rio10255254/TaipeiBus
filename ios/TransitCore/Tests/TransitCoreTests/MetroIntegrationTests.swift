@@ -20,11 +20,11 @@ final class MetroIntegrationTests: XCTestCase {
     func testActualOfficialNetworkIsCompleteAndSearchable() throws {
         let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
         let taipei = metro.stations.filter { ["TRTC", "NTMC"].contains($0.operatorID) }
-        XCTAssertEqual(metro.lines.count, 11); XCTAssertEqual(metro.stations.count, 243)
+        XCTAssertEqual(metro.lines.count, 16); XCTAssertEqual(metro.stations.count, 292)
         XCTAssertEqual(taipei.count, 148); XCTAssertEqual(taipei.flatMap(\.exits).count, 486)
         XCTAssertTrue(metadata.stationSearch.search("BR19", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
         XCTAssertTrue(metadata.stationSearch.search("Neihu", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
-        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,11)
+        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,16)
         XCTAssertEqual(metadata.routeCatalog.search("Brown Line").first?.route.lineCode,"BR")
         XCTAssertEqual(metadata.routeCatalog.search("紅線").first?.route.lineCode,"R")
         for pattern in metro.patterns {
@@ -42,8 +42,9 @@ final class MetroIntegrationTests: XCTestCase {
         XCTAssertTrue(try numbers("BL23").contains("2A"))
         XCTAssertEqual(try numbers("BR06"), [nil])
         for station in metro.stations where station.exits.count > 1 {
-            let signs = station.exits.compactMap(\.number)
-            XCTAssertEqual(Set(signs).count, station.exits.count, station.name)
+            // The airport line also lists the passages to the Circular Line and the terminal, which have names.
+            let signs = station.exits.compactMap(\.number), named = station.exits.filter { !$0.name.hasPrefix("出口") }.count
+            XCTAssertEqual(Set(signs).count + (station.operatorID == "TYMC" ? named : 0), station.exits.count, station.name)
         }
     }
     func testNeihuToZhongxiaoFuxingUsesDirectWenhuTrainAndOfficialSeconds() throws {

@@ -149,12 +149,16 @@ public enum MetroSchedule {
 
     public static func trains(network: MetroNetwork, day: Date, operators: Set<String>) -> [ScheduledTrain] {
         let midnight = RailTimetable.calendar.startOfDay(for: day)
-        return network.lines.filter { operators.contains($0.operatorID) }.flatMap { line -> [ScheduledTrain] in
+        return network.lines.filter { operators.contains($0.operatorID) && $0.mode != .gondola }.flatMap { line -> [ScheduledTrain] in
             ["0", "1"].flatMap { direction -> [ScheduledTrain] in
                 let patterns = network.patterns.filter { $0.lineID == line.id && $0.direction == direction }
                 guard let main = patterns.max(by: { $0.stationIDs.count < $1.stationIDs.count }) else { return [] }
+                // Where trains stop differently or turn off, each kind has departures of its own.
+                if network.hasOwnTimetables(lineID: line.id) {
+                    return patterns.flatMap { joined(network: network, main: $0, patterns: [], midnight: midnight, speed: line.mode == .lightRail ? 15 : 24) }
+                }
                 return main.stationIDs.contains { network.hasTimetable(stationID: $0, direction: direction) }
-                    ? joined(network: network, main: main, patterns: patterns, midnight: midnight)
+                    ? joined(network: network, main: main, patterns: patterns, midnight: midnight, speed: line.mode == .lightRail ? 11 : 18)
                     : spaced(network: network, pattern: main, midnight: midnight)
             }
         }
@@ -172,20 +176,20 @@ public enum MetroSchedule {
         guard spare > short else { return runs }
         return zip(runs, least).map { run, least in run < least ? least : run - (run - least) * short / spare }
     }
-    /// Kaohsiung publishes every departure of every station: a train is the chain of departures one running time apart.
-    private static func joined(network: MetroNetwork, main: MetroPattern, patterns: [MetroPattern], midnight: Date) -> [ScheduledTrain] {
+    /// Kaohsiung, the airport line and New Taipei's light rails publish every departure of every station: a train is the chain of departures one running time apart.
+    private static func joined(network: MetroNetwork, main: MetroPattern, patterns: [MetroPattern], midnight: Date, speed: Double) -> [ScheduledTrain] {
         let ids = main.stationIDs, direction = main.direction
         // Every hop the line has: on the circle the last station is followed by the first.
         var hops: [String: (to: String, run: Double, dwell: Double)] = [:]
         for pattern in [main] + patterns.filter({ $0.id != main.id }) {
-            let runs = plausible(pattern, speed: main.lineID.contains(":KLRT:") ? 11 : 18)
+            let runs = plausible(pattern, speed: speed)
             for i in pattern.stationIDs.indices.dropLast() where hops[pattern.stationIDs[i]] == nil {
                 hops[pattern.stationIDs[i]] = (pattern.stationIDs[i + 1], runs[i], MetroTrainTimeline.dwell(pattern, i + 1))
             }
         }
         // A circle train waits up to a few minutes where the next lap begins.
         let lap = hops[ids.last!]?.to == ids[0] ? ids.last! : nil
-        let tables = Dictionary(uniqueKeysWithValues: ids.map { ($0, network.departures(stationID: $0, direction: direction, serviceDay: midnight)) })
+        let tables = Dictionary(uniqueKeysWithValues: ids.map { ($0, network.departures(stationID: $0, direction: direction, patterns: [main.id], serviceDay: midnight)) })
         struct Node: Hashable { let station: String; let index: Int }
         var next: [Node: Node] = [:], reached = Set<Node>()
         for id in ids {
@@ -271,7 +275,7 @@ public final class ScheduleBoard: @unchecked Sendable {
     private var metroLegs: [String: [String: TrackLeg]] = [:]
     private var laid: [String: RunningTrain] = [:]
 
-    public init(metro: MetroNetwork, rail: RailNetwork, timetables: [RailTimetable], days: [Date], operators: Set<String> = ["KRTC", "KLRT", "TMRT"]) {
+    public init(metro: MetroNetwork, rail: RailNetwork, timetables: [RailTimetable], days: [Date], operators: Set<String> = ["KRTC", "KLRT", "TMRT", "TYMC", "NTDLRT", "NTALRT"]) {
         self.metro = metro; self.rail = rail
         trains = days.flatMap { MetroSchedule.trains(network: metro, day: $0, operators: operators) } + timetables.flatMap { table in
             table.trains.filter { $0.calls.count >= 2 }.map { Self.train($0, table) }
