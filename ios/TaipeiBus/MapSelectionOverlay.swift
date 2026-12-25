@@ -12,6 +12,8 @@ final class MapSelectionOverlay: ObservableObject {
 #if DEBUG
     @Published private(set) var cameraState = ""
     private var lastCameraUpdate: CFTimeInterval = 0
+    /// How often a label shown on the map was taken away.
+    private(set) var hides = 0
     func recordCamera(_ state: [String: Any]) {
         let time = CACurrentMediaTime()
         guard time - lastCameraUpdate > 0.5, let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]),
@@ -31,6 +33,9 @@ final class MapSelectionOverlay: ObservableObject {
         let time = CACurrentMediaTime()
         guard point == nil || time - lastUpdate > 1.0 / 60 else { return }
         if let old = windowPoint, let point, hypot(old.x - point.x, old.y - point.y) < 0.25 { return }
+#if DEBUG
+        if point == nil, windowPoint != nil { hides += 1 }
+#endif
         if windowPoint != point { windowPoint = point }
         lastUpdate = time
     }

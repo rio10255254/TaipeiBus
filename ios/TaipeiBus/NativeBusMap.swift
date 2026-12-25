@@ -1258,7 +1258,9 @@ struct NativeBusMap: UIViewRepresentable {
                 lastStationID = model.mapLabelStation?.id
                 updateNearbyStations(force: true)
             }
-            if model.stationWalk.isActive || model.selectedVehicleID == nil && model.mapLabelStation == nil { overlay.update(nil) }
+            // A train's card is placed by its own layer: cleared here, it blinked away at every update, and a tap
+            // on its button in that moment fell through to the map.
+            if model.stationWalk.isActive || model.selectedVehicleID == nil && model.selectedTrainID == nil && model.mapLabelStation == nil { overlay.update(nil) }
             buses.setNeedsDisplay()
             updateStationAnchor()
         }
@@ -1594,6 +1596,7 @@ struct NativeBusMap: UIViewRepresentable {
                 state["scheduleSeconds"] = model.scheduleSeconds
                 state["scheduledRail"] = model.scheduledTrains.filter { $0.train.kind != nil }.count
                 state["followingTrain"] = model.followingTrain
+                state["labelHides"] = overlay.hides
                 if let point = trains?.testVisiblePoint(in: mapView.bounds.inset(by: mapView.contentInset).insetBy(dx: 48, dy: 60)) {
                     state["trainHitID"] = point.id; state["trainHitX"] = point.point.x; state["trainHitY"] = point.point.y
                 }

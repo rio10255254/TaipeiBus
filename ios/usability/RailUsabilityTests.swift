@@ -251,8 +251,11 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
             }
             XCTAssertTrue(label.exists, "A tapped train says which one it is")
             capture("rail-train-card-" + name)
+            let hides = map()["labelHides"] as? Int
+            XCTAssertNotNil(hides)
             app.buttons["map-scheduled-train-follow"].firstMatch.tap(); sleep(8)
             XCTAssertEqual(map()["followingTrain"] as? Bool, true)
+            XCTAssertEqual(map()["labelHides"] as? Int, hides, "The card stays in place while its train is followed")
             capture("rail-train-follow-" + name)
             app.terminate()
         }
