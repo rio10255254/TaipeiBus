@@ -57,6 +57,8 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("rail-night-card")
         let morning = options.first { modes($0).contains("train") }?["arrival_label"] as? String ?? ""
         XCTAssertTrue(morning.contains(" 08:") || morning.contains(" 09:"), "\(options)")
+        let compare = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "journey-compare-", "高鐵")).firstMatch
+        XCTAssertTrue(compare.exists && compare.label.contains("明天") && compare.label.contains("出發"), "The morning's train says when it leaves: \(compare.exists ? compare.label : "none")")
         openSteps(); capture("rail-night-steps")
         app.terminate()
         plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])

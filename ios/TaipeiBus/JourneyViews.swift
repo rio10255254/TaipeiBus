@@ -1615,6 +1615,13 @@ struct JourneyOptionsView: View {
         let duration = Text(timing?.conciseLabel ?? AppText.text("確認接駁中")).liveFont(.subheadline, weight: .semibold).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
         let name = Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
+        // Beside tonight's coach, 「約 3 小時」 for the morning's train looks like a better trip passed over: it says when it leaves.
+        let shown = planner.selected.flatMap { model.journeyDuration($0, at: date) }
+        let later = timing.flatMap { timing -> String? in
+            guard timing.idleSeconds - (shown?.idleSeconds ?? 0) >= 3_600 else { return nil }
+            let leave = timing.leaveBy(option.rides).map { RailClock.label($0, now: timing.referenceDate) }
+            return AppText.text("最晚 %@ 出發", leave ?? timing.clockLabel(after: timing.idleSeconds))
+        }
         let usual = VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 duration
@@ -1634,10 +1641,11 @@ struct JourneyOptionsView: View {
                 if let better { BetterRouteTag(gain: better.gain).layoutPriority(1) }
                 else if let label = planner.shownLabel(option) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
             }.liveFont(.footnote).lineLimit(spacious ? nil : 1)
+            if let later { Text(later).liveFont(.footnote, weight: .semibold).monospacedDigit().lineLimit(spacious ? nil : 1).minimumScaleFactor(0.8) }
         }
         return Button { planner.select(option) } label: {
             Group {
-                if let better, !spacious {
+                if let better, !spacious, later == nil {
                     // The gain belongs beside the time, which leaves the whole line below to the route's name.
                     ViewThatFits(in: .horizontal) {
                         VStack(alignment: .leading, spacing: 3) {
