@@ -94,18 +94,13 @@ public enum FeedDecoder {
         guard !metadata.routes.isEmpty, !metadata.stations.isEmpty else { throw FeedError.invalid("路線／站牌") }
         // The search index needs only the stations, so it is built while the routes' journeys are.
         let stations = Array(metadata.stations.values)
-        let search = SearchIndexBuild()
-        let built = DispatchGroup()
-        DispatchQueue.global(qos: .userInitiated).async(group: built) { search.index = StationSearchIndex(stations: stations) }
+        let search = SideWork { StationSearchIndex(stations: stations) }
         metadata.rebuildRouteCatalog()
         metadata.rebuildJourneys()
-        built.wait()
-        metadata.stationSearch = search.index
+        metadata.stationSearch = search.value()
         return metadata
     }
 
-    /// Holds the index built on another thread until the caller has waited for it.
-    private final class SearchIndexBuild: @unchecked Sendable { var index = StationSearchIndex() }
     /// Results of `count` independent pieces of work, run in parallel and returned in order.
     private static func concurrently<T>(_ count: Int, _ work: (Int) throws -> T) -> [Result<T, Error>] {
         var results = [Result<T, Error>?](repeating: nil, count: count)

@@ -473,18 +473,17 @@ public struct MultimodalPlanner: Sendable {
             } }
         }
         // Beside the bus planner, on another core.
-        final class Found: @unchecked Sendable { var trips: [TransitTrip] = [] }
-        let any = Found(), stop = Cancellation(), group = DispatchGroup()
-        DispatchQueue.global(qos: .userInitiated).async(group: group) {
-            any.trips = anyRides(from: origin, to: destination, maximumWalk: maximumWalk, patterns: patterns, preferences: preferences,
-                                 estimates: estimates, at: date, cancellation: stop)
+        let stop = Cancellation()
+        let any = SideWork {
+            anyRides(from: origin, to: destination, maximumWalk: maximumWalk, patterns: patterns, preferences: preferences,
+                     estimates: estimates, at: date, cancellation: stop)
         }
         let bus = busPlanner.plan(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit,
             preferences: preferences, estimates: estimates, at: date, preservePlatforms: true,
             accessConnections: accessBikes.compactMapValues(\.first), egressConnections: egressBikes.compactMapValues(\.first),
             bikeAvailability: bikeAvailability)
         if Task.isCancelled { stop.cancel() }
-        group.wait()
+        let anyTrips = any.value()
         if Task.isCancelled { return [] }
         if profile { print("PLANNING_PHASE endpoints_bus seconds=\(ProcessInfo.processInfo.systemUptime - began) access=\(accessBikes.count) egress=\(egressBikes.count) bus=\(bus.count)") }
         var previous: [String: [Label]] = [:]
@@ -672,8 +671,8 @@ public struct MultimodalPlanner: Sendable {
             // A completed itinerary is an upper bound. Continue to keep a generous
             // convenience window, with a separate no-rental bound so a quick bicycle
             // estimate can never eliminate every walk-to-transit alternative.
-            let allBest = min(bus.map(\.score).min() ?? .infinity, any.trips.first?.score ?? .infinity, candidates.map(\.score).min() ?? .infinity)
-            let footBest = min(bus.filter { $0.bikeConnections.isEmpty }.map(\.score).min() ?? .infinity, any.trips.first?.score ?? .infinity,
+            let allBest = min(bus.map(\.score).min() ?? .infinity, anyTrips.first?.score ?? .infinity, candidates.map(\.score).min() ?? .infinity)
+            let footBest = min(bus.filter { $0.bikeConnections.isEmpty }.map(\.score).min() ?? .infinity, anyTrips.first?.score ?? .infinity,
                 candidates.filter { $0.label.bikes.isEmpty && $0.bike == nil }.map(\.score).min() ?? .infinity)
             func ceiling(_ label: Label) -> Double {
                 let best = label.bikes.isEmpty ? footBest : allBest
@@ -922,7 +921,7 @@ public struct MultimodalPlanner: Sendable {
             if profile { print("PLANNING_PHASE round=\(round) seconds=\(ProcessInfo.processInfo.systemUptime - began) nodes=\(previous.count) candidates=\(candidates.count) transfer_nodes=\(streetLinks.count)") }
         }
         let results = materialize(candidates, maximum: max(36, limit * 2))
-        let unique = Dictionary((bus + results + any.trips).map { ($0.id, $0) }, uniquingKeysWith: { a, b in a.score < b.score ? a : b })
+        let unique = Dictionary((bus + results + anyTrips).map { ($0.id, $0) }, uniquingKeysWith: { a, b in a.score < b.score ? a : b })
         if profile { print("PLANNING_PHASE complete seconds=\(ProcessInfo.processInfo.systemUptime - began) materialized=\(unique.count)") }
         let ordered = TripRanking.recommended(Array(unique.values), estimates: estimates, at: date, preferences: preferences,
                                               limit: unique.count, diverse: false)
