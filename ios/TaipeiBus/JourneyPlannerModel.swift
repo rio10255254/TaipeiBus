@@ -185,17 +185,21 @@ private actor TripNetwork {
     private var planner: MultimodalPlanner?
     private var key = ""
     private var builtAt = Date.distantPast
+    private func prepared(for metadata: TransitMetadata) -> MultimodalPlanner {
+        let signature = metadata.revision.uuidString
+        if let planner, key == signature, Date().timeIntervalSince(builtAt) <= 86_400 { return planner }
+        let made = MultimodalPlanner(metadata: metadata)
+        planner = made; key = signature; builtAt = Date()
+        return made
+    }
     func options(metadata: TransitMetadata, from: Coordinate, to: Coordinate, preferences: LiveSettings.Planning,
                  estimates: EstimateFeed, at date: Date = Date(), bikeNetwork: BikeNetwork = .empty, bikeAvailability: BikeAvailability? = nil,
                  onPreliminary: (@Sendable ([TransitTrip]) -> Void)? = nil) -> [TransitTrip] {
         guard !Task.isCancelled else { return [] }
-        let signature = metadata.revision.uuidString
-        if planner == nil || key != signature || Date().timeIntervalSince(builtAt) > 86_400 {
-            planner = MultimodalPlanner(metadata: metadata); key = signature; builtAt = Date()
-        }
+        let ready = prepared(for: metadata)
         let budget = JourneySearchBudget(distance: from.distance(to: to), cycling: preferences.bikeRouting && bikeAvailability != nil)
         guard !Task.isCancelled else { return [] }
-        return planner!.plan(from: from, to: to, maximumWalk: preferences.expandedWalkMeters, limit: budget.candidates,
+        return ready.plan(from: from, to: to, maximumWalk: preferences.expandedWalkMeters, limit: budget.candidates,
                              preferences: preferences, estimates: estimates, at: date, bikeNetwork: bikeNetwork, bikeAvailability: bikeAvailability,
                              onPreliminary: onPreliminary)
 
@@ -204,9 +208,13 @@ private actor TripNetwork {
     func trains(_ rail: RailPlanner, metadata: TransitMetadata, from: Coordinate, to: Coordinate, preferences: LiveSettings.Planning,
                 estimates: EstimateFeed, at date: Date, deadline: Date?, now: Bool) -> [TransitTrip] {
         guard !Task.isCancelled else { return [] }
+        // Asked from several threads at once: the planner itself, not this actor.
+        let ready = prepared(for: metadata)
         return TrainTripPlanner(rail: rail, metadata: metadata, preferences: preferences)
             .plan(from: from, to: to, at: date, deadline: deadline, now: now, estimates: estimates) { a, b, at, live in
-                options(metadata: metadata, from: a, to: b, preferences: preferences, estimates: live ? estimates : .init(), at: at)
+                ready.plan(from: a, to: b, maximumWalk: preferences.expandedWalkMeters,
+                             limit: JourneySearchBudget(distance: a.distance(to: b), cycling: false).candidates,
+                             preferences: preferences, estimates: live ? estimates : .init(), at: at)
             }
     }
 }

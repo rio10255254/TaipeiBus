@@ -215,20 +215,29 @@ actor TransitService {
         let key = ([base.revision.uuidString] + missing.map(\.id)).joined(separator: "|")
         if let completed, completed.key == key { return completed.value }
         var parts: [(id: String, value: TransitMetadata)] = []
-        // All of them at once: a trip across the island needs up to ten.
         for city in missing where cityLoads[city.id] == nil {
-            cityLoads[city.id] = Task.detached(priority: .userInitiated) {
-                let feeds = Self.bundledFeeds(folder: "BusMetadata/" + city.id)
-                return try? FeedDecoder.metadata(sources: [(source: city.id, feeds: feeds)])
+            cityLoads[city.id] = Task {
+                await Self.offPool {
+                    let feeds = Self.bundledFeeds(folder: "BusMetadata/" + city.id)
+                    return try? FeedDecoder.metadata(sources: [(source: city.id, feeds: feeds)])
+                }
             }
         }
         for city in missing { if let value = await cityLoads[city.id]?.value { parts.append((city.id, value)) } }
         guard !parts.isEmpty else { return base }
         let found = parts
-        let value = await Task.detached(priority: .userInitiated) { base.adding(found) }.value
+        let value = await Self.offPool { base.adding(found) }
         if let completed, completed.key == key { return completed.value }
         completed = (key, value)
         return value
+    }
+    /// Reading a city waits for pieces of its own work, so it runs beside Swift's few shared threads rather than on
+    /// them, and two at a time: a trip across the island needs up to ten.
+    private static let cityQueue: OperationQueue = {
+        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 2; queue.qualityOfService = .userInitiated; return queue
+    }()
+    private static func offPool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { done in cityQueue.addOperation { done.resume(returning: work()) } }
     }
     private static let timetableNames = ["GetTimeTable", "GetSemiTimeTable"]
     private static let essentialNames: Set<String> = ["GetRoute", "GetStop", "GetPathDetail"]

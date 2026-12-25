@@ -110,9 +110,8 @@ public struct OfficialTravelTimes: Sendable {
     public func seconds(route: String, subroute: String, direction: String, from: String, to: String,
                         travellingAt: Date, observedAt: Date) -> Double? {
         guard let profiles = indexed[subroute + ":" + direction] else { return nil }
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
-        let weekday = calendar.component(.weekday, from: travellingAt) - 1
-        let hour = calendar.component(.hour, from: travellingAt)
+        let weekday = TaipeiClock.weekday(travellingAt)
+        let hour = TaipeiClock.hour(travellingAt)
         // Profiles are published per weekday only. Traffic on a weekday national holiday
         // follows Sunday, about a quarter faster than the same weekday's morning peak.
         let days = (1...5).contains(weekday) && TransitServiceCalendar.isHoliday(travellingAt) ? [0, weekday, 99] : [weekday, 99]

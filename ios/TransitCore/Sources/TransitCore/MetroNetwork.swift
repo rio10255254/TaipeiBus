@@ -229,8 +229,7 @@ public struct MetroNetwork: Codable, Sendable {
     /// The headway band a pattern is actually running at, or nil when the timetable says
     /// it does not run in this period (published as 0 for short-turn and branch services).
     public func activeHeadway(_ pattern: MetroPattern, at date: Date) -> (lower: Double, upper: Double)? {
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
-        let weekday = calendar.component(.weekday, from: date) - 1
+        let weekday = TaipeiClock.weekday(date)
         let time = BusServiceWindow.secondsOfDay(at: date), holiday = TransitServiceCalendar.isHoliday(date)
         let holidayProfile = holiday && pattern.periods.contains { $0.holiday }
         let period = pattern.periods.first {
@@ -254,8 +253,7 @@ public struct MetroNetwork: Codable, Sendable {
     /// from there any more and service begins within twelve hours (the gondola closes at ten and opens at nine). Only the first is published; the rest follow at that
     /// hour's headway. Given for today and tomorrow, so that they also hold for someone setting out after midnight.
     func morningDepartures(lineID: String, direction: String, from: String, to: String?, at date: Date) -> [Int] {
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
-        let midnight = calendar.startOfDay(for: date), now = BusServiceWindow.secondsOfDay(at: date) / 60
+        let midnight = TaipeiClock.midnight(date), now = BusServiceWindow.secondsOfDay(at: date) / 60
         var best: (first: Int, headway: Double)?
         for candidate in patterns where candidate.lineID == lineID && candidate.direction == direction {
             guard let start = candidate.stationIDs.firstIndex(of: from), start < candidate.stationIDs.count - 1 else { continue }
@@ -275,8 +273,7 @@ public struct MetroNetwork: Codable, Sendable {
     /// When the lines near a place open in the morning, if the metro there has closed for the night: the airport line
     /// half an hour before the others.
     func morningOpenings(near place: Coordinate, within meters: Double, at date: Date) -> [Date] {
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
-        let midnight = calendar.startOfDay(for: date), now = BusServiceWindow.secondsOfDay(at: date) / 60
+        let midnight = TaipeiClock.midnight(date), now = BusServiceWindow.secondsOfDay(at: date) / 60
         let near = Set(stations.filter { $0.coordinate.distance(to: place) <= meters }.map(\.id))
         guard !near.isEmpty else { return [] }
         // A line opens with its first train of the day; one that runs only in the afternoon or late at night opens nothing.

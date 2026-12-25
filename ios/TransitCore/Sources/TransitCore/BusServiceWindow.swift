@@ -14,15 +14,7 @@ public struct BusServiceWindow: Sendable {
         guard let first = minutes(first), let last = minutes(last) else { return nil }
         firstMinute = first; lastMinute = last
     }
-    public static func secondsOfDay(at date: Date) -> Double {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
-        let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
-        let hour = Double(parts.hour ?? 0)
-        let minute = Double(parts.minute ?? 0)
-        let second = Double(parts.second ?? 0)
-        return hour * 3_600 + minute * 60 + second
-    }
+    public static func secondsOfDay(at date: Date) -> Double { TaipeiClock.seconds(date) }
     public var firstClock: String { Self.clock(firstMinute) }
     public var lastClock: String { Self.clock(lastMinute) }
     private static func clock(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60 % 24, minute % 60) }

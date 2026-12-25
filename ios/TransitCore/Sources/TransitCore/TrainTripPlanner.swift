@@ -25,6 +25,7 @@ extension TransitTrip {
 /// times, until nothing changes. A guess never decides a trip.
 public struct TrainTripPlanner: Sendable {
     /// The city planner: trips from, to, leaving at; `now` when it leaves right away and may use live arrivals.
+    /// Called from several threads at once.
     public typealias City = (_ from: Coordinate, _ to: Coordinate, _ at: Date, _ now: Bool) -> [TransitTrip]
     /// The way between a door and a station: by local transit, on foot, or by car where there is neither.
     private struct Way {
@@ -79,18 +80,27 @@ public struct TrainTripPlanner: Sendable {
                                  at: date, deadline: deadline)
             // Two families may use the same station; each is planned once, when its first train arrives there.
             var changed = false
+            var wanted: [(there: Bool, item: (station: RailStation, distance: Double), at: Date, now: Bool)] = []
             for journey in offers {
                 let from = journey.legs[0].from, to = journey.legs.last!.to
-                if access[from] == nil, let item = starts.first(where: { $0.station.id == from }) {
+                if access[from] == nil, !wanted.contains(where: { $0.there && $0.item.station.id == from }), let item = starts.first(where: { $0.station.id == from }) {
                     // For a train hours away the way there is the one at that hour, not the buses passing now.
                     let soon = now && journey.leave.timeIntervalSince(date) < TripRanking.shortestHold
-                    access[from] = way(from: origin, to: item.station.coordinate, distance: item.distance, at: soon ? date : journey.leave,
-                                       now: soon, estimates: estimates, transit: transit.from, city: city); changed = true
+                    wanted.append((true, item, soon ? date : journey.leave, soon))
                 }
-                if egress[to] == nil, let item = ends.first(where: { $0.station.id == to }) {
-                    egress[to] = way(from: item.station.coordinate, to: destination, distance: item.distance, at: journey.legs.last!.arrival,
-                                     now: false, estimates: .init(), transit: transit.to, city: city); changed = true
+                if egress[to] == nil, !wanted.contains(where: { !$0.there && $0.item.station.id == to }), let item = ends.first(where: { $0.station.id == to }) {
+                    wanted.append((false, item, journey.legs.last!.arrival, false))
                 }
+            }
+            // Each is a search of its own, so they are made side by side.
+            let found = Self.together(wanted.count) { index in
+                let (there, item, at, soon) = wanted[index]
+                return there ? way(from: origin, to: item.station.coordinate, distance: item.distance, at: at, now: soon, estimates: estimates, transit: transit.from, city: city)
+                    : way(from: item.station.coordinate, to: destination, distance: item.distance, at: at, now: false, estimates: .init(), transit: transit.to, city: city)
+            }
+            for (want, way) in zip(wanted, found) {
+                if want.there { access[want.item.station.id] = way } else { egress[want.item.station.id] = way }
+                changed = true
             }
             // A rare bus to the station may come in minutes after the train has left: then it is a later train, not none.
             if !changed || settled {
@@ -131,12 +141,35 @@ public struct TrainTripPlanner: Sendable {
             guard driven < origin.distance(to: destination) * 0.5 || (offers.count == 1 && driven < origin.distance(to: destination)) else { return nil }
             return join(a, journey, b)
         }
+        // The ways on that the offers will ask for, side by side as well.
+        var ahead: [(item: (station: RailStation, distance: Double), arrival: Date)] = []
+        for offer in offers {
+            let to = offer.legs.last!.to, arrival = offer.legs.last!.arrival
+            guard egress[to]?.trip != nil, !ahead.contains(where: { $0.item.station.id == to && abs($0.arrival.timeIntervalSince(arrival)) < 300 }),
+                  let item = ends.first(where: { $0.station.id == to }) else { continue }
+            ahead.append((item, arrival))
+        }
+        let waysOn = Self.together(ahead.count) { index in
+            way(from: ahead[index].item.station.coordinate, to: destination, distance: ahead[index].item.distance, at: ahead[index].arrival,
+                now: false, estimates: .init(), transit: transit.to, city: city)
+        }
+        for (want, way) in zip(ahead, waysOn) { onward[want.item.station.id, default: []].append((want.arrival, way)) }
         return offers.compactMap { offer in
             guard var result = trip(offer, planning: true), let from = ways(starts.filter { $0.station.id == offer.legs[0].from }, known: access, transit: transit.from).first,
                   let to = ways(ends.filter { $0.station.id == offer.legs.last!.to }, known: egress, transit: transit.to).first else { return nil }
             result.later = rail.following(offer, from: from, to: to, at: date, deadline: deadline).compactMap { trip($0) }
             return result
         }
+    }
+
+    /// Results of independent pieces of work, made in parallel and returned in order.
+    private static func together<T>(_ count: Int, _ work: (Int) -> T) -> [T] {
+        guard count > 1 else { return (0..<count).map(work) }
+        var results = [T?](repeating: nil, count: count)
+        results.withUnsafeMutableBufferPointer { slots in
+            DispatchQueue.concurrentPerform(iterations: count) { slots[$0] = work($0) }
+        }
+        return results.map { $0! }
     }
 
     private func way(from: Coordinate, to: Coordinate, distance: Double, at date: Date, now: Bool, estimates: EstimateFeed,

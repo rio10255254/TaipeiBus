@@ -53,8 +53,6 @@ public struct ForecastTuning: Equatable, Sendable {
     static let measuredHolidayCityFactors: [Double] = [0.925, 0.993, 0.999, 1, 0.998, 0.909, 0.844, 0.879, 0.908, 0.935, 0.944, 0.96, 0.968, 0.972, 0.968, 0.974, 0.998, 1.028, 0.978, 0.941, 0.933, 0.927, 0.901, 0.871]
     // CITY-PACE-FACTORS-END
 
-    private static let taipei = TimeZone(identifier: "Asia/Taipei")!
-
     /// The pace factor for travel at this moment.
     public func paceFactor(at date: Date) -> Double { Self.hourly(workdayPaceFactors, holidayPaceFactors, at: date) }
 
@@ -62,9 +60,7 @@ public struct ForecastTuning: Equatable, Sendable {
     public func cityPaceFactor(at date: Date) -> Double { Self.hourly(workdayCityPaceFactors, holidayCityPaceFactors, at: date) }
 
     private static func hourly(_ workday: [Double], _ holiday: [Double], at date: Date) -> Double {
-        // Every segment of every planned ride asks, so the Taipei hour is worked out without a Calendar.
-        let local = date.timeIntervalSince1970 + Double(taipei.secondsFromGMT(for: date))
-        let hour = Int(local.truncatingRemainder(dividingBy: 86_400).rounded(.down) / 3_600 + 24) % 24
+        let hour = TaipeiClock.hour(date)
         let table = TransitServiceCalendar.isHoliday(date) ? holiday : workday
         return table.indices.contains(hour) ? table[hour] : 1
     }

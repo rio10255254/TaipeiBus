@@ -357,9 +357,7 @@ public struct MultimodalPlanner: Sendable {
     }
 
     private func timedPatterns(at date: Date, estimates: EstimateFeed? = nil) -> [Pattern] {
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
-        let parts = calendar.dateComponents([.year, .month, .day, .hour], from: date)
-        let key = "\(parts.year!)-\(parts.month!)-\(parts.day!)-\(parts.hour!)"
+        let key = "\(TaipeiClock.dayNumber(date))-\(TaipeiClock.hour(date))"
         timing.lock.lock(); defer { timing.lock.unlock() }
         if timing.key != key {
             // Tuning is read here, not when the planner was built, so a remote change applies within the hour.
