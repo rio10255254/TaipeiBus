@@ -263,7 +263,16 @@ public struct MultimodalPlanner: Sendable {
                 : pattern.route.servicePlans[pattern.direction]?.service(at: time)
             services[key] = value ?? .init(); return value ?? .init()
         }
-        var arrivals: [Reach] = [], quickest = Double.infinity, easiest = Double.infinity
+        let rare = !TripRanking.Night.late(at: date)
+        var quickest = Double.infinity, easiest = Double.infinity
+        var ways: [[Int]: Reach] = [:]
+        /// The best of every chain of rides, not only the quickest of all: the final timing may find that one's change too tight.
+        func arrive(_ value: Reach) {
+            var chain: [Int] = [], step = value.previous
+            while let reach = step { if let segment = reach.segment { chain.append(segment.pattern) }; step = reach.previous }
+            if let known = ways[chain], known.cost <= value.cost { return }
+            ways[chain] = value
+        }
         for round in 0..<4 {
             var next = [[Reach]](repeating: [], count: nodes.count)
             for (index, pattern) in patterns.enumerated() {
@@ -289,11 +298,17 @@ public struct MultimodalPlanner: Sendable {
                         let official = estimates.value(routeID: pattern.route.parentID, stopID: pattern.stops[stop].id, at: date) ?? (service.rests ? -4 : nil)
                         if let official, official < -1 { continue }
                         if rail, official == nil, service.headway == nil { continue }
-                        let buffer = ConnectionTiming.buffer(first: round == 0, walking: from.foot, from: last?.mode, to: pattern.route.mode)
+                        // As careful as the final timing: a long bus ride may run late, and a rare bus missed by a minute costs hours.
+                        let ridden = from.previous?.segment.map { Self.seconds($0, patterns: patterns) } ?? 0
+                        let evidence = last?.mode == .bus ? RidingTimeEstimate.Evidence.officialProfile : .railProfile
+                        let buffer = ConnectionTiming.buffer(first: round == 0, walking: from.foot, from: last?.mode, to: pattern.route.mode,
+                                                             previousSpread: ridden * evidence.spreadFraction)
                         let wait = BoardingTime.wait(official: official, readyAt: from.elapsed, buffer: buffer, service: service, secondsOfDay: secondsOfDay,
                             boardingOffset: run, minimumServiceWait: minimumWaits[index])
                         // Nobody needs three buses to find out that one of them only comes tonight.
-                        guard wait.seconds < TripRanking.longWait else { continue }
+                        // By day in the hills, though, a published bus hours on may be the only way there: the rider sets out later.
+                        guard wait.seconds < TripRanking.longWait || (rare && !rail && wait.evidence == .timetable && wait.seconds <= 14_400
+                                                                      && from.elapsed + wait.seconds < quickest) else { continue }
                         if rail, wait.evidence != .official {
                             guard pattern.windows.indices.contains(stop), let window = pattern.windows[stop] else { continue }
                             let time = (secondsOfDay + from.elapsed + wait.seconds).truncatingRemainder(dividingBy: 86_400)
@@ -314,7 +329,7 @@ public struct MultimodalPlanner: Sendable {
             for index in nodes.indices { for from in next[index] {
                 if let distance = egress[index] {
                     let walk = distance * 1.25 / 1.2 + (nodes[index].mode != .bus ? 90 : 0)
-                    add(Reach(elapsed: from.elapsed + walk, cost: from.cost + walk * walkCost, node: index, previous: from, distance: distance, seconds: walk), to: &arrivals, keeping: 24)
+                    arrive(Reach(elapsed: from.elapsed + walk, cost: from.cost + walk * walkCost, node: index, previous: from, distance: distance, seconds: walk))
                     quickest = min(quickest, from.elapsed + walk); easiest = min(easiest, from.cost + walk * walkCost)
                 }
                 guard round < 3 else { continue }
@@ -324,7 +339,10 @@ public struct MultimodalPlanner: Sendable {
                 }
             } }
         }
-        return arrivals.sorted { $0.cost < $1.cost }.map { arrival in
+        var arrivals = Array(ways.values.sorted { $0.cost < $1.cost }.prefix(24))
+        // Among them the quickest too, when it is more trouble than two dozen others.
+        if let first = ways.values.min(by: { $0.elapsed < $1.elapsed }), !arrivals.contains(where: { $0 === first }) { arrivals.append(first) }
+        return arrivals.map { arrival in
             var segments: [Segment] = [], distances: [Double] = [], seconds: [Double] = [], access = 0.0, step = arrival.previous
             while let value = step {
                 if let segment = value.segment { segments.insert(segment, at: 0) }

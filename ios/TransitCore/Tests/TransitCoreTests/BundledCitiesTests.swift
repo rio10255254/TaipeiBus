@@ -68,7 +68,7 @@ final class BundledCitiesTests: XCTestCase {
             } }
             XCTAssertGreaterThan(Double(running.count), Double(own.count) * 0.6, source.id)
             XCTAssertFalse(own.contains { $0.name.contains("→") || $0.name.isEmpty }, source.id)
-            if ["ila", "thbx", "khh", "thbk"].contains(source.id) { kept[source.id] = value }
+            if ["ila", "thbx", "khh", "nan", "cha", "thbc"].contains(source.id) { kept[source.id] = value }
         }
         // 台北 to 宜蘭 by coach, from one region to the other; without the coaches there is no way.
         let home = try TransitMetadata().adding(XCTUnwrap(kept["ila"]), id: "ila"), taipei = Coordinate(latitude: 25.0478, longitude: 121.5170), yilan = Coordinate(latitude: 24.7546, longitude: 121.7581)
@@ -79,6 +79,15 @@ final class BundledCitiesTests: XCTestCase {
         // 高雄 has no published times, only how often its buses run.
         let south = MultimodalPlanner(metadata: try XCTUnwrap(kept["khh"])).plan(from: Coordinate(latitude: 22.6060, longitude: 120.3384), to: Coordinate(latitude: 22.6690, longitude: 120.3020), at: at("2026-12-29T10:00"))
         let trip = try XCTUnwrap(south.first); XCTAssertEqual(TripRanking.assessment(trip, estimates: .init(), at: at("2026-12-29T10:00")).waits.first?.evidence, .headway)
+        // In the hills of 南投 the quickest chain has a change that is too tight and its next bus comes hours later. The
+        // trips a little slower are kept beside it, and so is a published bus more than an hour off, not five hours' wait.
+        let hills = try TransitMetadata().adding(["nan", "cha", "thbc"].map { ($0, try XCTUnwrap(kept[$0])) }), planner = MultimodalPlanner(metadata: hills)
+        for hour in ["08:00", "09:00", "10:00", "11:00"] {
+            let date = at("2026-12-29T" + hour)
+            let trips = planner.plan(from: Coordinate(latitude: 23.878857, longitude: 120.765832), to: Coordinate(latitude: 23.955955, longitude: 120.941364), at: date)
+            let best = try XCTUnwrap(TripRanking.recommended(trips, estimates: .init(), at: date).first)
+            XCTAssertLessThan(TripRanking.assessment(best, estimates: .init(), at: date).elapsedSeconds, 5 * 3_600, hour)
+        }
     }
 }
 #endif
