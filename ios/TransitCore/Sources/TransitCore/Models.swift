@@ -163,6 +163,8 @@ public struct TransitMetadata: Sendable {
     public var metro = MetroNetwork.empty
     public var rail = RailNetwork.empty
     public var officialTravelTimes = OfficialTravelTimes()
+    /// Departures and headways as read; `applySchedules` puts them on the routes.
+    var schedules = BusSchedules()
     public private(set) var revision = UUID()
     /// The cities whose timetables have been added to the home region's catalog.
     public private(set) var cities: Set<String> = []
@@ -210,7 +212,7 @@ public struct TransitMetadata: Sendable {
         func add<Value>(_ values: [String: Value], to target: inout [String: Value]) {
             target.merge(values) { current, _ in current }
         }
-        add(other.routes, to: &routes); add(other.paths, to: &paths)
+        add(other.routes, to: &routes); add(other.paths, to: &paths); schedules.add(other.schedules)
         add(other.providers, to: &providers); add(other.englishProviders, to: &englishProviders)
         add(other.lines, to: &lines); add(other.directionalLines, to: &directionalLines)
         let added = Set(other.stops.keys.filter { stops[$0] == nil })

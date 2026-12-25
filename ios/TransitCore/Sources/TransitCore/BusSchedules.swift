@@ -1,93 +1,113 @@
 import Foundation
 
-/// When Taipei's and New Taipei's buses leave their terminal, from TDX's schedules (ios/release/build-bus-schedules.py).
-/// The cities' own feeds give the first and last bus of a route; seven routes in ten say nothing about the ones between.
+/// When Taipei's and New Taipei's buses leave their terminal, from the cities' own GetTimeTable (departures) and
+/// GetSemiTimeTable (headways by time of day), refreshed with their other files.
+/// GetRoute gives the first and last bus of a route; seven routes in ten say nothing there about the ones between.
 /// The planner took eight minutes for those, when half of them take over twenty to come (2026-12-23 07:46, 14,400 stops).
 /// With the departures, the same stops were predicted to about four minutes on the way out.
 public struct BusSchedules: Sendable {
-    private struct Document: Decodable { let schema: Int; let updated: String; let silent: [String]; let variants: [String: Variant] }
-    /// `[direction, [[days, "360 5 6 6", [[from, to, shortest, longest], ...]], ...]]`
-    struct Variant: Decodable, Sendable {
-        struct Day: Decodable, Sendable {
-            let days: Int, departures: [Int], bands: [BusHeadwayBand]
-            init(from decoder: Decoder) throws {
-                var row = try decoder.unkeyedContainer()
-                days = try row.decode(Int.self)
-                var minute = 0
-                departures = try row.decode(String.self).split(separator: " ").compactMap { Int($0) }.map { minute += $0; return minute }
-                bands = try row.decode([[Int]].self).compactMap { value in
-                    guard value.count == 4, value[0] >= 0, value[1] > value[0], value[1] <= 2_880, value[2] > 0, value[3] >= value[2] else { return nil }
-                    return BusHeadwayBand(first: value[0], end: value[1], headway: BusHeadway(lowerSeconds: Double(value[2] * 60), upperSeconds: Double(value[3] * 60)))
+    struct Day: Sendable {
+        var departures = Set<Int>(), bands: [BusHeadwayBand] = []
+        /// Departures on a day that also has headways are spelled as headways too, each stretch without a long break one
+        /// band, so that both are read alike. Read as the whole timetable they gave errors of hours.
+        var settled: (departures: [Int], bands: [BusHeadwayBand]) {
+            let times = departures.sorted()
+            guard !bands.isEmpty, !times.isEmpty else { return (times, bands.sorted { $0.first < $1.first }) }
+            var found: [BusHeadwayBand] = [], start = 0
+            for index in 1...times.count where index == times.count || times[index] - times[index - 1] > 120 {
+                let part = Array(times[start..<index]), gaps = zip(part, part.dropFirst()).map { $1 - $0 }
+                if let low = gaps.min(), let high = gaps.max(), !bands.contains(where: { $0.first <= part.last! && part[0] < $0.end }) {
+                    found.append(BusHeadwayBand(first: part[0], end: part.last! + 1, headway: BusHeadway(lowerSeconds: Double(low * 60), upperSeconds: Double(high * 60))))
                 }
+                start = index
             }
+            return ([], (bands + found).sorted { $0.first < $1.first })
         }
-        let direction: Int, days: [Day]
-        init(from decoder: Decoder) throws {
-            var row = try decoder.unkeyedContainer()
-            direction = try row.decode(Int.self); days = try row.decode([Day].self)
-        }
-        /// Sunday first. A day without an entry has no service. `approach`: the ride before the first stop of a way back.
-        func week(approach: Double) -> [BusDayService] {
-            let later = Int((approach / 60).rounded())
-            return (0..<7).map { index in
-                guard let day = days.first(where: { $0.days & (1 << index) != 0 }), !day.departures.isEmpty || !day.bands.isEmpty else {
-                    var service = BusDayService(); service.rests = true; return service
-                }
-                let departures = day.departures.map { $0 + later }
-                let bands = day.bands.map { BusHeadwayBand(first: $0.first + later, end: $0.end + later, headway: $0.headway) }
-                let first = departures.first ?? bands.map(\.first).min()!, last = departures.last ?? bands.map(\.end).max()!
-                var service = BusDayService(window: BusServiceWindow(firstMinute: first % 1_440, lastMinute: last % 1_440),
-                    headway: BusHeadway.envelope(bands.map(\.headway)), departures: Array(Set(departures.map { $0 % 1_440 })))
-                service.bands = bands; service.approachSeconds = approach
-                return service
+        /// `approach`: the ride before the first stop of a way back.
+        func service(approach: Double) -> BusDayService {
+            let later = Int((approach / 60).rounded()), own = settled
+            let times = own.departures.map { $0 + later }
+            let bands = own.bands.map { BusHeadwayBand(first: $0.first + later, end: $0.end + later, headway: $0.headway) }
+            guard let first = times.first ?? bands.first?.first, let last = times.last ?? bands.map(\.end).max() else {
+                var service = BusDayService(); service.rests = true; return service
             }
+            var service = BusDayService(window: BusServiceWindow(firstMinute: first % 1_440, lastMinute: last % 1_440),
+                headway: BusHeadway.envelope(bands.map(\.headway)), departures: Array(Set(times.map { $0 % 1_440 })))
+            service.bands = bands; service.approachSeconds = approach
+            return service
         }
     }
-    let variants: [String: Variant]
-    /// Variants the cities name but publish no service for.
-    let silent: [String]
-    public let updated: String
-    public init() { variants = [:]; silent = []; updated = "" }
-    public init(data: Data) throws {
-        guard data.count <= 4 * 1_024 * 1_024 else { throw FeedError.invalid("Bus schedule size") }
-        let document = try JSONDecoder().decode(Document.self, from: data)
-        guard document.schema == 1, document.variants.count <= 10_000 else { throw FeedError.invalid("Bus schedule schema") }
-        variants = document.variants.filter { (0...1).contains($0.value.direction) }
-        silent = document.silent; updated = document.updated
+    /// A variant's days from Sunday. A day left empty has no service.
+    private(set) var variants: [String: [Day]] = [:]
+    public init() {}
+    public var isEmpty: Bool { variants.isEmpty }
+
+    /// `DateValue` runs from 1, Sunday, to 7. Rows of `DateType` 1 are for single dates and none is current.
+    private mutating func edit(_ row: [String: Any], _ change: (inout Day) -> Void) {
+        guard FeedDecoder.text(row["DateType"]) == "0", let day = FeedDecoder.number(row["DateValue"]), (1...7).contains(day) else { return }
+        let id = FeedDecoder.text(row["PathAttributeId"])
+        guard !id.isEmpty else { return }
+        change(&variants[id, default: Array(repeating: Day(), count: 7)][Int(day) - 1])
+    }
+    private static func minute(_ value: Any?) -> Int? {
+        let text = FeedDecoder.text(value)
+        guard text.count == 4, let clock = Int(text), clock % 100 < 60, clock / 100 <= 24 else { return nil }
+        return clock / 100 * 60 + clock % 100
+    }
+    init(departures rows: [[String: Any]]) {
+        for row in rows { if let minute = Self.minute(row["DepartureTime"]) { edit(row) { $0.departures.insert(minute % 1_440) } } }
+    }
+    init(headways rows: [[String: Any]]) {
+        for row in rows {
+            guard let start = Self.minute(row["StartTime"]), let end = Self.minute(row["EndTime"]),
+                  let a = FeedDecoder.number(row["LongHeadway"]), let b = FeedDecoder.number(row["LowHeadway"]), min(a, b) > 0, max(a, b) <= 240 else { continue }
+            let band = BusHeadwayBand(first: start, end: end > start ? end : end + 1_440, headway: BusHeadway(lowerSeconds: min(a, b) * 60, upperSeconds: max(a, b) * 60))
+            edit(row) { if !$0.bands.contains(band) { $0.bands.append(band) } }
+        }
+    }
+    mutating func add(_ other: BusSchedules) {
+        for (id, days) in other.variants {
+            guard let own = variants[id] else { variants[id] = days; continue }
+            variants[id] = zip(own, days).map { a, b in Day(departures: a.departures.union(b.departures), bands: a.bands + b.bands) }
+        }
     }
 }
 
 extension TransitMetadata {
-    /// Gives every route in `schedules` its departures. A bus that goes out and back is published once, from the
-    /// terminal, so the way back starts when the way out has been ridden.
-    public mutating func apply(_ schedules: BusSchedules) {
+    /// Gives the routes the departures read with them. The time is of the terminal: the first stop of the way out, or of
+    /// the only way there is. The way back starts when the way out has been ridden, so call it once the official travel
+    /// times are set.
+    public mutating func applySchedules() {
+        guard !schedules.isEmpty else { return }
         // A plain weekday noon; the hour changes a whole ride by a few minutes.
         let noon = ISO8601DateFormatter().date(from: "2026-12-23T12:00:00+08:00")!
-        for (id, variant) in schedules.variants {
+        for (id, days) in schedules.variants {
             guard let route = routes[id], route.mode == .bus else { continue }
-            func plan(_ approach: Double) -> BusServicePlan { BusServicePlan(week: variant.week(approach: approach)) }
-            let own = String(variant.direction)
-            var plans = [own: plan(0)]
-            if own == "0", let end = orderedStops(routeID: id, direction: "0").last, orderedStops(routeID: id, direction: "1").count > 1 {
-                plans["1"] = plan(secondsAlong(route, to: end, at: noon))
+            func plan(_ approach: Double) -> BusServicePlan { BusServicePlan(week: days.map { $0.service(approach: approach) }) }
+            let out = orderedStops(routeID: id, direction: "0")
+            let own = out.isEmpty ? "1" : "0"
+            routes[id]?.servicePlans[own] = plan(0)
+            if let end = out.last, orderedStops(routeID: id, direction: "1").count > 1 {
+                let back = plan(secondsAlong(route, to: end, at: noon))
+                routes[id]?.servicePlans["1"] = back
             }
-            routes[id]?.servicePlans.merge(plans) { _, new in new }
         }
-        // What the cities name beside those is no other bus. Half a route as its vehicles report it (「南京幹線去程半」) is
+        // What those cities name beside them is no other bus. Half a route as its vehicles report it (「南京幹線去程半」) is
         // left to the whole one. A bus by appointment or of the flower season runs only when the live feed says so.
         func calls(_ id: String) -> Set<String> { Set(["0", "1"].flatMap { orderedStops(routeID: id, direction: $0) }.map(\.stationID)) }
         var families: [String: Set<String>] = [:]
-        let silent = Set(schedules.silent), wanted = Set(silent.compactMap { routes[$0]?.parentID })
+        let sources = Set(schedules.variants.keys.compactMap { routes[$0]?.source })
+        let silent = routes.values.filter { $0.mode == .bus && schedules.variants[$0.id] == nil && sources.contains($0.source) }, wanted = Set(silent.map(\.parentID))
         for route in routes.values where wanted.contains(route.parentID) && schedules.variants[route.id] != nil {
             families[route.parentID, default: []].formUnion(calls(route.id))
         }
-        for id in silent {
-            guard let route = routes[id], route.mode == .bus else { continue }
-            if let family = families[route.parentID] { if calls(id).isSubset(of: family) { routes[id]?.isPartial = true } }
+        for route in silent {
+            if let family = families[route.parentID] { if calls(route.id).isSubset(of: family) { routes[route.id]?.isPartial = true } }
             else {
                 var service = BusDayService(); service.rests = true
-                for direction in ["0", "1"] { routes[id]?.servicePlans[direction] = BusServicePlan(weekday: service, holiday: service) }
+                for direction in ["0", "1"] { routes[route.id]?.servicePlans[direction] = BusServicePlan(weekday: service, holiday: service) }
             }
         }
+        schedules = BusSchedules()
     }
 }

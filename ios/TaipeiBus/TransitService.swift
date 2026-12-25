@@ -155,7 +155,7 @@ actor TransitService {
     private var checkedBundledOfficial = false
     private var settings = LiveSettings.defaults
     private(set) var metadataNotice: String?
-    private static let metadataNames = ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape"]
+    private static let metadataNames = ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape", "GetTimeTable", "GetSemiTimeTable"]
 
     init(bikeSession: URLSession = .shared, feedSession: URLSession? = nil, cacheDirectory: URL? = nil,
          busSources: [TransitSource] = RegionCatalog.shared.sources(.bus), bikeSources: [TransitSource] = RegionCatalog.shared.sources(.bike),
@@ -178,12 +178,19 @@ actor TransitService {
     private func cacheFile(_ name: String, _ source: TransitSource) -> URL {
         cacheDirectory.appendingPathComponent(source == busSources.first ? "\(name).json" : "\(source.id)-\(name).json")
     }
-    private func bundledFeeds(_ source: TransitSource) -> [String: Data] {
-        Self.bundledFeeds(folder: source == busSources.first ? "BusMetadata" : "BusMetadata/\(source.id)")
+    private func bundledFeeds(_ source: TransitSource, names: [String] = TransitService.metadataNames) -> [String: Data] {
+        Self.bundledFeeds(folder: source == busSources.first ? "BusMetadata" : "BusMetadata/\(source.id)", names: names)
     }
-    private static func bundledFeeds(folder: String) -> [String: Data] {
+    /// Downloaded feeds with the timetables inside the app in place of any that did not arrive: without one a route
+    /// would seem to have no service.
+    private func withTimetables(_ feeds: [String: Data], _ source: TransitSource) -> [String: Data] {
+        let names = Self.timetableNames
+        guard names.contains(where: { feeds[$0] == nil }) else { return feeds }
+        return feeds.merging(bundledFeeds(source, names: names)) { _, bundled in bundled }
+    }
+    private static func bundledFeeds(folder: String, names: [String] = TransitService.metadataNames) -> [String: Data] {
         var feeds: [String: Data] = [:]
-        for name in metadataNames {
+        for name in names {
             guard let url = Bundle.main.url(forResource: name, withExtension: "gz", subdirectory: folder),
                   let compressed = try? Data(contentsOf: url), let bytes = try? Gzip.inflate(compressed) else { continue }
             feeds[name] = bytes
@@ -217,6 +224,7 @@ actor TransitService {
         completed = (key, value)
         return value
     }
+    private static let timetableNames = ["GetTimeTable", "GetSemiTimeTable"]
     private static let essentialNames: Set<String> = ["GetRoute", "GetStop", "GetPathDetail"]
     func railways() -> TransitMetadata {
         var result = TransitMetadata(); installMetro(in: &result); return result
@@ -225,7 +233,7 @@ actor TransitService {
         if let bundledMetadata { return bundledMetadata }
         var result = (try? FeedDecoder.metadata(sources: busSources.map { (source: $0.id, feeds: bundledFeeds($0)) })) ?? TransitMetadata()
         result.officialTravelTimes = (bundledOfficialTravelTimes() ?? .init()).matching(result)
-        result.apply(Self.bundledSchedules)
+        result.applySchedules()
         installMetro(in:&result)
         bundledMetadata = result
         metadata = result
@@ -252,14 +260,14 @@ actor TransitService {
         // Without a recent copy of the primary source the app waits for the network as before; another
         // source without one uses the copy inside the app.
         guard let first = busSources.first, let primary = recent(first) else { return nil }
-        let feeds = [primary] + busSources.dropFirst().map { recent($0) ?? bundledFeeds($0) }
+        let feeds = [withTimetables(primary, first)] + busSources.dropFirst().map { source in recent(source).map { withTimetables($0, source) } ?? bundledFeeds(source) }
         let sources = zip(busSources, feeds).map { (source: $0.id, feeds: $1) }
         guard let value = try? FeedDecoder.metadata(sources: sources), !value.stations.isEmpty, !value.routes.isEmpty else { return nil }
         var loaded = value
         let cached = (try? Data(contentsOf: cacheDirectory.appendingPathComponent("OfficialTravelTimes.json")))
             .flatMap { try? OfficialTravelTimes(data: $0) }
         loaded.officialTravelTimes = (preferredOfficial(cached, bundledOfficialTravelTimes()) ?? .init()).matching(loaded)
-        loaded.apply(Self.bundledSchedules)
+        loaded.applySchedules()
         installMetro(in: &loaded)
         metadata = loaded
         return loaded
@@ -281,7 +289,7 @@ actor TransitService {
             }
             for await (source, name, data, notice) in group {
                 if let data { feeds[source, default: [:]][name] = data }
-                if let notice { notices.append(notice) }
+                if let notice, !Self.timetableNames.contains(notice) { notices.append(notice) }
             }
         }
         try Task.checkCancellation()
@@ -293,7 +301,7 @@ actor TransitService {
                 throw FeedError.invalid("Incomplete bus planning metadata")
             }
             // Another source that cannot be read in full uses the copy inside the app.
-            let sources = busSources.map { (source: $0.id, feeds: complete($0) ? feeds[$0.id]! : bundledFeeds($0)) }
+            let sources = busSources.map { (source: $0.id, feeds: complete($0) ? withTimetables(feeds[$0.id]!, $0) : bundledFeeds($0)) }
             let candidate = try FeedDecoder.metadata(sources: sources)
             guard !candidate.paths.isEmpty else { throw FeedError.invalid("Missing bus stop order") }
             decodedBus = candidate
@@ -307,7 +315,7 @@ actor TransitService {
         }
         var decoded = decodedBus
         decoded.officialTravelTimes = await official.matching(decoded)
-        decoded.apply(Self.bundledSchedules)
+        decoded.applySchedules()
         installMetro(in: &decoded)
         if decoded.lines.isEmpty || decoded.paths.isEmpty { notices.append(AppText.text("路線軌跡／站序")) }
         metadata = decoded
@@ -333,12 +341,6 @@ actor TransitService {
         }
     }
 
-    /// When the buses of both cities leave their terminals (BusMetadata/BusSchedules.gz).
-    private static let bundledSchedules: BusSchedules = {
-        guard let url = Bundle.main.url(forResource: "BusSchedules", withExtension: "gz", subdirectory: "BusMetadata"),
-              let compressed = try? Data(contentsOf: url), let bytes = try? Gzip.inflate(compressed) else { return BusSchedules() }
-        return (try? BusSchedules(data: bytes)) ?? BusSchedules()
-    }()
     private func bundledOfficialTravelTimes() -> OfficialTravelTimes? {
         guard !checkedBundledOfficial else { return bundledOfficial }
         checkedBundledOfficial = true

@@ -133,6 +133,7 @@ public enum FeedDecoder {
             case "GetStop": metadata.stops = part.stops; metadata.stations = part.stations
             case "GetPathDetail": metadata.paths = part.paths
             case "GetBusShape": metadata.lines = part.lines; metadata.directionalLines = part.directionalLines
+            case "GetTimeTable", "GetSemiTimeTable": metadata.schedules.add(part.schedules)
             default: break
             }
         }
@@ -245,6 +246,8 @@ public enum FeedDecoder {
                 metadata.paths[id, default: []].append(StopReference(stopID: stopID,
                     sequence: Int(number(row["sequenceNo"] ?? row["SequenceNo"]) ?? 0)))
             }
+        case "GetTimeTable": metadata.schedules = BusSchedules(departures: rows)
+        case "GetSemiTimeTable": metadata.schedules = BusSchedules(headways: rows)
         case "GetBusShape":
             for row in rows {
                 guard let line = RouteLine.parse(wkt: text(row["wkt"])) else { continue }

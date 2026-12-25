@@ -10,7 +10,7 @@ from pathlib import Path
 
 import service_area
 
-NAMES = ['GetRoute', 'GetStop', 'GetPathDetail', 'GetProvider', 'GetBusShape']
+NAMES = ['GetRoute', 'GetStop', 'GetPathDetail', 'GetProvider', 'GetBusShape', 'GetTimeTable', 'GetSemiTimeTable']
 LIMIT = 32 * 1024 * 1024
 
 def main():
