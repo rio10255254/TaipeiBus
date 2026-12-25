@@ -57,6 +57,18 @@ final class TrainTripPlannerTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(trips.count, 2)
     }
+    /// 清境 is 45 km from 花蓮 as the crow flies and hours over the mountains: no car is offered for that.
+    func testNoLongDriveOverTheMountainsIsOffered() {
+        let qingjing = Coordinate(latitude: 24.0560, longitude: 121.1630)
+        for trip in plan(taipei101, qingjing, "09:00") {
+            for ends in [(trip.drives.contains(0), trip.accessDistance), (trip.drives.contains(trip.rides.count), trip.egressDistance)] where ends.0 {
+                XCTAssertLessThanOrEqual(ends.1, TrainTripPlanner.longestDrive, trip.id)
+            }
+        }
+        let near = RailPlanner.candidates(near: Coordinate(latitude: 23.5100, longitude: 120.8030), network: Self.shared.rail.network)
+        XCTAssertTrue(near.contains { $0.station.name == "嘉義" && $0.station.isHighSpeed }, "阿里山's coaches meet the trains at 嘉義")
+        XCTAssertTrue(near.contains { $0.station.name == "嘉義" && !$0.station.isHighSpeed })
+    }
     func testLongTimesReadInHours() {
         XCTAssertEqual(AppText.about(46, language: .traditionalChinese), "約 46 分鐘")
         XCTAssertEqual(AppText.about(207, language: .traditionalChinese), "約 3 小時 27 分")

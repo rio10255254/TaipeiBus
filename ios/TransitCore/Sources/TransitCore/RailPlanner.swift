@@ -218,7 +218,8 @@ public struct RailPlanner: Sendable {
         for choice in Choice.allCases {
             all += journeys(from: access, to: egress, earliest: earliest, deadline: deadline, window: deadline == nil ? window : 12 * 3_600, choice: choice)
         }
-        all = Self.undominated(all)
+        // Out by train and back to where it left is no way to anywhere.
+        all = Self.undominated(all.filter { $0.legs.first?.from != $0.legs.last?.to })
         // Nobody spends the night on a platform to go on with the first train.
         let rested = all.filter { $0.longestChange <= 9_000 }
         if !rested.isEmpty { all = rested }
@@ -260,7 +261,10 @@ public struct RailPlanner: Sendable {
         chosen += tra.filter { $0.station.rank <= 1 && $0.distance <= 25_000 }.prefix(3)
         chosen += all.filter { $0.station.isHighSpeed && $0.distance <= 40_000 }.prefix(3)
         // Far from any of them a coach meets the fast trains: 墾丁's at 左營, 96 km away.
-        chosen += [tra.first { $0.station.rank <= 1 }, all.first { $0.station.isHighSpeed }].compactMap { $0 }.filter { $0.distance <= 100_000 }
+        // The nearest of them need not be the one: the coaches to 阿里山 leave from 嘉義, not from 斗六.
+        if !chosen.contains(where: { $0.station.isHighSpeed && $0.distance <= 25_000 }) {
+            chosen += tra.filter { $0.station.rank <= 1 && $0.distance <= 100_000 }.prefix(2) + all.filter { $0.station.isHighSpeed && $0.distance <= 100_000 }.prefix(3)
+        }
         var seen = Set<String>()
         return chosen.filter { seen.insert($0.station.id).inserted }.sorted { $0.distance < $1.distance }
     }

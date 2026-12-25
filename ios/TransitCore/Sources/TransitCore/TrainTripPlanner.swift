@@ -46,6 +46,8 @@ public struct TrainTripPlanner: Sendable {
     /// Walking further than this to a station is offered only when nothing else goes there.
     static let comfortableWalk = 1_200.0
     static let longestWalk = 2_000.0
+    /// Buses and coaches go to every county: a car or taxi only fills in the last stretch.
+    static let longestDrive = 20_000.0
     public static func driveSeconds(_ distance: Double) -> Double { 300 + distance * 1.35 / 10 }
     /// A taxi's meter, about: NT$85 to start and NT$25 a kilometre.
     public static func taxiFare(_ distance: Double) -> Double { 85 + max(0, distance * 1.35 - 1_250) / 40 }
@@ -110,6 +112,7 @@ public struct TrainTripPlanner: Sendable {
             guard let a = access[journey.legs[0].from], let b = wayOn(journey, planning: planning) else { return nil }
             // Driving most of the distance to sit in a train for the rest is a drive.
             let driven = (a.drives ? a.distance : 0) + (b.drives ? b.distance : 0)
+            guard max(a.drives ? a.distance : 0, b.drives ? b.distance : 0) <= Self.longestDrive else { return nil }
             guard driven < origin.distance(to: destination) * 0.5 || (offers.count == 1 && driven < origin.distance(to: destination)) else { return nil }
             return join(a, journey, b)
         }
@@ -126,7 +129,9 @@ public struct TrainTripPlanner: Sendable {
         // A car only fills in where transit does not go: half an hour is what it takes to prefer one.
         let walk = Self.walkSeconds(distance), drive = Self.driveSeconds(distance)
         
-        let byCar = Way(trip: nil, drives: true, distance: distance, seconds: drive, margin: min(600, drive * 0.3), effort: 1_800 + Self.taxiFare(distance) * 6)
+        // The road over the mountains is several times the straight line: that far, a car is no estimate at all.
+        let byCar = Way(trip: nil, drives: true, distance: distance, seconds: drive, margin: min(600, drive * 0.3),
+                        effort: 1_800 + Self.taxiFare(distance) * 6 + (distance > Self.longestDrive ? 6 * 3_600 : 0))
         func cost(_ seconds: Double, walking: Double = 0) -> Double {
             JourneyPreferenceCost.score(elapsed: seconds, walking: walking, waiting: 0, transfers: 0, rentals: 0, unknownWaits: 0, preferences: preferences)
         }
