@@ -279,12 +279,15 @@ public struct MetroNetwork: Codable, Sendable {
         let midnight = calendar.startOfDay(for: date), now = BusServiceWindow.secondsOfDay(at: date) / 60
         let near = Set(stations.filter { $0.coordinate.distance(to: place) <= meters }.map(\.id))
         guard !near.isEmpty else { return [] }
-        let firsts = Dictionary(grouping: patterns, by: \.lineID).values.compactMap { $0.flatMap { pattern in
-            pattern.stationIDs.dropLast().filter(near.contains).compactMap { id -> Int? in
-                guard let window = boardingWindow(routeID: pattern.id, direction: pattern.direction, stationID: id) else { return nil }
-                return window.firstMinute + (Double(window.firstMinute) < now ? 1440 : 0)
+        // A line opens with its first train of the day; one that runs only in the afternoon or late at night opens nothing.
+        var opening: [String: Int] = [:]
+        for pattern in patterns where line(pattern.lineID)?.mode != .gondola {
+            for id in pattern.stationIDs.dropLast() where near.contains(id) {
+                guard let window = boardingWindow(routeID: pattern.id, direction: pattern.direction, stationID: id) else { continue }
+                opening[pattern.lineID] = min(opening[pattern.lineID] ?? .max, window.firstMinute)
             }
-        }.min() }.filter { Double($0) - now <= 480 }.sorted()
+        }
+        let firsts = opening.values.map { Double($0) < now ? $0 + 1_440 : $0 }.filter { Double($0) - now <= 480 }.sorted()
         // Lines that open within ten minutes of one another open together.
         return firsts.reduce(into: [Int]()) { if $0.isEmpty || $1 > $0.last! + 10 { $0.append($1) } }.map { midnight.addingTimeInterval(Double($0) * 60) }
     }

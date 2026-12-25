@@ -75,6 +75,14 @@ final class MetroWaitEstimateTests: XCTestCase {
         let timing = JourneyDuration(assessment: TripRanking.assessment(best, estimates: .init(), at: date), riding: best.rideSeconds)
         XCTAssertLessThan(try XCTUnwrap(timing.leaveBy(best.rides)), taipei("2026-10-07 05:30:00"), "The first express leaves at 05:30")
     }
+    func testNoLineOpensByDay() throws {
+        let metro = try network(), zoo = Coordinate(latitude: 24.9983, longitude: 121.5794)
+        // Neither the gondola at nine, the hourly trains to 環北 at one nor the last trains to the airport at eleven.
+        for time in ["08:10:00", "12:30:00", "19:00:00", "21:00:00"] { for place in [station, zoo] {
+            XCTAssertTrue(metro.morningOpenings(near: place, within: 5_000, at: taipei("2026-10-07 " + time)).isEmpty, time)
+        } }
+        XCTAssertEqual(metro.morningOpenings(near: station, within: 5_000, at: taipei("2026-10-07 02:00:00")).first, taipei("2026-10-07 05:30:00"))
+    }
     func testByDayAndBeforeTheLastTrainNothingIsPutOffToTheMorning() throws {
         for time in ["2026-10-07 08:00:00", "2026-10-07 14:00:00", "2026-10-07 23:30:00"] {
             let found = try trips(at: taipei(time))
