@@ -21,10 +21,10 @@ public struct TripAssessment: Sendable {
     public private(set) var heldSeconds = 0.0
     /// The first timetabled train of the trip.
     public fileprivate(set) var trainIndex: Int? = nil
-    /// The ride the rider can wait for at home: the train, or a first bus or metro that is over an hour away.
+    /// The ride the rider can wait for at home: the train, or a first bus or metro that is long in coming.
     var anchorIndex: Int? {
         if let trainIndex { return trainIndex }
-        guard let first = waits.first, first.evidence != .unknown, heldSeconds + first.seconds >= TripRanking.longWait else { return nil }
+        guard let first = waits.first, first.evidence != .unknown, heldSeconds + first.seconds >= TripRanking.homeWait(first) else { return nil }
         return 0
     }
     /// Hours spent at a stop on the way: a night bus into town, then the rest of the night until the first morning bus.
@@ -43,7 +43,7 @@ public struct TripAssessment: Sendable {
             waitingSeconds: waitingSeconds, missedFirstArrival: missedFirstArrival, uncertainWaits: uncertainWaits, unavailable: unavailable,
             waits: waits.map { wait in
                 BoardingWait(seconds: wait.seconds, lowerSeconds: wait.lowerSeconds, upperSeconds: wait.upperSeconds, evidence: wait.evidence,
-                             missedNext: wait.missedNext, departureSeconds: wait.departureSeconds.map { $0 + seconds })
+                             missedNext: wait.missedNext, departureSeconds: wait.departureSeconds.map { $0 + seconds }, untilOpening: wait.untilOpening)
             }, lowerSeconds: lowerSeconds + seconds, upperSeconds: upperSeconds + seconds,
             earliestSeconds: earliestSeconds + seconds, latestSeconds: latestSeconds + seconds, referenceDate: date)
         value.heldSeconds = seconds; value.trainIndex = trainIndex
@@ -124,7 +124,7 @@ public enum TripRanking {
             waits.append(BoardingWait(seconds: wait,
                 lowerSeconds: max(0, lower - ride - beforeUpper),
                 upperSeconds: max(0, upper - ride - beforeLower),
-                evidence: result.evidence, missedNext: result.missedNext, departureSeconds: result.departureSeconds))
+                evidence: result.evidence, missedNext: result.missedNext, departureSeconds: result.departureSeconds, untilOpening: result.untilOpening))
             waiting += wait
             if wait >= longWait { overnight = true }
         }
@@ -133,7 +133,7 @@ public enum TripRanking {
         let walkingSeconds = walks.reduce(0, +)
         let cycled = cyclingSeconds.isFinite ? min(walkingSeconds, max(0, cyclingSeconds)) : 0
         // Preferring short waits is about waits at the stop, not the night at home before the first metro.
-        let atHome = waits.first.map { trains.contains { $0 != nil } || $0.evidence == .unknown || $0.seconds < longWait ? 0 : $0.seconds - firstRideMargin } ?? 0
+        let atHome = waits.first.map { trains.contains { $0 != nil } || $0.evidence == .unknown || $0.seconds < homeWait($0) ? 0 : $0.seconds - firstRideMargin } ?? 0
         let score = JourneyPreferenceCost.score(elapsed: elapsed, walking: walkingSeconds - cycled, waiting: waiting - atHome,
             transfers: max(0, riding.count - 1), rentals: rentalCount,
             unknownWaits: waits.filter { $0.evidence == .unknown }.count, supplyRisk: supplyRisk, preferences: preferences)
@@ -148,6 +148,8 @@ public enum TripRanking {
 
     /// A wait this long is not part of riding a city bus or metro: service has not begun yet.
     public static let longWait = 3_600.0
+    /// From how long on the first ride is waited for at home: half an hour when service has not begun yet.
+    static func homeWait(_ wait: BoardingWait) -> Double { wait.untilOpening ? shortestHold : longWait }
     /// How early to be at the first bus or metro of the morning.
     public static let firstRideMargin = 300.0
     struct Night {

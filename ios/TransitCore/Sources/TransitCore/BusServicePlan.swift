@@ -86,6 +86,8 @@ public struct BoardingWait: Equatable, Sendable {
     public let evidence: WaitingEvidence
     public let missedNext: Bool
     public var departureSeconds: Double? = nil
+    /// Service has not begun yet: this waits for the first one of the morning.
+    public var untilOpening = false
     public var isEstimated: Bool { evidence == .headway || evidence == .unknown }
     public func arrivalLabel(readyAt: Double) -> String {
         let remaining = departureSeconds ?? max(0,readyAt)+seconds
@@ -133,7 +135,7 @@ public enum BoardingTime {
             if let arrival = times.first(where: { $0 >= safe }) {
                 let wait = arrival - ready
                 return BoardingWait(seconds: wait, lowerSeconds: max(0, wait - 60), upperSeconds: wait + 120,
-                    evidence: .timetable, missedNext: missed)
+                    evidence: .timetable, missedNext: missed, untilOpening: service.atStop && service.window == nil)
             }
         }
         // A bus is never guessed from the headway after the last one has gone by.
@@ -143,7 +145,7 @@ public enum BoardingTime {
                 let expected = max(buffer, opening, official == -1 ? headway.midpoint : headway.midpoint / 2)
                 return BoardingWait(seconds: expected,
                     lowerSeconds: max(buffer, opening, official == -1 ? headway.lowerSeconds : 0),
-                    upperSeconds: max(buffer, opening, headway.upperSeconds), evidence: .headway, missedNext: false)
+                    upperSeconds: max(buffer, opening, headway.upperSeconds), evidence: .headway, missedNext: false, untilOpening: opening > 0)
             }
             let first: Double
             if let arrival = official, arrival >= 0 { first = Double(arrival) }

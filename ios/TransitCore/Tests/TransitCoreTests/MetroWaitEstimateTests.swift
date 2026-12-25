@@ -38,8 +38,6 @@ final class MetroWaitEstimateTests: XCTestCase {
                     XCTAssertTrue(metro.isOperating(routeID: ride.route.id, direction: ride.direction, stationID: ride.boarding.stationID,
                         at: date.addingTimeInterval(clock.board + 30)), "\(time): \(ride.route.name) is boarded before it opens")
                 }
-                // Less than an hour before the first train the wait is simply part of the trip.
-                guard time < "05" else { XCTAssertNil(timing.leaveBy(trip.rides)); continue }
                 let leave = try XCTUnwrap(timing.leaveBy(trip.rides))
                 XCTAssertGreaterThan(leave, taipei("2026-10-07 05:00:00")); XCTAssertLessThan(leave, taipei("2026-10-07 06:30:00"))
             }
