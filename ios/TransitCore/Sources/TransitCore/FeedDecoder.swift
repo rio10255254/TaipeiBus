@@ -169,7 +169,12 @@ public enum FeedDecoder {
                 route.aliasName = text(row["aliasName"])
                 let notes = ["busTimeDesc", "holidayBusTimeDesc", "headwayDesc", "holidayHeadwayDesc"].map { text(row[$0]) }
                 /// A route with one run a day is published with the same first and last time.
-                func day(_ first: String, _ last: String, headway: BusHeadway?, times: String, holiday: Bool) -> BusDayService {
+                func day(_ first: String, _ last: String, headway: BusHeadway?, times: String, holiday: Bool, prefix: String) -> BusDayService {
+                    // A timetable built by build-city-bus.py says all of this outright.
+                    if row[prefix + "Rests"] as? Bool == true { var service = BusDayService(); service.rests = true; return service }
+                    if let departures = row[prefix + "Departures"] as? [Int], !departures.isEmpty {
+                        return BusDayService(window: BusServiceWindow(first: first, last: last), departures: departures.filter { (0..<1_440).contains($0) })
+                    }
                     let window = BusServiceWindow(first: first, last: last), listed = BusDayService.publishedDepartures(times)
                     let only = window.flatMap { $0.firstMinute == $0.lastMinute && $0.firstMinute > 0 && listed.isEmpty ? [$0.firstMinute] : nil }
                     var service = BusDayService(window: window, headway: only == nil ? headway : nil, departures: only ?? listed)
@@ -182,11 +187,11 @@ public enum FeedDecoder {
                         BusServiceWindow(first: text(row[key + "FirstBusTime"]), last: text(row[key + "LastBusTime"]))
                     }
                     let regular = day(text(row[prefix + "FirstBusTime"]), text(row[prefix + "LastBusTime"]),
-                        headway: BusHeadway.envelope(["peakHeadway", "offPeakHeadway"].compactMap { BusHeadway(published: text(row[$0])) }),
-                        times: text(row["busTimeDesc"]), holiday: false)
+                        headway: BusHeadway.envelope(["peakHeadway", "offPeakHeadway", prefix + "Headway"].compactMap { BusHeadway(published: text(row[$0])) }),
+                        times: text(row["busTimeDesc"]), holiday: false, prefix: prefix)
                     let off = day(text(row[holiday + "FirstBusTime"]), text(row[holiday + "LastBusTime"]),
-                        headway: BusHeadway.envelope(["holidayPeakHeadway", "holidayOffPeakHeadway"].compactMap { BusHeadway(published: text(row[$0])) }),
-                        times: text(row["holidayBusTimeDesc"]), holiday: true)
+                        headway: BusHeadway.envelope(["holidayPeakHeadway", "holidayOffPeakHeadway", holiday + "Headway"].compactMap { BusHeadway(published: text(row[$0])) }),
+                        times: text(row["holidayBusTimeDesc"]), holiday: true, prefix: holiday)
                     route.servicePlans[direction] = BusServicePlan(weekday: regular, holiday: off)
                 }
                 metadata.routes[id] = route

@@ -161,7 +161,9 @@ public struct TransitMetadata: Sendable {
     public var metro = MetroNetwork.empty
     public var rail = RailNetwork.empty
     public var officialTravelTimes = OfficialTravelTimes()
-    public let revision = UUID()
+    public private(set) var revision = UUID()
+    /// The cities whose timetables have been added to the home region's catalog.
+    public private(set) var cities: Set<String> = []
     public var routes: [String: BusRoute] = [:]
     public var parents: [String: BusRoute] = [:]
     public var stops: [String: BusStop] = [:]
@@ -224,6 +226,17 @@ public struct TransitMetadata: Sendable {
             if current.englishName.isEmpty { current.englishName = station.englishName }
             stations[station.id] = current
         }
+    }
+    /// This catalog with another city's, both already complete: nothing of either is worked out again but the lists
+    /// that name them all.
+    public func adding(_ city: TransitMetadata, id: String) -> TransitMetadata {
+        guard !cities.contains(id) else { return self }
+        var result = self; result.revision = UUID(); result.cities.insert(id)
+        result.absorb(city)
+        result.journeys.merge(city.journeys) { current, _ in current }
+        result.rebuildRouteCatalog()
+        result.stationSearch = StationSearchIndex(stations: Array(result.stations.values))
+        return result
     }
     public mutating func rebuildJourneys() {
         journeys = [:]
@@ -309,7 +322,12 @@ public struct StationArrival: Identifiable, Sendable {
     public let stop: BusStop
     public let route: BusRoute?
     public let estimateSeconds: Int?
+    /// From the timetable, in a city whose buses report nothing.
+    public var scheduled: ScheduledArrival? = nil
     public let approaches: [VehicleApproach]
+    /// Seconds until the next one, however it is known.
+    public var nextSeconds: Int? { scheduled?.seconds.map { Int($0) } ?? estimateSeconds.flatMap { $0 >= 0 ? $0 : nil } }
+    public var busLabel: String { scheduled?.label ?? EstimateFeed.label(estimateSeconds) }
     public var nearbyVehicles: [BusVehicle] { approaches.map(\.vehicle) }
 
     public static func rows(station: Station, metadata: TransitMetadata,
@@ -332,10 +350,10 @@ public struct StationArrival: Identifiable, Sendable {
             }
             return StationArrival(stop: stop, route: stop.mode == .bus ? metadata.parents[stop.routeID] : metadata.routes[stop.serviceID],
                                   estimateSeconds: snapshot.estimates.value(routeID: stop.routeID, stopID: id, at: now),
+                                  scheduled: metadata.scheduledArrival(stop, at: now),
                                   approaches: Array(buses.prefix(2)))
         }.sorted {
-            let a = $0.estimateSeconds.flatMap { $0 >= 0 ? $0 : nil } ?? Int.max
-            let b = $1.estimateSeconds.flatMap { $0 >= 0 ? $0 : nil } ?? Int.max
+            let a = $0.nextSeconds ?? Int.max, b = $1.nextSeconds ?? Int.max
             return a == b ? $0.id < $1.id : a < b
         }
     }

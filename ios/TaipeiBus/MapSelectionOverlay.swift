@@ -133,7 +133,7 @@ private struct MapContextLabelContent: View, Equatable {
                             if compact && !expanded {
                                 Circle().fill(Color.accentColor).frame(width: 6, height: 6)
                                 Text(station.localizedName).font(.caption.weight(.semibold)).lineLimit(1)
-                                if let first, first.estimateSeconds != nil || station.mode == .bus { Text(EstimateFeed.label(first.estimateSeconds)).font(.caption).monospacedDigit() }
+                                if let first, first.estimateSeconds != nil || station.mode == .bus { Text(first.busLabel).font(.caption).monospacedDigit() }
                             } else {
                                 Image(systemName: station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill").foregroundStyle(Color.accentColor)
                                 VStack(alignment: .leading, spacing: 1) {
@@ -157,7 +157,7 @@ private struct MapContextLabelContent: View, Equatable {
                                 if station.mode != .bus, let route = first.route {
                                     Text(route.towardLabel(direction: first.stop.direction)).lineLimit(1)
                                 }
-                                Text(first.estimateSeconds != nil || station.mode == .bus ? EstimateFeed.label(first.estimateSeconds) :
+                                Text(first.estimateSeconds != nil || station.mode == .bus ? first.busLabel :
                                         model.metroStationWaitLabel(serviceID: first.stop.serviceID, direction: first.stop.direction, stationID: first.stop.stationID, at: Date())).fontWeight(.semibold).monospacedDigit().liveNumericText(first.estimateSeconds, countsDown: true)
                                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                             }.font(.caption).padding(.leading, 4).padding(.trailing, 10).frame(minHeight: 32)

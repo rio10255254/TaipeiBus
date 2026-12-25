@@ -34,7 +34,8 @@ def source_checks(root):
     if tuple(map(int, config["version"].split("."))) >= (1,3,0):
         # Taipei's files, and New Taipei's beside them (one numbering, so their ids must never overlap).
         ids = []
-        for folder, record in [("BusMetadata", "bus-static-provenance.json"), ("BusMetadata/ntpc", "bus-static-ntpc-provenance.json")]:
+        for folder, record in [("BusMetadata", "bus-static-provenance.json"), ("BusMetadata/ntpc", "bus-static-ntpc-provenance.json"),
+                               ("BusMetadata/txg", "bus-static-txg-provenance.json")]:
             provenance = json.loads((root / "release" / record).read_text(encoding="utf-8"))
             names = {}
             for feed in provenance["feeds"]:
@@ -50,6 +51,8 @@ def source_checks(root):
             ids.append(({str(row["pathAttributeId"]) for row in names["GetRoute"]} | {"parent:" + str(row["Id"]) for row in names["GetRoute"]},
                         {str(row["Id"]) for row in names["GetStop"]}))
         require(not (ids[0][0] & ids[1][0]) and not (ids[0][1] & ids[1][1]), "Taipei and New Taipei route or stop ids overlap.")
+        # A timetabled city keeps its own ids apart by a prefix.
+        require(all(key.removeprefix("parent:").startswith("TXG") for part in ids[2] for key in part), "A Taichung id lacks its prefix.")
     bikes = json.loads((root / "TaipeiBus/BikeNetwork.json").read_text(encoding="utf-8"))
     bike_provenance = json.loads((root / "release/youbike-data-provenance.json").read_text(encoding="utf-8"))
     require(bikes["schema"] == 1 and len(bikes["stations"]) >= 1000, "Bundled YouBike station list is incomplete.")
@@ -117,6 +120,7 @@ def archive_checks(archive, bundle_id, version, build_number, minimum_sdk):
         for name in ["GetRoute","GetStop","GetPathDetail","GetProvider","GetBusShape"]:
             require((app / "BusMetadata" / (name + ".gz")).is_file(), "Static bus fallback missing from signed archive: " + name)
             require((app / "BusMetadata/ntpc" / (name + ".gz")).is_file(), "New Taipei bus fallback missing from signed archive: " + name)
+            require((app / "BusMetadata/txg" / (name + ".gz")).is_file(), "Taichung timetable missing from signed archive: " + name)
     if tuple(map(int, version.split("."))) >= (1, 8, 0):
         bike_file = app / "BikeNetwork.json"
         require(bike_file.is_file(), "YouBike station list missing from signed archive")

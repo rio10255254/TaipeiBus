@@ -120,8 +120,11 @@ public enum MetroStructureMesh {
             }
         }
     }
-    /// The stretch in metres east, north and up of its own centre.
-    public static func viaduct(_ stretch: RailStretch, metersPerWorld: Double, color: (Float, Float, Float)) -> [Vertex] {
+    /// The stretch in metres east, north and up of its own centre. A railway's deck is too wide to be a bar of colour
+    /// (28 m at a high-speed station covered the streets and shops beside it): it is concrete with the line's colour
+    /// along both edges, and its platforms a shade lighter.
+    public static func viaduct(_ stretch: RailStretch, metersPerWorld: Double, color: (Float, Float, Float),
+                               concrete: (Float, Float, Float) = concreteSide) -> [Vertex] {
         let base = stretch.center.mercator
         func local(_ c: Coordinate) -> (Double, Double) {
             let m = c.mercator
@@ -137,7 +140,8 @@ public enum MetroStructureMesh {
             let ux = (pb.0 - pa.0) / length, uy = (pb.1 - pa.1) / length
             let atStation = stretch.stations.contains { abs($0 - (a.along + b.along) / 2) < reach }
             let half = (atStation ? stationWidth : width) / 2
-            deck(&vertices, a: pa, b: pb, h0: a.height, h1: b.height, side: (-uy * half, ux * half), stripe: color)
+            deck(&vertices, a: pa, b: pb, h0: a.height, h1: b.height, side: (-uy * half, ux * half), stripe: color,
+                 top: concrete, tracks: atStation ? width / 2 / half : 1, edge: 1.5 / half)
             pierDebt += length
             while pierDebt >= pierSpacing {
                 pierDebt -= pierSpacing
@@ -157,10 +161,11 @@ public enum MetroStructureMesh {
         }
     }
     /// Piers stay neutral concrete so the coloured deck reads as the line.
-    static let concreteSide: (Float, Float, Float) = (0.80, 0.81, 0.83)
+    public static let concreteSide: (Float, Float, Float) = (0.80, 0.81, 0.83)
 
     private static func deck(_ out: inout [Vertex], a: (Double, Double), b: (Double, Double), h0: Double, h1: Double,
-                             side: (Double, Double), stripe: (Float, Float, Float)) {
+                             side: (Double, Double), stripe: (Float, Float, Float),
+                             top: (Float, Float, Float)? = nil, tracks: Double = 1, edge: Double = 0) {
         let (lx, ly) = side
         let length = max(0.01, hypot(lx, ly))
         let left = (lx / length, ly / length, 0.0), right = (-lx / length, -ly / length, 0.0)
@@ -170,7 +175,15 @@ public enum MetroStructureMesh {
         // The deck is the line itself lifted into the air: its colour, a little lighter on top.
         let surface = (stripe.0 + (1 - stripe.0) * 0.25, stripe.1 + (1 - stripe.1) * 0.25, stripe.2 + (1 - stripe.2) * 0.25)
         let shade = (stripe.0 * 0.7, stripe.1 * 0.7, stripe.2 * 0.7)
-        quad(&out, [p(a, 1, h0), p(b, 1, h1), p(b, -1, h1), p(a, -1, h0)], normal: (0, 0, 1), color: surface)
+        func strip(_ from: Double, _ to: Double, _ color: (Float, Float, Float)) {
+            quad(&out, [p(a, to, h0), p(b, to, h1), p(b, from, h1), p(a, from, h0)], normal: (0, 0, 1), color: color)
+        }
+        if let top {
+            let platform = (top.0 + (1 - top.0) * 0.22, top.1 + (1 - top.1) * 0.22, top.2 + (1 - top.2) * 0.22), bed = min(tracks, 1 - edge)
+            strip(-bed, bed, top)
+            if bed < 1 - edge { strip(bed, 1 - edge, platform); strip(edge - 1, -bed, platform) }
+            strip(1 - edge, 1, stripe); strip(-1, edge - 1, stripe)
+        } else { strip(-1, 1, surface) }
         for (s, normal) in [(1.0, left), (-1.0, right)] {
             quad(&out, [p(a, s, h0), p(b, s, h1), p(b, s, floor1), p(a, s, floor0)], normal: normal, color: stripe)
         }

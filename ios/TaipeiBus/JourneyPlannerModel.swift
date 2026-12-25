@@ -308,6 +308,8 @@ final class JourneyPlannerModel: ObservableObject {
     }
     private var preferences = LiveSettings.Planning()
     private var lastMetadata: TransitMetadata?
+    /// Adds the timetables of the cities a trip touches to the catalog it is planned with.
+    var addingCities: ((TransitMetadata, [Coordinate]) async -> TransitMetadata)?
     private var selectionConfirmed = false
     /// The rider tapped this route. A card only retained because it appeared first may still
     /// give way to a clearly better route found later.
@@ -1490,6 +1492,9 @@ final class JourneyPlannerModel: ObservableObject {
         let budget = JourneySearchBudget(distance: origin.coordinate.distance(to: destination.coordinate), cycling: supply != nil)
         task = Task { [weak self] in
             guard let self, !Task.isCancelled, token == generation else { return }
+            let metadata = await addingCities?(metadata, [origin.coordinate, destination.coordinate]) ?? metadata
+            guard !Task.isCancelled, token == generation else { return }
+            lastMetadata = metadata
             let observation = latestSnapshot.estimates, departure = clock(Date())
             let deadline = arrivalDeadline, scheduled = scheduledDeparture != nil
             // Within a city a train saves time only over some distance; between cities it is the way.

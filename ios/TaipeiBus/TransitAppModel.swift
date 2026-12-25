@@ -1208,6 +1208,7 @@ final class TransitAppModel: ObservableObject {
         location.onNavigationUpdate = { [weak self] in
             self?.synchronizeNavigationState(publishLocation: true)
         }
+        planner.addingCities = { [weak self] metadata, points in await self?.withCities(metadata, around: points) ?? metadata }
         planner.onNavigationChange = { [weak self] in self?.synchronizeNavigationState() }
         purchases.onAccessChange = { [weak self] in self?.synchronizeNavigationState() }
         alightReminder.onPermissionChange = { [weak self] in self?.synchronizeNavigationState() }
@@ -1334,14 +1335,15 @@ final class TransitAppModel: ObservableObject {
                 Task.detached(priority: .utility) { _ = FareTable.shared }
                 // The tracks are drawn at once; the two cities' bus catalogs take longer to read.
                 if metadata.routes.isEmpty { networkPreview = await service.railways() }
-                if let cached = await service.cachedMetadata() { metadata = cached; loading = false; loadError = nil }
-                else if let offline = await service.offlineMetroMetadata() { metadata = offline; loading = false; loadError = nil }
+                if let cached = await service.cachedMetadata() { metadata = await service.withCities(cached); loading = false; loadError = nil }
+                else if let offline = await service.offlineMetroMetadata() { metadata = await service.withCities(offline); loading = false; loadError = nil }
 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--preview-metro-fixture") { applyPreviewSelection() }
 #endif
                 // A working bundled/cached network can plan immediately. Downloads of
                 // shapes, station catalogs and travel profiles must not hold live GPS/ETA.
-                if metadata.routes.isEmpty { metadata = try await service.prepare() }
+                if metadata.routes.isEmpty { metadata = try await service.withCities(service.prepare()) }
+                addCitiesInBackground()
                 // Start the first GPS/ETA poll before optional catalog work can
                 // occupy the service actor. The bundled network is already usable.
                 openPendingSavedJourney()
@@ -1405,7 +1407,7 @@ final class TransitAppModel: ObservableObject {
             guard let self else { return }
             defer { if metadataGeneration == token { metadataTask = nil } }
             do {
-                let prepared = try await service.prepare()
+                let prepared = try await service.withCities(service.prepare())
                 guard !Task.isCancelled, runsLiveWork, metadataGeneration == token else { return }
 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--usability-fixture"), previewNotice != nil { return }
@@ -1582,8 +1584,33 @@ final class TransitAppModel: ObservableObject {
             .sorted { $0.coordinate.distance(to: point) < $1.coordinate.distance(to: point) }
         focusMap(.journey([point] + nearby.prefix(8).map(\.coordinate)))
     }
+    /// The catalog with the timetables of the cities around these points, shown on the map as well once read.
+    private func withCities(_ base: TransitMetadata, around points: [Coordinate]) async -> TransitMetadata {
+        let value = await service.withCities(base, around: points)
+        if value.revision != base.revision, metadata.revision == base.revision { metadata = value }
+        return value
+    }
+    private var cityTask: Task<Void, Never>?
+    private func addCitiesInBackground() {
+        // A saved stop is wanted wherever the rider is.
+        let saved = RegionCatalog.shared.regions.filter { region in
+            RegionCatalog.shared.sources(.timetable, in: region).contains { source in favorites.contains { $0.hasPrefix(source.idPrefix) } }
+        }.map(\.center)
+        var points = [location.usableCoordinate, mapCenter].compactMap { $0 } + saved
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("TXG") }) { points += RegionCatalog.shared.regions.filter { $0.id == "taichung" }.map(\.center) }
+#endif
+        guard cityTask == nil, !metadata.routes.isEmpty,
+              RegionCatalog.shared.timetables(around: points).contains(where: { !metadata.cities.contains($0.id) }) else { return }
+        cityTask = Task { [weak self] in
+            guard let self else { return }
+            _ = await withCities(metadata, around: points)
+            cityTask = nil
+        }
+    }
     func mapCenterChanged(_ point: Coordinate) {
         mapCenter = point
+        addCitiesInBackground()
         let catalog = RegionCatalog.shared
         let buses = catalog.region(at: point).map { !catalog.sources(.bus, in: $0).isEmpty } ?? false
         if buses != mapShowsBuses { mapShowsBuses = buses }
@@ -2252,14 +2279,15 @@ final class TransitAppModel: ObservableObject {
         guard let next = metadata.metro.departures(stationID: stationID, direction: direction, at: date).first(where: { Double($0) >= now }) else { return nil }
         let wait = Int((Double(next) - now).rounded(.up)); return wait <= 90 ? wait : nil
     }
-    /// The soonest official arrival among a stop's bus routes, or nil when none is on its way.
-    func nextArrival(at station: Station, date: Date) -> (route: BusRoute, seconds: Int)? {
-        var best: (route: BusRoute, seconds: Int)?
+    /// The soonest arrival among a stop's bus routes, official or by the timetable, or nil when none is on its way.
+    func nextArrival(at station: Station, date: Date) -> (route: BusRoute, seconds: Int, label: String)? {
+        var best: (route: BusRoute, seconds: Int, label: String)?
         for id in station.stopIDs {
-            guard let stop = metadata.stops[id], stop.mode == .bus, let route = metadata.parents[stop.routeID],
-                  let seconds = snapshot.estimates.value(routeID: stop.routeID, stopID: id, at: date), seconds >= 0,
-                  seconds < best?.seconds ?? .max else { continue }
-            best = (route, seconds)
+            guard let stop = metadata.stops[id], stop.mode == .bus, let route = metadata.parents[stop.routeID] else { continue }
+            let scheduled = metadata.scheduledArrival(stop, at: date)
+            guard let seconds = scheduled?.seconds.map({ Int($0) }) ?? snapshot.estimates.value(routeID: stop.routeID, stopID: id, at: date),
+                  seconds >= 0, seconds < best?.seconds ?? .max else { continue }
+            best = (route, seconds, scheduled?.label ?? EstimateFeed.label(seconds))
         }
         return best
     }

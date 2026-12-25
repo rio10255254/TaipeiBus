@@ -1131,7 +1131,7 @@ struct VoiceStateBuilder {
             names.append(station.localizedName)
             for row in StationArrival.rows(station: station, metadata: model.metadata, snapshot: model.snapshot, now: now).prefix(6) {
                 guard let route = row.route else { continue }
-                let label = route.mode == .bus ? EstimateFeed.label(row.estimateSeconds)
+                let label = route.mode == .bus ? row.busLabel
                     : model.metroStationWaitLabel(serviceID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID, at: now)
                 names.append(route.localizedName)
                 items.append(("\(route.localizedName) 往 \(route.localizedDestination(direction: row.stop.direction)) 在 \(station.localizedName) 的到站", label))

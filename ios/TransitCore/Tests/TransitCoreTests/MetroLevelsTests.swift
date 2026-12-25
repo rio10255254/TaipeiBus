@@ -165,6 +165,13 @@ extension MetroLevelsTests {
             let mesh = MetroStructureMesh.viaduct(stretch, metersPerWorld: metersPerWorld, color: (1, 0.5, 0))
             most = max(most, mesh.count)
             XCTAssertEqual(mesh.count % 3, 0)
+            // The line's colour runs along the edges of its deck and does not cover the map like a bar.
+            var paint = 0.0, whole = 0.0
+            for t in stride(from: 0, to: mesh.count, by: 3) where mesh[t].nz > 0.9 {
+                let (p, q, r) = (mesh[t], mesh[t + 1], mesh[t + 2]), area = Double(abs((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)) / 2)
+                whole += area; if p.g == 0.5 { paint += area }
+            }
+            XCTAssertLessThan(paint, whole * 0.35 + 0.01, stretch.id)
             XCTAssertTrue(mesh.allSatisfy { $0.z >= -0.01 && $0.z < 25 && hypot($0.x, $0.y) < Float(stretch.radius) * 1.05 + 60 }, stretch.id)
         }
         XCTAssertLessThan(most * 48, 1_500_000, "One stretch stays light")

@@ -98,6 +98,31 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("rail-taichung-metro-card")
         XCTAssertTrue(options.contains { self.modes($0).contains("metro") })
     }
+    /// Taichung's buses report nothing the app can read without paying, so they are planned by their timetable.
+    func testTaichungBusesByTheTimetable() {
+        plan("東海大學,24.1815,120.6040", "台中車站,24.1371,120.6850", depart: 14)
+        capture("taichung-bus-card")
+        XCTAssertTrue(options.contains { self.modes($0).contains("bus") }, "\(options)")
+        XCTAssertEqual(options.first?["unknown"] as? Int ?? -1, 0, "Its waits are known: \(options.first ?? [:])")
+        button("journey-all-options").tap()
+        XCTAssertTrue(app.navigationBars["路線"].waitForExistence(timeout: 10))
+        capture("taichung-bus-options")
+        firstOption.tap(); openSteps(); capture("taichung-bus-steps")
+        app.terminate()
+        launch(["--test-map-controls", "--preview-station", "TXG-341"])
+        let expand = app.buttons["map-station-expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 120), "The city is read and its stop chosen"); sleep(4)
+        capture("taichung-stop-map")
+        expand.tap()
+        if !app.buttons["map-station-details"].waitForExistence(timeout: 5) { print("TOUCH_LOST map-station-expand"); expand.tap() }
+        if app.buttons["map-station-details"].waitForExistence(timeout: 5) { app.buttons["map-station-details"].tap() }
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "station-route-TXG")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "The stop lists its buses")
+        capture("taichung-stop-board")
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["route-departures"].firstMatch.waitForExistence(timeout: 20), "The route shows when it leaves")
+        capture("taichung-route")
+    }
     func testStationBoardsAndTheRailwayOnTheMap() {
         launch(["--test-map-controls", "--preview-station", "rail:THSR:1040"])
         // The station is chosen after the first live poll, which takes up to a minute on a busy machine.
@@ -105,6 +130,8 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(expand.waitForExistence(timeout: 120)); sleep(4)
         capture("rail-map-taichung")
         expand.tap()
+        // The simulator drops a first touch now and then (tap-reliability counts those); the board is what this checks.
+        if !app.buttons["map-station-details"].waitForExistence(timeout: 5) { print("TOUCH_LOST map-station-expand"); expand.tap() }
         if app.buttons["map-station-details"].waitForExistence(timeout: 5) { app.buttons["map-station-details"].tap() }
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "rail-departure-")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 40), "The station lists its next trains")

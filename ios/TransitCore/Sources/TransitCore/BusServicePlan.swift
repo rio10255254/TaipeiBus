@@ -145,7 +145,9 @@ public enum BoardingTime {
             let times = service.atStop ? today : today + today.map { $0 + 86_400 }
             if let arrival = times.first(where: { $0 >= safe }) {
                 let wait = arrival - ready
-                return BoardingWait(seconds: wait, lowerSeconds: max(0, wait - 60), upperSeconds: wait + 120,
+                // The further along the route, the less the time at the first stop says about this one.
+                let along = service.atStop ? 0 : max(0, boardingOffset)
+                return BoardingWait(seconds: wait, lowerSeconds: max(0, wait - max(60, along * 0.15)), upperSeconds: wait + max(120, along * 0.3),
                     evidence: .timetable, missedNext: missed, untilOpening: service.atStop && service.window == nil)
             }
         }

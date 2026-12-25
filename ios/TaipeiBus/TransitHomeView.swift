@@ -947,9 +947,9 @@ private struct NearbyStationChips: View {
             }
         }
     }
-    private func chip(_ station: Station, next: (route: BusRoute, seconds: Int)?) -> some View {
+    private func chip(_ station: Station, next: (route: BusRoute, seconds: Int, label: String)?) -> some View {
         let distance = distanceLabel(position.distance(to: station.coordinate))
-        let wait = EstimateFeed.label(next?.seconds)
+        let wait = next?.label ?? EstimateFeed.label(nil)
         // One line under the name: which side of the road, then the next bus, or how far when none is due.
         let place = station.mode == .bus ? station.localizedBearing : model.metroLines(at: station)
         return Button { model.selectStation(station) } label: {
@@ -1535,7 +1535,7 @@ private struct StationDetails: View {
     /// A vehicle at the platform stands out from the ones still minutes away.
     private func waitColor(_ row: StationArrival, label: String) -> Color {
         if [AppText.text("進站中"), AppText.text("即將進站")].contains(label) { return MapChrome.positive }
-        if let seconds = row.estimateSeconds, seconds >= 0 { return seconds <= 60 ? MapChrome.positive : Color(liveHex: live.appearance.accentColor) }
+        if let seconds = row.nextSeconds { return seconds <= 60 ? MapChrome.positive : Color(liveHex: live.appearance.accentColor) }
         return .secondary
     }
     /// Two metro services of one line toward the same terminus (頂埔 and 亞東醫院 trains both
@@ -1551,6 +1551,7 @@ private struct StationDetails: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { timeline in
             let rows = distinctDirections(StationArrival.rows(station: station, metadata: model.metadata, snapshot: model.snapshot, now: timeline.date))
+            let timetabled = rows.contains { $0.scheduled != nil }
             VStack(alignment: .leading, spacing: 0) {
                 // One slim row: the arrivals below are what the stop was opened for.
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
@@ -1572,8 +1573,8 @@ private struct StationDetails: View {
                 }.liveFont(.subheadline, weight: .semibold).padding(.bottom, 14 * CGFloat(live.appearance.spacingScale))
                 if station.mode.isTrain { RailStationBoard(model: model, station: station) } else {
                 HStack {
-                    Label { Text(station.mode == .bus ? live.text("官方到站預估") : live.text("列車方向")) } icon: {
-                        Image(systemName: station.mode == .bus ? "clock.fill" : "tram.fill").foregroundStyle(Brand.accent)
+                    Label { Text(timetabled ? AppText.text("依時刻表") : station.mode == .bus ? live.text("官方到站預估") : live.text("列車方向")) } icon: {
+                        Image(systemName: timetabled ? "calendar" : station.mode == .bus ? "clock.fill" : "tram.fill").foregroundStyle(Brand.accent)
                     }.liveFont(.subheadline, weight: .semibold)
                     Spacer()
                     // What the times mean is one tap away instead of a paragraph under every stop.
@@ -1582,8 +1583,9 @@ private struct StationDetails: View {
                     }.foregroundStyle(.secondary).accessibilityLabel(live.text("到站時間說明")).accessibilityIdentifier("station-time-info")
                         .popover(isPresented: $showTimingInfo) {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(station.mode == .bus ? live.text("到站時間是這條路線的下一班，不代表特定車輛。") : AppText.text("依官方班距估計"))
-                                if let time = station.mode == .bus ? model.busArrivals.updatedAt : model.snapshot.estimates.updatedAt {
+                                Text(timetabled ? AppText.text("這裡的公車沒有即時資料。時間由公告的發車時刻加上開到這一站的估計時間，可能早到或晚到。") :
+                                        station.mode == .bus ? live.text("到站時間是這條路線的下一班，不代表特定車輛。") : AppText.text("依官方班距估計"))
+                                if !timetabled, let time = station.mode == .bus ? model.busArrivals.updatedAt : model.snapshot.estimates.updatedAt {
                                     Text(AppText.text("取得時間：%@", time.formatted(SourceStatusView.clockStyle))).foregroundStyle(.secondary).monospacedDigit()
                                 }
                             }.liveFont(.subheadline).fixedSize(horizontal: false, vertical: true).padding(20).frame(maxWidth: 300).presentationCompactAdaptation(.popover)
@@ -1600,7 +1602,7 @@ private struct StationDetails: View {
                                 Text(row.route?.towardLabel(direction: row.stop.direction) ?? AppText.text("往 %@", AppText.text("方向未提供")))
                                     .liveFont(.body).lineLimit(2)
                                 Spacer(minLength: 4)
-                                let wait = row.stop.mode == .bus || row.estimateSeconds != nil ? EstimateFeed.label(row.estimateSeconds) :
+                                let wait = row.stop.mode == .bus || row.estimateSeconds != nil ? row.busLabel :
                                     model.metroStationWaitLabel(serviceID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID, at: timeline.date)
                                 Text(wait)
                                     .liveFont(.body, weight: .semibold).monospacedDigit().liveNumericText(wait, countsDown: true)
@@ -1640,6 +1642,58 @@ private struct StationDetails: View {
     }
 }
 
+/// When the buses of a route known by its timetable leave the first stop today: the next few, and the whole day on request.
+private struct DepartureTimes: View {
+    @Environment(\.liveSettings) private var live
+    let route: BusRoute
+    let direction: String
+    let date: Date
+    @State private var wholeDay = false
+
+    var body: some View {
+        if let service = route.servicePlans[direction]?.service(at: date) {
+            let now = Int(BusServiceWindow.secondsOfDay(at: date) / 60), next = service.departures.filter { $0 >= now }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Label { Text(AppText.text("起站發車")) } icon: { Image(systemName: "calendar").foregroundStyle(Brand.accent) }
+                        .liveFont(.subheadline, weight: .semibold)
+                    Spacer(minLength: 8)
+                    if service.departures.count > 6 {
+                        Button { withAnimation(InterfaceMotion.content) { wholeDay.toggle() } } label: {
+                            HStack(spacing: 4) {
+                                Text(AppText.text("全天 %@ 班", service.departures.count))
+                                Image(systemName: "chevron.down").liveFont(.caption2, weight: .semibold).rotationEffect(.degrees(wholeDay ? 180 : 0))
+                            }.liveFont(.subheadline).foregroundStyle(.secondary).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("route-departures-all")
+                    }
+                }
+                if service.rests { Text(AppText.text("今日未營運")).foregroundStyle(.secondary) }
+                else if service.departures.isEmpty {
+                    if let headway = service.headway {
+                        let lower = Int((headway.lowerSeconds / 60).rounded()), upper = Int((headway.upperSeconds / 60).rounded())
+                        Text(lower == upper ? AppText.text("每 %@ 分一班", upper) : AppText.text("每 %@–%@ 分一班", lower, upper))
+                    }
+                    if let window = service.window {
+                        Text(AppText.text("首班 %@ · 末班 %@", clock(window.firstMinute), clock(window.lastMinute))).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                } else if next.isEmpty, !wholeDay {
+                    Text(AppText.text("末班已過")).foregroundStyle(.secondary)
+                } else {
+                    ChipFlow(spacing: 8) {
+                        ForEach(wholeDay ? service.departures : Array(next.prefix(6)), id: \.self) { minute in
+                            Text(clock(minute)).monospacedDigit().fontWeight(minute == next.first ? .bold : .regular)
+                                .foregroundStyle(minute == next.first ? Color.white : minute < now ? Color.secondary : .primary)
+                                .padding(.horizontal, 10).frame(minHeight: 32)
+                                .background(minute == next.first ? Color(liveHex: live.appearance.accentColor) : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        }
+                    }
+                }
+            }.liveFont(.subheadline).accessibilityIdentifier("route-departures")
+        }
+    }
+    private func clock(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60 % 24, minute % 60) }
+}
+
 private struct RouteDetails: View {
     @Environment(\.liveSettings) private var live
     @ObservedObject var model: TransitAppModel
@@ -1666,6 +1720,8 @@ private struct RouteDetails: View {
                             MetroBoardingRows(model: model, ride: ride, date: timeline.date)
                         }
                     }
+                } else if model.metadata.isTimetabled(route) {
+                    DepartureTimes(route: route, direction: model.direction, date: timeline.date)
                 } else {
                 let buses = model.routeVehicles()
                 if let stop = model.routeBoardingStop {
@@ -1725,7 +1781,7 @@ private struct RouteDetails: View {
                                 .symbolSwap(model.routeBoardingStopID == stop.id)
                             BilingualName(stop).liveFont(.subheadline)
                             Spacer(minLength: 8)
-                            Text(route.mode == .bus ? EstimateFeed.label(model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: timeline.date)) : model.metadata.metro.station(stop.stationID)?.code ?? "")
+                            Text(route.mode == .bus ? model.metadata.scheduledArrival(stop, at: timeline.date)?.label ?? EstimateFeed.label(model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: timeline.date)) : model.metadata.metro.station(stop.stationID)?.code ?? "")
                                 .liveFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                         }.frame(minHeight: 50).contentShape(Rectangle())
                     }.buttonStyle(RowPressStyle()).accessibilityIdentifier("route-boarding-stop-" + stop.id)
@@ -1781,10 +1837,11 @@ private struct RouteDetails: View {
             if route.mode == .bus, let stop = model.routeBoardingStop {
                 Divider()
                 TimelineView(.periodic(from: .now, by: 1)) { clock in
-                    let seconds = model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: clock.date)
-                    let next = EstimateFeed.label(seconds)
+                    let scheduled = model.metadata.scheduledArrival(stop, at: clock.date)
+                    let seconds = scheduled == nil ? model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: clock.date) : scheduled?.seconds.map { Int($0) }
+                    let next = scheduled?.label ?? EstimateFeed.label(seconds)
                     HStack(alignment: .firstTextBaseline) {
-                        Text(AppText.text("官方下一班")).liveFont(.subheadline).foregroundStyle(.secondary)
+                        Text(scheduled == nil ? AppText.text("官方下一班") : AppText.text("依時刻表")).liveFont(.subheadline).foregroundStyle(.secondary)
                         Spacer(minLength: 8)
                         Text(next).liveFont(.title2, weight: .bold).monospacedDigit().liveNumericText(next, countsDown: true)
                             .foregroundStyle(seconds.map { (0...60).contains($0) } == true ? MapChrome.positive : Color.primary)
@@ -2153,8 +2210,9 @@ private struct DataSourcesView: View {
             Section {
                 Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，未含誤點；搭乘前請以車站公告為準。"))
                 Text(AppText.text("高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX。"))
+                Text(AppText.text("臺中市公車的路線、站牌與發車時刻來自交通部 TDX，內建於 App，沒有即時位置；沒公布回程時刻的路線以去程班距推估。"))
                 Link(AppText.text("台鐵開放資料"), destination: URL(string: "https://ods.railway.gov.tw/tra-ods-web/ods")!)
-            } header: { SectionHeader(title: AppText.text("火車與中南部捷運"), symbol: "train.side.front.car", color: .orange) }
+            } header: { SectionHeader(title: AppText.text("火車與中南部運輸"), symbol: "train.side.front.car", color: .orange) }
             Section {
                 Text(AppText.text("YouBike 站點內建於 App，含臺北市與新北市。App 使用期間會預先載入兩市公開的車輛與空位資料，供自行車路線比較，並保留近期報告供再次開啟使用。臺北市資料約每分鐘更新，新北市約每 5 分鐘；實際借還以現場為準。"))
                 Text(AppText.text("路線規劃會在借車站有車、還車站有空位時才提出 YouBike 方案；沒有即時車位資料就不提出。"))

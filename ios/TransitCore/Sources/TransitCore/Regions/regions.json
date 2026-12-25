@@ -38,10 +38,13 @@
       "englishName": "Taichung",
       "center": [24.1620, 120.6480],
       "bounds": [
-        [24.05, 120.56, 24.22, 120.76],
-        [24.2, 120.5, 24.38, 120.78]
+        [23.97, 120.6, 24.1, 120.76],
+        [24.08, 120.48, 24.32, 120.86],
+        [24.2, 120.48, 24.46, 120.78],
+        [24.1, 120.76, 24.3, 121.02],
+        [24.2, 121.15, 24.36, 121.33]
       ],
-      "sources": []
+      "sources": ["txg"]
     },
     {
       "id": "kaohsiung",
@@ -69,6 +72,14 @@
       "kind": "bus",
       "feed": "https://tcgbusfs.blob.core.windows.net/ntpcbus/",
       "idPrefix": "",
+      "ridePace": {"metersPerSecond": 6.25, "stopSeconds": 25}
+    },
+    {
+      "id": "txg",
+      "name": "臺中市公車",
+      "kind": "timetable",
+      "feed": "https://tdx.transportdata.tw/api-service/swagger/basic",
+      "idPrefix": "TXG",
       "ridePace": {"metersPerSecond": 6.25, "stopSeconds": 25}
     },
     {

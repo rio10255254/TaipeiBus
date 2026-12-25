@@ -179,14 +179,43 @@ actor TransitService {
         cacheDirectory.appendingPathComponent(source == busSources.first ? "\(name).json" : "\(source.id)-\(name).json")
     }
     private func bundledFeeds(_ source: TransitSource) -> [String: Data] {
+        Self.bundledFeeds(folder: source == busSources.first ? "BusMetadata" : "BusMetadata/\(source.id)")
+    }
+    private static func bundledFeeds(folder: String) -> [String: Data] {
         var feeds: [String: Data] = [:]
-        for name in Self.metadataNames {
-            let folder = source == busSources.first ? "BusMetadata" : "BusMetadata/\(source.id)"
+        for name in metadataNames {
             guard let url = Bundle.main.url(forResource: name, withExtension: "gz", subdirectory: folder),
-                  let compressed = try? Data(contentsOf: url), let bytes = try? inflate(compressed) else { continue }
+                  let compressed = try? Data(contentsOf: url), let bytes = try? Gzip.inflate(compressed) else { continue }
             feeds[name] = bytes
         }
         return feeds
+    }
+    /// Cities known by their timetables, read from the app when the map, the rider or a trip is there: they would make
+    /// every launch in Taipei a third longer.
+    private var cityLoads: [String: Task<TransitMetadata?, Never>] = [:]
+    private var wantedCities: [TransitSource] = []
+    private var completed: (key: String, value: TransitMetadata)?
+    func withCities(_ base: TransitMetadata, around points: [Coordinate] = []) async -> TransitMetadata {
+        for city in RegionCatalog.shared.timetables(around: points) where !wantedCities.contains(city) { wantedCities.append(city) }
+        let missing = wantedCities.filter { !base.cities.contains($0.id) }
+        guard !missing.isEmpty, !base.routes.isEmpty else { return base }
+        let key = ([base.revision.uuidString] + missing.map(\.id)).joined(separator: "|")
+        if let completed, completed.key == key { return completed.value }
+        var parts: [(id: String, value: TransitMetadata)] = []
+        for city in missing {
+            let load = cityLoads[city.id] ?? Task.detached(priority: .userInitiated) {
+                let feeds = Self.bundledFeeds(folder: "BusMetadata/" + city.id)
+                return try? FeedDecoder.metadata(sources: [(source: city.id, feeds: feeds)])
+            }
+            cityLoads[city.id] = load
+            if let value = await load.value { parts.append((city.id, value)) }
+        }
+        guard !parts.isEmpty else { return base }
+        let found = parts
+        let value = await Task.detached(priority: .userInitiated) { found.reduce(base) { $0.adding($1.value, id: $1.id) } }.value
+        if let completed, completed.key == key { return completed.value }
+        completed = (key, value)
+        return value
     }
     private static let essentialNames: Set<String> = ["GetRoute", "GetStop", "GetPathDetail"]
     func railways() -> TransitMetadata {

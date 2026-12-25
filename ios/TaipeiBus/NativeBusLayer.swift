@@ -117,9 +117,10 @@ final class NativeBusLayer: MLNCustomStyleLayer {
             railPending.formUnion(missing.map(\.id))
             let key = railKey, dark = darkAppearance
             let fast = Self.rgb(RouteTint.railHex(highSpeed: true, dark: dark)), slow = Self.rgb(RouteTint.railHex(highSpeed: false, dark: dark))
+            let concrete = Self.rgb(dark ? "#4A4D53" : "#D5D8DC")
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let built = missing.compactMap { stretch -> (String, MTLBuffer, Int)? in
-                    let vertices = MetroStructureMesh.viaduct(stretch, metersPerWorld: metersPerWorld, color: stretch.isHighSpeed ? fast : slow).map { v in
+                    let vertices = MetroStructureMesh.viaduct(stretch, metersPerWorld: metersPerWorld, color: stretch.isHighSpeed ? fast : slow, concrete: concrete).map { v in
                         Vertex(position: SIMD4(v.x, v.y, v.z, 0), normal: SIMD4(v.nx, v.ny, v.nz, v.material), color: SIMD4(v.r, v.g, v.b, 1))
                     }
                     guard !vertices.isEmpty, let buffer = vertices.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }

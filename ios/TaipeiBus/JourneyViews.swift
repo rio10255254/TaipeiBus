@@ -2102,7 +2102,7 @@ private struct JourneyRideStep: View {
                     if ride.train == nil { Button {
                         model.selectRoute(ride.route, direction: ride.direction, variantOnly: true, boardingStopID: ride.boarding.id); showMap()
                     } label: {
-                        Text(ride.route.mode == .bus ? AppText.text("看公車") : AppText.text(ride.route.id.hasPrefix("metro:TRTC") ? "看列車" : "看路線")).liveFont(.subheadline, weight: .semibold).foregroundStyle(tint)
+                        Text(model.metadata.isTimetabled(ride.route) ? AppText.text("看路線") : ride.route.mode == .bus ? AppText.text("看公車") : AppText.text(ride.route.id.hasPrefix("metro:TRTC") ? "看列車" : "看路線")).liveFont(.subheadline, weight: .semibold).foregroundStyle(tint)
                             .padding(.horizontal, 12).frame(minHeight: 34).background(tint.opacity(0.14), in: Capsule())
                             .frame(minHeight: 44)
                     }.buttonStyle(PhonePressStyle()) }
@@ -2178,7 +2178,7 @@ struct JourneyArrivalView: View {
             VStack(alignment: .leading, spacing: 4) {
                 // Live arrivals say nothing about a trip planned for later.
                 if model.planner.scheduledDeparture == nil {
-                let wait = ride.route.mode == .bus ? EstimateFeed.label(eta) : model.metroWaitLabel(ride, at: timeline.date)
+                let wait = ride.route.mode == .bus ? model.metadata.scheduledArrival(ride.boarding, at: timeline.date)?.label ?? EstimateFeed.label(eta) : model.metroWaitLabel(ride, at: timeline.date)
                 HStack(alignment: .firstTextBaseline, spacing: 5) { Image(systemName: "clock").foregroundStyle(MapChrome.secondaryText); Text(wait) }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(ride.route.mode == .bus ? AppText.text("路線到站：%@", wait) : wait)

@@ -3,11 +3,12 @@ import Foundation
 /// One feed the app reads: a city's buses or its YouBike stations. A source has its own id space;
 /// `idPrefix` keeps it apart from the others once several are loaded (REGION_DESIGN.md §3.3).
 public struct TransitSource: Sendable, Equatable, Identifiable {
-    public enum Kind: String, Sendable { case bus, bike }
+    /// `timetable`: a city's buses as published, bundled with the app; nobody reports where they are.
+    public enum Kind: String, Sendable { case bus, bike, timetable }
     public let id: String
     public let name: String
     public let kind: Kind
-    /// A bus source's folder of feed files, or a bike source's single file.
+    /// A bus source's folder of feed files, a bike source's single file, or where a timetable comes from (never fetched).
     public let feed: URL
     /// Taipei's and New Taipei's ids are stored unprefixed: they come from one information centre with
     /// one numbering, so saved stops and commutes need no migration. A source relayed from elsewhere gets one.
@@ -127,6 +128,12 @@ public struct RegionCatalog: Sendable {
     /// Both points in one region, so its local transit can carry the whole trip.
     public func sharedRegion(_ a: Coordinate, _ b: Coordinate) -> ServiceRegion? { regions.first { $0.contains(a) && $0.contains(b) } }
     public func contains(_ point: Coordinate) -> Bool { regions.contains { $0.contains(point) } }
+    /// Every region's timetables: a trip may end in a city other than the one it starts in.
+    public var timetables: [TransitSource] { regions.flatMap { sources(.timetable, in: $0) } }
+    /// Those of the cities these places are in.
+    public func timetables(around points: [Coordinate]) -> [TransitSource] {
+        regions.filter { region in points.contains(where: region.contains) }.flatMap { sources(.timetable, in: $0) }
+    }
     /// The first source of a kind a region lists; the home region's when none is given.
     public func source(_ kind: TransitSource.Kind, in region: ServiceRegion? = nil) -> TransitSource? {
         self.sources(kind, in: region).first
