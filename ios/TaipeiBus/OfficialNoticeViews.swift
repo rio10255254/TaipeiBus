@@ -77,7 +77,7 @@ struct OfficialNoticesView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(notice.title)
-                        Text(notice.publishedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        Text(notice.publishedAt.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -116,14 +116,12 @@ private struct OfficialNoticeDetail: View {
         List {
             Section {
                 Text(notice.title).font(.headline)
-                Text(notice.publishedAt.formatted(date: .abbreviated, time: .shortened))
+                Text(notice.publishedAt.formatted(date: .abbreviated, time: .omitted))
                 Link(AppText.text("完整公告與附件"), destination: notice.source)
             }
+            // Without the reader there is nothing to offer, and the whole notice follows anyway.
+            if OnlineJourneyReader.enabled, document.canSummarize {
             Section {
-                if !OnlineJourneyReader.enabled {
-                    Text(AppText.text("重點摘錄目前無法使用，仍可閱讀下方全文。"))
-                }
-                else if document.canSummarize {
                     Button(AppText.text("擷取原文重點")) {
                         operation?.cancel(); busy = true; failed = false
                         operation = Task { @MainActor in
@@ -134,13 +132,13 @@ private struct OfficialNoticeDetail: View {
                             busy = false
                         }
                     }.disabled(busy)
-                }
                 if busy { ProgressView() }
                 if failed { Text(AppText.text("暫時無法擷取重點，請閱讀下方原文。")) }
                 ForEach(Array(excerpts.enumerated()), id: \.offset) { Text($0.element) }
                 if let credit, !excerpts.isEmpty { ModelCredit(text: AppText.text("由 %@ 產生", credit)) }
             } header: { Text(AppText.text("原文重點摘錄")) }
             footer: { Text(AppText.text("摘錄由 AI 從原文選出段落，可能漏掉重要條件；請核對全文、管制日期、方向及附件。")) }
+            }
             Section(AppText.text("公告全文")) { Text(notice.body).textSelection(.enabled) }
         }.navigationTitle(AppText.text("交通公告")).navigationBarTitleDisplayMode(.inline)
             .onDisappear { operation?.cancel() }

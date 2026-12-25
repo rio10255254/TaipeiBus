@@ -1324,9 +1324,12 @@ struct JourneyOptionsView: View {
     var startHere: () -> Void = {}
     private var spacious: Bool { dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 }
     /// Until a route is confirmed nothing is selected and the first one fills the card: it is not listed again below.
+    /// A choice whose time is known is worth more than one still to be confirmed.
     private var comparisons: [JourneyOption] {
-        let shown = planner.selectedID ?? planner.featuredOptions.first?.id
-        return Array(planner.options.filter { $0.id != shown }.prefix(2))
+        let shown = planner.selectedID ?? planner.featuredOptions.first?.id, now = Date()
+        let others = planner.options.filter { $0.id != shown }
+        let known = others.filter { model.journeyDuration($0, at: now)?.uncertainWaits == 0 }
+        return Array((known + others.filter { other in !known.contains { $0.id == other.id } }).prefix(2))
     }
     /// When the current search began, so a long wait can be explained instead of only spinning.
     @State private var searchStarted = Date()

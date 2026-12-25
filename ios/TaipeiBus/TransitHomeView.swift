@@ -951,7 +951,7 @@ private struct NearbyStationChips: View {
         let distance = distanceLabel(position.distance(to: station.coordinate))
         let wait = next?.label ?? EstimateFeed.label(nil)
         // One line under the name: which side of the road, then the next bus, or how far when none is due.
-        let place = station.mode == .bus ? station.localizedBearing : model.metroLines(at: station)
+        let place = station.mode != .bus ? model.metroLines(at: station) : live.language == .english ? station.bearing : station.localizedBearing
         return Button { model.selectStation(station) } label: {
             HStack(spacing: 10) {
                 Image(systemName: station.mode.symbol).liveFont(.caption, weight: .semibold)
@@ -959,7 +959,8 @@ private struct NearbyStationChips: View {
                     .frame(width: 28, height: 28)
                     .background(Circle().strokeBorder(RouteTint.color(for: ""), lineWidth: 1.6))
                 VStack(alignment: .leading, spacing: 2) {
-                    BilingualName(station).liveFont(.subheadline, weight: .semibold).lineLimit(1).minimumScaleFactor(0.8)
+                    // One name and a short bearing: the chip is half a phone wide.
+                    Text(station.localizedName).liveFont(.subheadline, weight: .semibold).lineLimit(1).minimumScaleFactor(0.8)
                     HStack(spacing: 5) {
                         if !place.isEmpty { Text(place).foregroundStyle(.secondary) }
                         if let next {
@@ -1009,7 +1010,7 @@ private struct HomeSearchRow: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").liveFont(.body, weight: .semibold).foregroundStyle(.secondary)
                     if !hasSelection {
-                        Text(live.text("搜尋目的地")).liveFont(.body).foregroundStyle(.secondary).lineLimit(1)
+                        Text(live.text("搜尋目的地")).liveFont(.body).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
                         Spacer(minLength: 0)
                     }
                 }
@@ -1585,6 +1586,16 @@ private struct StationDetails: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(timetabled ? AppText.text("這裡的公車沒有即時資料。時間由公告的發車時刻加上開到這一站的估計時間，可能早到或晚到。") :
                                         station.mode == .bus ? live.text("到站時間是這條路線的下一班，不代表特定車輛。") : AppText.text("依官方班距估計"))
+                                if station.mode != .bus {
+                                    ForEach(rows) { row in
+                                        if let window = model.metadata.metro.boardingWindow(routeID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(row.route?.towardLabel(direction: row.stop.direction) ?? "").fontWeight(.semibold)
+                                                Text(AppText.text("首班 %@ · 末班 %@", window.firstClock, window.lastClock)).foregroundStyle(.secondary).monospacedDigit()
+                                            }
+                                        }
+                                    }
+                                }
                                 if !timetabled, let time = station.mode == .bus ? model.busArrivals.updatedAt : model.snapshot.estimates.updatedAt {
                                     Text(AppText.text("取得時間：%@", time.formatted(SourceStatusView.clockStyle))).foregroundStyle(.secondary).monospacedDigit()
                                 }
@@ -1610,8 +1621,10 @@ private struct StationDetails: View {
                                 Image(systemName: "chevron.right").liveFont(.caption, weight: .semibold).foregroundStyle(.tertiary)
                             }.frame(minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(RowPressStyle()).accessibilityIdentifier("station-route-" + row.stop.routeID)
-                        if row.stop.mode != .bus, let window = model.metadata.metro.boardingWindow(routeID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID) {
-                            Text(AppText.text("首班 %@ · 末班 %@", String(format:"%02d:%02d",window.firstMinute / 60,window.firstMinute % 60), String(format:"%02d:%02d",window.lastMinute / 60,window.lastMinute % 60)))
+                        // The first and last trains matter when one of them is near; by day they are behind ⓘ.
+                        if row.stop.mode != .bus, let window = model.metadata.metro.boardingWindow(routeID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID),
+                           window.nearsEdge(at: timeline.date) {
+                            Text(AppText.text("首班 %@ · 末班 %@", window.firstClock, window.lastClock))
                                 .liveFont(.footnote).foregroundStyle(.secondary).monospacedDigit()
                         }
                     }.padding(.vertical, 8 * CGFloat(live.appearance.spacingScale))

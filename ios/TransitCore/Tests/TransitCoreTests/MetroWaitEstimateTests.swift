@@ -43,6 +43,15 @@ final class MetroWaitEstimateTests: XCTestCase {
             }
         }
     }
+    func testFirstAndLastTrainsAreSaidOnlyNearThem() throws {
+        for (first, last) in [("06:03", "00:21"), ("06:10", "23:50")] {
+            let window = try XCTUnwrap(BusServiceWindow(first: first, last: last))
+            XCTAssertEqual(window.firstClock, first); XCTAssertEqual(window.lastClock, last)
+            for (time, near) in ["05:00": true, "06:20": true, "09:00": false, "18:00": false, "22:00": false, "23:00": true, "00:15": true, "02:00": true] {
+                XCTAssertEqual(window.nearsEdge(at: taipei("2026-10-07 " + time + ":00")), near, "\(first)–\(last) at \(time)")
+            }
+        }
+    }
     func testAWalkPastMidnightAndTheLastTrainEndsAtTheFirstOfTheMorning() throws {
         let metro = try network(), day = taipei("2026-10-07 00:00:00")
         for line in metro.lines {

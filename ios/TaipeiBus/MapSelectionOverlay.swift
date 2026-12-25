@@ -77,13 +77,16 @@ struct MapContextLabels: View {
                 let body = max(18.4, model.selectedTrainLength / 2)
                 let metresPerPoint = 70_400 / pow(2, overlay.zoom)
                 let half = min(150, max(20, body / metresPerPoint + 6))
-                let trainArea = model.selectedTrainID == nil ? nil :
-                    CGRect(x: anchor.x - half, y: anchor.y - half, width: half * 2, height: half * 2)
+                // A stop's pin stands on its place, 39 points tall: the label sits above the pin, not on it.
+                let labelledArea = model.selectedTrainID != nil ? CGRect(x: anchor.x - half, y: anchor.y - half, width: half * 2, height: half * 2)
+                    : vehicle ? nil : CGRect(x: anchor.x - 15, y: anchor.y - 39, width: 30, height: 39)
                 let placement = MapLabelPlacement.frame(anchor: anchor, size: CGSize(width: width, height: labelSize.height),
-                    inside: available, avoiding: obstacles, anchorArea: trainArea)
+                    inside: available, avoiding: obstacles, anchorArea: labelledArea)
                 let tip = CGPoint(x: anchor.y < placement.minY || anchor.y > placement.maxY ? placement.midX : min(placement.maxX, max(placement.minX, anchor.x)),
                                   y: min(placement.maxY, max(placement.minY, anchor.y)))
-                Path { path in path.move(to: anchor); path.addLine(to: tip) }
+                Path { path in
+                    path.move(to: !vehicle && placement.maxY < anchor.y ? CGPoint(x: anchor.x, y: anchor.y - 39) : anchor); path.addLine(to: tip)
+                }
                     .stroke(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 1, lineCap: .round)).allowsHitTesting(false)
                 MapContextLabelContent(model: model, signature: "\(model.snapshot.revision):\(model.metroRevision):\(model.metroPlatformEvents.first?.observedAt.timeIntervalSince1970 ?? 0):\(model.mapLabelStation?.id ?? ""):\(model.selectedVehicleID ?? ""):\(model.selectedTrainID ?? ""):\(model.followingTrain):\(model.language.rawValue):\(expanded):\(overlay.compactStation)",
                     expanded: expanded, compact: overlay.compactStation,

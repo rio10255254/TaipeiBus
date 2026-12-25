@@ -22,6 +22,11 @@ final class RouteBoardingVehiclesTests: XCTestCase {
         let phone = CGRect(x: 16, y: 180, width: 361, height: 300), controls = CGRect(x: 317, y: 116, width: 76, height: 224)
         let card = MapLabelPlacement.frame(anchor: CGPoint(x: 330, y: 260), size: CGSize(width: 280, height: 96), inside: phone, avoiding: [controls])
         XCTAssertFalse(card.intersects(controls)); XCTAssertTrue(phone.contains(card))
+        // Standing at the chosen stop: the label goes above the pin, clear of it and of the rider's own dot.
+        let stop = CGPoint(x: 270, y: 440), pin = CGRect(x: 255, y: 401, width: 30, height: 39), rider = CGRect(x: 234, y: 413, width: 56, height: 56)
+        let label = MapLabelPlacement.frame(anchor: stop, size: CGSize(width: 200, height: 44), inside: CGRect(x: 16, y: 170, width: 370, height: 480),
+                                            avoiding: [CGRect(x: 326, y: 0, width: 76, height: 224), rider], anchorArea: pin)
+        XCTAssertLessThan(label.maxY, pin.minY); XCTAssertGreaterThan(label.maxY, pin.minY - 30); XCTAssertEqual(label.midX, stop.x, accuracy: 1)
     }
     func testOnlyVerifiedApproachingBusesLeadTheSelectedStop() throws {
         var metadata = TransitMetadata()

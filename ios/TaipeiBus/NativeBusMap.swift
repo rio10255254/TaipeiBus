@@ -33,6 +33,7 @@ struct NativeBusMap: UIViewRepresentable {
         map.attributionButtonMargins = CGPoint(x: 16, y: 12)
         // Keep the OpenStreetMap credit, but as quiet as Apple's legal link.
         map.attributionButton.tintColor = .tertiaryLabel
+        map.attributionButton.maximumContentSizeCategory = .large
         // The compass appears under the right-hand control stack, as in Apple Maps.
         map.compassViewPosition = .topRight
         map.compassViewMargins = CGPoint(x: 20, y: 116)
@@ -444,7 +445,8 @@ struct NativeBusMap: UIViewRepresentable {
                 names.textHaloWidth = NSExpression(forConstantValue: 2)
                 // Above the stop as before, or on whichever side the exit sign leaves free.
                 names.textVariableAnchor = NSExpression(forConstantValue: ["bottom", "top", "left", "right"])
-                names.textRadialOffset = NSExpression(forConstantValue: 1.3)
+                // The flag of a walk's end is a tall pin: its name stands above the pin, not across it.
+                names.textRadialOffset = NSExpression(mglJSONObject: ["case", ["==", ["get", "icon"], "destination-marker"], 3.1, 1.3])
             }
             let waypointNames = MLNSymbolStyleLayer(identifier: "journey-waypoint-names", source: tripStops)
             waypointNames.predicate = NSPredicate(format: "waypoint == 1")
