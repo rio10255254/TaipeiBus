@@ -194,6 +194,15 @@ public enum FeedDecoder {
                         headway: BusHeadway.envelope(["holidayPeakHeadway", "holidayOffPeakHeadway", holiday + "Headway"].compactMap { BusHeadway(published: text(row[$0])) }),
                         times: text(row["holidayBusTimeDesc"]), holiday: true, prefix: holiday)
                     route.servicePlans[direction] = BusServicePlan(weekday: regular, holiday: off)
+                    // Seven lists of departures from Sunday, where Friday's or a market day's buses are its own.
+                    if let week = row[prefix + "Week"] as? [[Int]], week.count == 7 {
+                        route.servicePlans[direction] = BusServicePlan(week: week.map { times in
+                            let times = times.filter { (0..<1_440).contains($0) }.sorted()
+                            var service = BusDayService(window: times.count > 1 ? BusServiceWindow(firstMinute: times[0], lastMinute: times.last!) : nil, departures: times)
+                            service.rests = times.isEmpty
+                            return service
+                        })
+                    }
                 }
                 metadata.routes[id] = route
             }
@@ -215,6 +224,9 @@ public enum FeedDecoder {
                                    sequence: Int(number(row["seqNo"]) ?? 0), coordinate: coordinate)
                 stop.englishName = text(row["nameEn"])
                 stop.isMarker = name.contains("虛擬站") || name.contains("不停靠")
+                if stop.isMarker { stop.boards = false; stop.alights = false }
+                switch text(row["boarding"]) { case "on": stop.alights = false; case "off": stop.boards = false; case "none": stop.boards = false; stop.alights = false; default: break }
+                stop.scheduledSeconds = number(row["seconds"]).flatMap { (0...43_200).contains($0) ? $0 : nil }
                 metadata.stops[id] = stop
                 // Expressway routes list markers such as 「國道1號41Km(虛擬站不停靠)」 so the line can be drawn
                 // and timed. No bus stops there: the marker stays in the route's stop order but is never a
@@ -253,7 +265,8 @@ public enum FeedDecoder {
             for row in rows {
                 guard let line = RouteLine.parse(wkt: text(row["wkt"])) else { continue }
                 let sub = text(row["SubRouteID"])
-                let key = (number(row["SubRouteID"]) ?? -1) > 0 ? "sub:\(sub)" : "route:\(text(row["RouteID"]))"
+                // Taipei numbers a variant, 0 or -1 for none; a timetabled city names it by its id.
+                let key = (number(row["SubRouteID"]) ?? (sub.isEmpty ? -1 : 1)) > 0 ? "sub:\(sub)" : "route:\(text(row["RouteID"]))"
                 let direction = text(row["GoBack"])
                 if ["0", "1"].contains(direction) { metadata.directionalLines["\(key):\(direction)"] = line }
                 if metadata.lines[key] == nil || direction == "0" { metadata.lines[key] = line }

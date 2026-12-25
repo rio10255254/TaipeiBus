@@ -40,6 +40,23 @@ final class TrainTripPlannerTests: XCTestCase {
         for (a, b) in zip([best] + best.later, best.later) { XCTAssertGreaterThan(b.rides[b.trainIndexes[0]].train!.departure, a.rides[a.trainIndexes[0]].train!.departure) }
     }
 
+    /// Two trains to the same station hours apart: the local bus on from it is the one that meets each of them.
+    func testTheWayOnFromTheStationIsPlannedForEachTrainsOwnArrival() throws {
+        let s = Self.shared; var asked: [String: Set<Date>] = [:]
+        let trips = TrainTripPlanner(rail: s.rail, metadata: s.metadata).plan(from: taipei101, to: pier2, at: at("09:00")) { a, b, date, _ in
+            if b == self.pier2 { asked["\(a.latitude),\(a.longitude)", default: []].insert(date) }
+            return s.city.plan(from: a, to: b, at: date)
+        }
+        for trip in trips where trip.trainIndexes.last! < trip.rides.count - 1 {
+            let train = trip.rides[trip.trainIndexes.last!], place = train.alighting.coordinate, arrival = train.train!.arrival
+            let times = asked.filter { key, _ in
+                let v = key.split(separator: ",").compactMap { Double($0) }
+                return Coordinate(latitude: v[0], longitude: v[1]).distance(to: place) < 300
+            }.flatMap(\.value)
+            XCTAssertTrue(times.contains { abs($0.timeIntervalSince(arrival)) < 300 }, "\(train.route.name) arrives \(arrival), planned at \(times)")
+        }
+        XCTAssertGreaterThanOrEqual(trips.count, 2)
+    }
     func testLongTimesReadInHours() {
         XCTAssertEqual(AppText.about(46, language: .traditionalChinese), "約 46 分鐘")
         XCTAssertEqual(AppText.about(207, language: .traditionalChinese), "約 3 小時 27 分")

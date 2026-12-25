@@ -2226,7 +2226,7 @@ private struct DataSourcesView: View {
             Section {
                 Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，未含誤點；搭乘前請以車站公告為準。"))
                 Text(AppText.text("機場捷運、淡海與安坑輕軌、貓空纜車、高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX。"))
-                Text(AppText.text("臺中市、桃園市與基隆市公車的路線、站牌與發車時刻來自交通部 TDX，內建於 App，沒有即時位置；沒公布回程時刻的路線以去程班距推估。"))
+                Text(AppText.text("雙北以外各縣市公車與公路客運的路線、站牌與班次來自交通部 TDX，內建於 App，沒有即時位置；沒公布回程時刻的路線以去程班距推估。高雄市公車只公布單日班次，以其間隔估計；沒有公布班次的路線不列入。"))
                 Link(AppText.text("台鐵開放資料"), destination: URL(string: "https://ods.railway.gov.tw/tra-ods-web/ods")!)
             } header: { SectionHeader(title: AppText.text("火車與其他城市運輸"), symbol: "train.side.front.car", color: .orange) }
             Section {

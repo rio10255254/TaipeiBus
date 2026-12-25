@@ -56,5 +56,29 @@ final class BundledCitiesTests: XCTestCase {
         XCTAssertEqual(FareTable.shared.estimate(harbour.rides, metadata: value, pass: true)?.total, 0)
         XCTAssertNil(FareTable.shared.estimate(harbour.rides, metadata: value))
     }
+    /// Every timetable the regions name is in the app, whole and running on a weekday.
+    func testEveryCountysTimetableShips() throws {
+        var kept: [String: TransitMetadata] = [:]
+        for source in RegionCatalog.shared.timetables {
+            let value = try Self.city(source.id), own = Array(value.routes.values)
+            XCTAssertFalse(own.isEmpty, source.id); XCTAssertTrue(own.allSatisfy { $0.id.hasPrefix(source.idPrefix) }, source.id)
+            let running = own.filter { route in ["0", "1"].contains { direction in
+                guard let service = route.servicePlans[direction]?.service(at: at("2026-12-29T10:00")) else { return false }
+                return !service.rests && (!service.departures.isEmpty || service.headway != nil)
+            } }
+            XCTAssertGreaterThan(Double(running.count), Double(own.count) * 0.6, source.id)
+            XCTAssertFalse(own.contains { $0.name.contains("→") || $0.name.isEmpty }, source.id)
+            if ["ila", "thbx", "khh", "thbk"].contains(source.id) { kept[source.id] = value }
+        }
+        // 台北 to 宜蘭 by coach, from one region to the other; without the coaches there is no way.
+        let home = try TransitMetadata().adding(XCTUnwrap(kept["ila"]), id: "ila"), taipei = Coordinate(latitude: 25.0478, longitude: 121.5170), yilan = Coordinate(latitude: 24.7546, longitude: 121.7581)
+        XCTAssertTrue(MultimodalPlanner(metadata: home).plan(from: taipei, to: yilan, at: at("2026-12-29T09:00")).isEmpty)
+        let coaches = MultimodalPlanner(metadata: home.adding(try XCTUnwrap(kept["thbx"]), id: "thbx")).plan(from: taipei, to: yilan, at: at("2026-12-29T09:00"))
+        let ride = try XCTUnwrap(TripRanking.recommended(coaches, estimates: .init(), at: at("2026-12-29T09:00")).first { $0.rides.count == 1 })
+        XCTAssertTrue((3_000...7_200).contains(ride.rideSeconds[0]), "\(ride.rideSeconds)")
+        // 高雄 has no published times, only how often its buses run.
+        let south = MultimodalPlanner(metadata: try XCTUnwrap(kept["khh"])).plan(from: Coordinate(latitude: 22.6060, longitude: 120.3384), to: Coordinate(latitude: 22.6690, longitude: 120.3020), at: at("2026-12-29T10:00"))
+        let trip = try XCTUnwrap(south.first); XCTAssertEqual(TripRanking.assessment(trip, estimates: .init(), at: at("2026-12-29T10:00")).waits.first?.evidence, .headway)
+    }
 }
 #endif

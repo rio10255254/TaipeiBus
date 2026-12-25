@@ -61,11 +61,13 @@ public struct JourneyChoice: Sendable {
     public let fare: Int?
     /// Seconds a rider would give for what the trip costs: seats on 高鐵 and 對號快車, and any taxi.
     public let expense: Double
+    /// Rides a coach from city to city: the slow and cheap way, weighed against a train's fare as well as its time.
+    public let coach: Bool
     public init(id: String, group: String, elapsed: Double, walking: Double, waiting: Double,
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
-                fare: Int? = nil, expense: Double = 0) {
-        self.fare = fare; self.expense = max(0, expense)
+                fare: Int? = nil, expense: Double = 0, coach: Bool = false) {
+        self.coach = coach; self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
         self.transitLed = transitLed
@@ -188,7 +190,9 @@ public enum JourneyChoiceRanking {
         }
         let fastest = ordered.min { $0.elapsed < $1.elapsed }!
         // A slower train that costs less was already weighed against the faster one (RailPlanner.offers).
-        let reasonable = frontier.filter { $0.elapsed <= fastest.elapsed + max(900, fastest.elapsed * 0.3) || ($0.fare != nil && $0.expense < fastest.expense) }
+        // Of the coaches only the best one is offered so, and none that takes three times as long.
+        let coach = frontier.first { $0.coach && $0.expense < fastest.expense && $0.elapsed <= fastest.elapsed * 3 }?.id
+        let reasonable = frontier.filter { $0.elapsed <= fastest.elapsed + max(900, fastest.elapsed * 0.3) || ($0.fare != nil && $0.expense < fastest.expense) || $0.id == coach }
         var result: [JourneyChoice] = []
         func append(_ choice: JourneyChoice?) {
             guard let choice, !result.contains(where: {

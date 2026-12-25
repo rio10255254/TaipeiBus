@@ -1208,7 +1208,9 @@ final class TransitAppModel: ObservableObject {
         location.onNavigationUpdate = { [weak self] in
             self?.synchronizeNavigationState(publishLocation: true)
         }
-        planner.addingCities = { [weak self] metadata, points in await self?.withCities(metadata, around: points) ?? metadata }
+        planner.addingCities = { [weak self] metadata, from, to in
+            await self?.withCities(metadata, around: [from, to], sources: RegionCatalog.shared.timetables(from: from, to: to)) ?? metadata
+        }
         planner.onNavigationChange = { [weak self] in self?.synchronizeNavigationState() }
         purchases.onAccessChange = { [weak self] in self?.synchronizeNavigationState() }
         alightReminder.onPermissionChange = { [weak self] in self?.synchronizeNavigationState() }
@@ -1585,9 +1587,9 @@ final class TransitAppModel: ObservableObject {
         focusMap(.journey([point] + nearby.prefix(8).map(\.coordinate)))
     }
     /// The catalog with the timetables of the cities around these points, shown on the map as well once read.
-    private func withCities(_ base: TransitMetadata, around points: [Coordinate]) async -> TransitMetadata {
+    private func withCities(_ base: TransitMetadata, around points: [Coordinate], sources: [TransitSource]? = nil) async -> TransitMetadata {
         if !RegionCatalog.shared.bikes(around: points).isEmpty { await service.wantBikes(around: points); pollBikesInBackground() }
-        let value = await service.withCities(base, around: points)
+        let value = await service.withCities(base, sources: sources ?? RegionCatalog.shared.timetables(around: points))
         if value.revision != base.revision, metadata.revision == base.revision { metadata = value }
         return value
     }

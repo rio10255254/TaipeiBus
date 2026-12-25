@@ -259,6 +259,8 @@ public struct RailPlanner: Sendable {
         if chosen.count < 2 { chosen = Array(tra.prefix(2)) }
         chosen += tra.filter { $0.station.rank <= 1 && $0.distance <= 25_000 }.prefix(3)
         chosen += all.filter { $0.station.isHighSpeed && $0.distance <= 40_000 }.prefix(3)
+        // Far from any of them a coach meets the fast trains: 墾丁's at 左營, 96 km away.
+        chosen += [tra.first { $0.station.rank <= 1 }, all.first { $0.station.isHighSpeed }].compactMap { $0 }.filter { $0.distance <= 100_000 }
         var seen = Set<String>()
         return chosen.filter { seen.insert($0.station.id).inserted }.sorted { $0.distance < $1.distance }
     }
@@ -267,6 +269,7 @@ public struct RailPlanner: Sendable {
     public static func estimatedSeconds(distance: Double, transit: Bool) -> Double {
         let walk = distance * 1.25 / 1.2
         if walk <= 900 { return walk }
-        return min(walk, transit ? 540 + distance * 1.35 / 7 : 300 + distance * 1.35 / 10)
+        // Beyond a city's own distances a coach goes twice as fast as its buses.
+        return min(walk, transit ? 540 + min(distance, 25_000) * 1.35 / 7 + max(0, distance - 25_000) * 1.35 / 15 : 300 + distance * 1.35 / 10)
     }
 }

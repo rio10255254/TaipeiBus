@@ -206,23 +206,26 @@ actor TransitService {
     private var wantedCities: [TransitSource] = []
     private var completed: (key: String, value: TransitMetadata)?
     func withCities(_ base: TransitMetadata, around points: [Coordinate] = []) async -> TransitMetadata {
-        for city in RegionCatalog.shared.timetables(around: points) where !wantedCities.contains(city) { wantedCities.append(city) }
+        await withCities(base, sources: RegionCatalog.shared.timetables(around: points))
+    }
+    func withCities(_ base: TransitMetadata, sources: [TransitSource]) async -> TransitMetadata {
+        for city in sources where !wantedCities.contains(city) { wantedCities.append(city) }
         let missing = wantedCities.filter { !base.cities.contains($0.id) }
         guard !missing.isEmpty, !base.routes.isEmpty else { return base }
         let key = ([base.revision.uuidString] + missing.map(\.id)).joined(separator: "|")
         if let completed, completed.key == key { return completed.value }
         var parts: [(id: String, value: TransitMetadata)] = []
-        for city in missing {
-            let load = cityLoads[city.id] ?? Task.detached(priority: .userInitiated) {
+        // All of them at once: a trip across the island needs up to ten.
+        for city in missing where cityLoads[city.id] == nil {
+            cityLoads[city.id] = Task.detached(priority: .userInitiated) {
                 let feeds = Self.bundledFeeds(folder: "BusMetadata/" + city.id)
                 return try? FeedDecoder.metadata(sources: [(source: city.id, feeds: feeds)])
             }
-            cityLoads[city.id] = load
-            if let value = await load.value { parts.append((city.id, value)) }
         }
+        for city in missing { if let value = await cityLoads[city.id]?.value { parts.append((city.id, value)) } }
         guard !parts.isEmpty else { return base }
         let found = parts
-        let value = await Task.detached(priority: .userInitiated) { found.reduce(base) { $0.adding($1.value, id: $1.id) } }.value
+        let value = await Task.detached(priority: .userInitiated) { base.adding(found) }.value
         if let completed, completed.key == key { return completed.value }
         completed = (key, value)
         return value

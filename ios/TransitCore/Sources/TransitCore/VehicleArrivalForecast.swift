@@ -518,13 +518,13 @@ public struct VehicleArrivalForecast: Sendable {
         let live = TravelTimeModel.liveEstimates(estimates, at: start)
         var seconds = 0.0, sources: [TravelTimeModel.Source] = []
         func time(_ from: String, _ to: String, meters: Double, fraction: Double, crossings: (seconds: [Double], vehicles: Int) = ([], 0),
-                  pace: TravelTimeModel.Pace, correction: Double = 1) {
+                  scheduled: Double?, pace: TravelTimeModel.Pace, correction: Double = 1) {
             let at = start.addingTimeInterval(seconds)
             guard let segment = TravelTimeModel.segment(route: ride.route, meters: meters, fraction: fraction, crossings: crossings,
                 official: { metadata.officialTravelTimes.seconds(route: ride.route.parentID, subroute: ride.route.id,
                     direction: ride.direction, from: from, to: to, travellingAt: at, observedAt: date) },
                 estimates: { live.flatMap { TravelTimeModel.estimated($0, parentRouteID: ride.route.parentID, from: from, to: to) } },
-                pace: pace, travellingAt: at, correction: correction, tuning: tuning) else { return }
+                scheduled: scheduled, pace: pace, travellingAt: at, correction: correction, tuning: tuning) else { return }
             seconds += segment.seconds; sources.append(segment.source)
         }
         guard let journey = metadata.journey(routeID: ride.route.id, direction: ride.direction),
@@ -535,7 +535,8 @@ public struct VehicleArrivalForecast: Sendable {
                 let from = ride.stops[index - 1], to = ride.stops[index]
                 let fraction: Double = riderProgress?.remainingSegmentFraction(from: from.id, to: to.id) ?? (riderProgress?.remainingFraction ?? 1.0)
                 guard fraction > 0 else { continue }
-                time(from.id, to.id, meters: TravelTimeModel.meters(from: from, to: to, along: [:]) * fraction, fraction: fraction, pace: .city)
+                time(from.id, to.id, meters: TravelTimeModel.meters(from: from, to: to, along: [:]) * fraction, fraction: fraction,
+                     scheduled: TravelTimeModel.scheduled(from: from, to: to), pace: .city)
             }
             return RidingTimeEstimate(seconds: seconds, evidence: Self.rideEvidence(sources), observedVehicles: 0)
         }
@@ -547,7 +548,8 @@ public struct VehicleArrivalForecast: Sendable {
             let key = segmentKey(ride.route.id, ride.direction, journey, index, metadata)
             let distance = abs(journey.anchors[index].match.along - journey.anchors[index - 1].match.along)
             time(journey.anchors[index - 1].stop.id, journey.anchors[index].stop.id, meters: distance * fraction, fraction: fraction,
-                 crossings: recentCrossings(key, at: date), pace: traffic.map { .fleet(metersPerSecond: $0.speed) } ?? .city,
+                 crossings: recentCrossings(key, at: date),
+                 scheduled: TravelTimeModel.scheduled(from: journey.anchors[index - 1].stop, to: journey.anchors[index].stop), pace: traffic.map { .fleet(metersPerSecond: $0.speed) } ?? .city,
                  correction: timingFeedback.factor(for: key, at: date))
         }
         return RidingTimeEstimate(seconds: seconds, evidence: Self.rideEvidence(sources), observedVehicles: traffic?.count ?? 0)

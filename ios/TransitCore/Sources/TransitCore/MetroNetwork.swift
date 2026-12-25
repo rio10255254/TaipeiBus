@@ -348,6 +348,16 @@ public struct MetroNetwork: Codable, Sendable {
         guard let window = boardingWindow(routeID: routeID, direction: direction, stationID: stationID) else { return false }
         return isOperating(window, stationID: stationID, direction: direction, patternID: routeID, at: date)
     }
+    /// Whether any service of the line still takes the rider there: after the last train to the far end of the airport
+    /// line, one as far as the airport leaves a quarter of an hour later.
+    public func isOperating(routeID: String, direction: String, from: String, to: String, at date: Date) -> Bool {
+        guard let base = pattern(routeID, direction: direction) else { return false }
+        return patterns.contains { candidate in
+            guard candidate.lineID == base.lineID, candidate.direction == direction, let start = candidate.stationIDs.firstIndex(of: from),
+                  let end = candidate.stationIDs.firstIndex(of: to), end > start else { return false }
+            return isOperating(routeID: candidate.id, direction: direction, stationID: from, at: date)
+        }
+    }
     private func isOperating(_ window: BusServiceWindow, stationID: String, direction: String, patternID: String, at date: Date) -> Bool {
         let t = BusServiceWindow.secondsOfDay(at: date), first = Double(window.firstMinute * 60), last = Double(window.lastMinute * 60)
         let open = first <= last ? t >= first && t <= last : t >= first || t <= last

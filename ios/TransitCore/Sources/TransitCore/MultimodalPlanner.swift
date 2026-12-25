@@ -33,7 +33,7 @@ public struct MultimodalPlanner: Sendable {
                 let segment = TravelTimeModel.segment(route: route, meters: meters[index - 1],
                     official: { times.seconds(route: route.parentID, subroute: route.id, direction: direction,
                         from: from, to: to, travellingAt: date, observedAt: date) },
-                    pace: .city, travellingAt: date, tuning: tuning)
+                    scheduled: TravelTimeModel.scheduled(from: stops[index - 1], to: stops[index]), pace: .city, travellingAt: date, tuning: tuning)
                 values.append(values.last! + (segment?.seconds ?? 0)); used.append(segment?.source ?? .cityPace)
             }
             return Pattern(route: route, direction: direction, stops: stops, cumulative: values, dwell: dwell,
@@ -273,14 +273,14 @@ public struct MultimodalPlanner: Sendable {
                 var aboard: [(from: Reach, stop: Int, elapsed: Double, cost: Double)] = []
                 for stop in calls.indices where !pattern.markers.contains(stop) {
                     let run = pattern.cumulative[stop]
-                    for ride in aboard {
+                    for ride in aboard where pattern.stops[stop].alights {
                         let elapsed = ride.elapsed + run, cost = ride.cost + run
                         if elapsed > quickest + 1_200, cost > easiest + 900 { continue }
                         if next[calls[stop]].contains(where: { $0.elapsed <= elapsed && $0.cost <= cost }) { continue }
                         add(Reach(elapsed: elapsed, cost: cost, node: calls[stop], previous: ride.from,
                             segment: Segment(pattern: index, first: ride.stop, last: stop)), to: &next[calls[stop]], keeping: 8)
                     }
-                    guard stop < calls.count - 1 else { continue }
+                    guard stop < calls.count - 1, pattern.stops[stop].boards else { continue }
                     for from in reached[calls[stop]] {
                         if from.elapsed > quickest + 900, from.cost > easiest + 600 { continue }
                         let last = from.previous?.segment.map { patterns[$0.pattern].route }
@@ -405,7 +405,7 @@ public struct MultimodalPlanner: Sendable {
                          preferences: LiveSettings.Planning, estimates: EstimateFeed = .init(), at date: Date,
                          bikeNetwork: BikeNetwork = .empty, bikeAvailability: BikeAvailability? = nil,
                          onPreliminary: (@Sendable ([TransitTrip]) -> Void)? = nil) -> [TransitTrip] {
-        guard RegionCatalog.shared.sharedRegion(origin, destination) != nil, maximumWalk > 0, limit > 0 else { return [] }
+        guard RegionCatalog.shared.joinsByBus(origin, destination), maximumWalk > 0, limit > 0 else { return [] }
         let profile = ProcessInfo.processInfo.environment["BUS_PLANNING_PROFILE"] == "1"
         let began = ProcessInfo.processInfo.systemUptime
         let cycling = preferences.bikeRouting && !bikeNetwork.stations.isEmpty && bikeAvailability != nil
@@ -732,7 +732,7 @@ public struct MultimodalPlanner: Sendable {
                         for index in pattern.stops.indices where !pattern.markers.contains(index) {
                             let stop = pattern.stops[index]
                             // Ride only after boarding; this prevents zero-station transfer legs.
-                            for boarded in boarding {
+                            for boarded in boarding where stop.alights {
                                 let source = boarded.label, seconds: Double
                                 let boardingDwell = boarded.index > 0 && pattern.dwell.indices.contains(boarded.index) ? pattern.dwell[boarded.index] : 0
                                 seconds = pattern.cumulative[index] - pattern.cumulative[boarded.index] - boardingDwell
@@ -760,7 +760,7 @@ public struct MultimodalPlanner: Sendable {
                                 label.previousSpread = seconds * (pattern.route.mode == .bus ? RidingTimeEstimate.Evidence.officialProfile : .railProfile).spreadFraction
                                 found.append((stop.stationID, label))
                             }
-                            guard index < pattern.stops.count - 1 else { continue }
+                            guard index < pattern.stops.count - 1, stop.boards else { continue }
                             for source in reached[stop.stationID] ?? [] {
                                 if source.segments.contains(where: { $0.pattern == pIndex }) { continue }
                                 if let last = source.segments.last {

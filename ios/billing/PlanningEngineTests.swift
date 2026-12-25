@@ -250,8 +250,13 @@ import MapKit
             let stops = metadata.orderedStops(routeID:pattern.id,direction:pattern.direction)
             let route = try XCTUnwrap(metadata.routes[pattern.id])
             let ride = TransitRide(route:route,direction:pattern.direction,stops:Array(stops.prefix(2)),coordinates:[])
-            let window = try XCTUnwrap(metadata.metro.boardingWindow(routeID:pattern.id,direction:pattern.direction,stationID:ride.boarding.stationID))
-            let date = day.addingTimeInterval(Double(window.lastMinute * 60)-600)
+            // The last train of any service of the line that gets the rider there: the airport line's last one ends at the airport.
+            let last = try XCTUnwrap(metadata.metro.patterns.filter { $0.lineID == line.id && $0.direction == pattern.direction }.compactMap { service -> Int? in
+                guard let start = service.stationIDs.firstIndex(of:ride.boarding.stationID), let end = service.stationIDs.firstIndex(of:ride.alighting.stationID), end > start,
+                      let window = metadata.metro.boardingWindow(routeID:service.id,direction:service.direction,stationID:ride.boarding.stationID) else { return nil }
+                return window.lastMinute < 180 ? window.lastMinute + 1440 : window.lastMinute
+            }.max())
+            let date = day.addingTimeInterval(Double(last * 60)-600)
             let trip = TransitTrip(rides:[ride],accessDistance:0,egressDistance:0,transferDistance:0,score:0,rideSeconds:[120])
             var option = JourneyOption(id:trip.id,trip:trip,walks:[WalkingLeg(from:a,to:a,duration:30),WalkingLeg(from:b,to:b,duration:0)])
             let p = JourneyPlannerModel();p.auditMetadata(metadata)

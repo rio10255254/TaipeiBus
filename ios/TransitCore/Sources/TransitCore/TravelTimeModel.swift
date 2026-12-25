@@ -47,11 +47,12 @@ public enum TravelTimeModel {
     ///   - crossings: recent crossing times of this segment, and how many distinct buses made them.
     ///   - official: the official profile's seconds for the whole segment at the travelling time, asked only if needed.
     ///   - estimates: the official arrival estimates' difference for the whole segment, asked only if needed.
+    ///   - scheduled: the operator's own timetable seconds for the whole segment, used in place of the city's pace.
     ///   - correction: the session's measured correction for pace-based times (ArrivalTimingFeedback).
     public static func segment(route: BusRoute, meters: Double, fraction: Double = 1,
                                crossings: (seconds: [Double], vehicles: Int) = ([], 0),
                                official: () -> Double? = { nil }, estimates: () -> Double? = { nil },
-                               pace: Pace, travellingAt: Date, correction: Double = 1,
+                               scheduled: Double? = nil, pace: Pace, travellingAt: Date, correction: Double = 1,
                                tuning: ForecastTuning = .current) -> Segment? {
         if crossings.vehicles >= 3 {
             let typical = median(crossings.seconds)
@@ -80,6 +81,10 @@ public enum TravelTimeModel {
             let seconds = meters / speed
             return Segment(seconds: seconds, margin: max(12, seconds * 0.3), source: .fleetPace)
         case .city:
+            if let scheduled {
+                let seconds = scheduled * fraction * correction
+                return Segment(seconds: seconds, margin: max(12, seconds * tuning.typicalSpread), source: .cityPace)
+            }
             let seconds = cityPace(meters: meters, fraction: fraction, route: route, tuning: tuning)
                 * tuning.cityPaceFactor(at: travellingAt) * correction
             return Segment(seconds: seconds, margin: max(12, seconds * tuning.typicalSpread), source: .cityPace)
@@ -93,6 +98,12 @@ public enum TravelTimeModel {
     public static func meters(from: BusStop, to: BusStop, along: [String: Double]) -> Double {
         if let start = along[from.id], let end = along[to.id] { return abs(end - start) }
         return from.coordinate.distance(to: to.coordinate) * 1.25
+    }
+
+    /// The timetable's time between two stops of a direction, where it has one for both.
+    public static func scheduled(from: BusStop, to: BusStop) -> Double? {
+        guard let start = from.scheduledSeconds, let end = to.scheduledSeconds, end > start else { return nil }
+        return end - start
     }
 
     /// The distance at the pace measured for the route's city when the region names one.

@@ -150,11 +150,15 @@ struct JourneyOption: Identifiable, Sendable {
         guard !trains.isEmpty, trains.allSatisfy({ $0.fare != nil }) else { return nil }
         return trains.reduce(0) { $0 + $1.fare! }
     }
+    /// Coaches from city to city. Their fares are not published with the timetables: about NT$1.8 a kilometre
+    /// ranks them beside the trains, and no amount is ever shown.
+    var coaches: [TransitRide] { rides.filter { $0.route.mode == .bus && $0.boarding.coordinate.distance(to: $0.alighting.coordinate) >= 30_000 } }
     /// What the seats and any car on the way cost, on the planner's scale (RailPlanner.cost). 區間車 is a
     /// city fare like the metro's, which nothing else here is charged for.
     var expense: Double {
         var total: Double = 0
         for run in rides.compactMap(\.train) where !run.kind.isLocal { total += Double(run.fare ?? 0) * 6 }
+        for ride in coaches { total += ride.boarding.coordinate.distance(to: ride.alighting.coordinate) / 1_000 * 1.25 * 1.8 * 6 }
         for leg in walks where leg.drives { total += 1_800 + TrainTripPlanner.taxiFare(leg.from.distance(to: leg.to)) * 6 }
         return total
     }
@@ -225,6 +229,7 @@ final class JourneyPlannerModel: ObservableObject {
         return message ?? "這趟行程暫無可用方案，可更換出發地或查看其他交通方式。"
     }
     @Published private(set) var message: String?
+    private var timetableMissing = false
     @Published private(set) var started = false
     @Published private(set) var stepIndex = 0
     /// When a trip by train has to leave the door: the train's time less the way there, seven minutes for
@@ -309,7 +314,7 @@ final class JourneyPlannerModel: ObservableObject {
     private var preferences = LiveSettings.Planning()
     private var lastMetadata: TransitMetadata?
     /// Adds the timetables of the cities a trip touches to the catalog it is planned with.
-    var addingCities: ((TransitMetadata, [Coordinate]) async -> TransitMetadata)?
+    var addingCities: ((TransitMetadata, _ from: Coordinate, _ to: Coordinate) async -> TransitMetadata)?
     private var selectionConfirmed = false
     /// The rider tapped this route. A card only retained because it appeared first may still
     /// give way to a clearly better route found later.
@@ -789,7 +794,7 @@ final class JourneyPlannerModel: ObservableObject {
                 walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingOnTheWay,
                 transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
-                transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense))
+                transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense, coach: !option.coaches.isEmpty))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })
         var ranked = JourneyChoiceRanking.recommended(metrics).compactMap { byID[$0] }
@@ -1484,6 +1489,7 @@ final class JourneyPlannerModel: ObservableObject {
             message = "目前只規劃台灣本島的行程"; return
         }
         let local = RegionCatalog.shared.sharedRegion(origin.coordinate, destination.coordinate) != nil
+        let byCoach = !local && RegionCatalog.shared.joinsByBus(origin.coordinate, destination.coordinate)
         guard !metadata.routes.isEmpty else { message = "路線資料載入後即可規劃。"; return }
         planning = true
         let token = generation
@@ -1492,7 +1498,7 @@ final class JourneyPlannerModel: ObservableObject {
         let budget = JourneySearchBudget(distance: origin.coordinate.distance(to: destination.coordinate), cycling: supply != nil)
         task = Task { [weak self] in
             guard let self, !Task.isCancelled, token == generation else { return }
-            let metadata = await addingCities?(metadata, [origin.coordinate, destination.coordinate]) ?? metadata
+            let metadata = await addingCities?(metadata, origin.coordinate, destination.coordinate) ?? metadata
             guard !Task.isCancelled, token == generation else { return }
             lastMetadata = metadata
             let observation = latestSnapshot.estimates, departure = clock(Date())
@@ -1501,35 +1507,54 @@ final class JourneyPlannerModel: ObservableObject {
             let byTrain = !local || origin.coordinate.distance(to: destination.coordinate) >= 5_000
             let earliest = deadline == nil ? departure : max(Date().addingTimeInterval(360), departure.addingTimeInterval(-10 * 3_600))
             let from = origin.coordinate, to = destination.coordinate, network = self.network
-            let stream = AsyncStream<([TransitTrip], Bool)> { continuation in
+            // Without the day's timetable nothing is known about its trains; that is not the same as there being none.
+            timetableMissing = false
+            let stream = AsyncStream<(trips: [TransitTrip], complete: Bool, leave: Date?)> { continuation in
                 let search = Task {
                     if local {
                         let trips = await network.options(metadata: metadata, from: from, to: to,
                             preferences: preferences, estimates: observation, at: departure, bikeNetwork: bikes, bikeAvailability: supply,
-                            onPreliminary: { continuation.yield(($0, false)) })
-                        if !Task.isCancelled { continuation.yield((trips, true)) }
+                            onPreliminary: { continuation.yield(($0, false, nil)) })
+                        if !Task.isCancelled { continuation.yield((trips, true, nil)) }
                     }
                     if byTrain, !Task.isCancelled {
                         var trips: [TransitTrip]?
                         if let rail = await RailTimetableStore.shared.planner(network: metadata.rail, at: departure), !Task.isCancelled {
                             trips = await network.trains(rail, metadata: metadata, from: from, to: to, preferences: preferences,
                                 estimates: observation, at: earliest, deadline: deadline, now: !scheduled)
+                        } else if !Task.isCancelled { await self.missTimetable(token: token) }
+                        if !Task.isCancelled, trips != nil || !local { continuation.yield((trips ?? [], true, trips?.compactMap(Self.setsOut).min())) }
+                    }
+                    // The coaches between cities come after the trains.
+                    if byCoach, !Task.isCancelled {
+                        func coaches(at date: Date) async -> [TransitTrip] {
+                            await network.options(metadata: metadata, from: from, to: to, preferences: preferences, estimates: observation, at: date,
+                                                  bikeNetwork: bikes, bikeAvailability: supply)
                         }
-                        if !Task.isCancelled, trips != nil || !local { continuation.yield((trips ?? [], true)) }
+                        var trips = await coaches(at: departure), leave: Date?
+                        // To arrive by a time, the first search says how long it takes and the second leaves that much earlier.
+                        if let deadline, !Task.isCancelled,
+                           let seconds = trips.map({ TripRanking.assessment($0, estimates: .init(), at: departure, preferences: preferences) }).filter({ !$0.unavailable }).map(\.elapsedSeconds).min() {
+                            let start = max(Date().addingTimeInterval(360), deadline.addingTimeInterval(-seconds - 900))
+                            leave = start; trips = await coaches(at: start)
+                        }
+                        if !Task.isCancelled { continuation.yield((trips, true, leave)) }
                     }
                     continuation.finish()
                 }
                 continuation.onTermination = { _ in search.cancel() }
             }
             var recoveryCandidates: [JourneyOption] = []
-            for await (trips, complete) in stream {
+            var leaves: Date?
+            for await (trips, complete, leave) in stream {
             guard !Task.isCancelled, token == generation else { return }
             mark(complete ? "planner_ms" : "preliminary_ms")
             integratedSearchHasSupply = supply != nil; lastIntegratedBikeSearch = Date(); lastIntegratedSupplyAt = supply?.receivedAt ?? .distantPast
-            // Trains found for a time to arrive by decide when to set out.
-            if deadline != nil, let leave = trips.compactMap(Self.setsOut).min() {
+            // Trains and coaches found for a time to arrive by decide when to set out.
+            if deadline != nil, let leave {
                 // City trips already share the set time; a train only moves it earlier.
-                scheduledDeparture = max(Date().addingTimeInterval(360), local ? min(leave, scheduledDeparture ?? leave) : leave)
+                leaves = min(leave, (local ? scheduledDeparture : leaves) ?? leave)
+                scheduledDeparture = max(Date().addingTimeInterval(360), leaves!)
                 durationCache.removeAll(keepingCapacity: true); departuresCache.removeAll(keepingCapacity: true)
             }
             let date = clock(Date())
@@ -1631,7 +1656,7 @@ final class JourneyPlannerModel: ObservableObject {
             mark("checked_ms")
             publishRecommendations()
             if verifiedPool.isEmpty {
-                message = !local && recoveryCandidates.isEmpty ? "這段時間沒有查到合適的火車，可以換個出發時間，或查看其他交通方式。" : "步行接駁暫時無法確認，請稍後重試或查看其他交通方式。"
+                message = timetableMissing ? "火車時刻表還沒下載到，請確認網路後再試一次。" : !local && recoveryCandidates.isEmpty ? "這段時間沒有查到合適的火車或客運，可以換個出發時間，或查看其他交通方式。" : "步行接駁暫時無法確認，請稍後重試或查看其他交通方式。"
                 options = []; selectedID = nil
             }
             JourneyDiagnostics.shared.record("plan_end checked=\(verifiedPool.count) offered=\(options.count) temporary_service=\(hadTemporaryStreetFailure)")
@@ -1639,6 +1664,7 @@ final class JourneyPlannerModel: ObservableObject {
 
         }
     }
+    private func missTimetable(token: UUID) { if token == generation { timetableMissing = true } }
     func select(_ option: JourneyOption) {
         defer { onNavigationChange?() }
         // A row can still receive its tap while a fresh recommendation removes it
@@ -2059,7 +2085,7 @@ final class JourneyPlannerModel: ObservableObject {
                 // On the platform before the last train is in time, however long the typical wait. Before
                 // the first train, waiting for it counts; waiting through the night does so only for a trip planned that way.
                 func runs(_ time: Date) -> Bool {
-                    metadata.metro.isOperating(routeID: ride.route.id, direction: ride.direction, stationID: ride.boarding.stationID, at: time)
+                    metadata.metro.isOperating(routeID: ride.route.id, direction: ride.direction, from: ride.boarding.stationID, to: ride.alighting.stationID, at: time)
                 }
                 if ride.route.mode != .bus, timing.waits[index].evidence != .official,
                    metadata.metro.pattern(ride.route.id, direction: ride.direction) != nil,

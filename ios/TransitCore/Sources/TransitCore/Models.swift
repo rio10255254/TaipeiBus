@@ -64,6 +64,11 @@ public struct BusStop: Identifiable, Sendable {
     public var serviceID: String = ""
     /// A point of the route no bus stops at, such as 「國道1號41Km(虛擬站不停靠)」: it draws and times the line only.
     public var isMarker = false
+    /// Coaches pick up in one town and only set down in the next: whether riders may get on and off here.
+    public var boards = true
+    public var alights = true
+    /// The timetable's own ride from the first stop to this one, where the operator publishes it stop by stop.
+    public var scheduledSeconds: Double?
     public var localizedName: String { AppLanguage.current == .english && !englishName.isEmpty ? englishName : name }
     public var bilingualName: String { localizedName == name ? name : localizedName + "\n" + name }
 }
@@ -235,13 +240,20 @@ public struct TransitMetadata: Sendable {
     }
     /// This catalog with another city's, both already complete: nothing of either is worked out again but the lists
     /// that name them all.
-    public func adding(_ city: TransitMetadata, id: String) -> TransitMetadata {
-        guard !cities.contains(id) else { return self }
-        var result = self; result.revision = UUID(); result.cities.insert(id)
-        result.absorb(city)
-        result.journeys.merge(city.journeys) { current, _ in current }
+    public func adding(_ city: TransitMetadata, id: String) -> TransitMetadata { adding([(id, city)]) }
+    /// Several at once, so that the lists are made once.
+    public func adding(_ added: [(id: String, value: TransitMetadata)]) -> TransitMetadata {
+        let added = added.filter { !cities.contains($0.id) }
+        guard !added.isEmpty else { return self }
+        var result = self; result.revision = UUID()
+        for (id, city) in added {
+            result.cities.insert(id); result.absorb(city)
+            result.journeys.merge(city.journeys) { current, _ in current }
+        }
         result.rebuildRouteCatalog()
-        result.stationSearch = StationSearchIndex(stations: Array(result.stations.values))
+        // A city's ids are its own, so its index can be used as it is.
+        let apart = result.stations.count == stations.count + added.reduce(0) { $0 + $1.value.stations.count }
+        result.stationSearch = apart ? stationSearch.joined(with: added.map(\.value.stationSearch)) : StationSearchIndex(stations: Array(result.stations.values))
         return result
     }
     public mutating func rebuildJourneys() {

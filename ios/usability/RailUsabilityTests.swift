@@ -156,6 +156,25 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
             app.terminate()
         }
     }
+    /// Every county's buses by their timetable, and the coaches between cities beside the trains.
+    func testCoachesAndTheOtherCounties() {
+        plan("台北車站,25.0478,121.5170", "羅東夜市,24.6766,121.7697", depart: 10)
+        capture("island-luodong-card")
+        XCTAssertTrue(options.contains { self.modes($0).contains("bus") && !self.modes($0).contains("train") }, "A coach goes there too: \(options)")
+        XCTAssertTrue(options.allSatisfy { $0["unknown"] as? Int == 0 }, "\(options)")
+        button("journey-all-options").tap()
+        XCTAssertTrue(app.navigationBars["路線"].waitForExistence(timeout: 10)); capture("island-luodong-options")
+        app.terminate()
+        for (name, from, to) in [("hualien", "花蓮車站,23.9930,121.6011", "七星潭,24.0294,121.6297"),
+                                 ("kaohsiung", "高雄車站,22.6394,120.3020", "佛光山,22.7500,120.4440"),
+                                 ("kenting", "台北車站,25.0478,121.5170", "墾丁大街,21.9450,120.7980")] {
+            plan(from, to, depart: 10)
+            capture("island-" + name + "-card")
+            XCTAssertTrue(options.contains { self.modes($0).contains("bus") }, "\(name): \(options)")
+            openSteps(); capture("island-" + name + "-steps")
+            app.terminate()
+        }
+    }
     func testStationBoardsAndTheRailwayOnTheMap() {
         launch(["--test-map-controls", "--preview-station", "rail:THSR:1040"])
         // The station is chosen after the first live poll, which takes up to a minute on a busy machine.
@@ -240,10 +259,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
     }
     private func openSteps() {
         let steps = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch
-        XCTAssertTrue(steps.waitForExistence(timeout: 15)); steps.tap()
-        let title = app.staticTexts["journey-destination-title"]
-        // As above, a dropped first touch is told apart by the app's own record of touches and actions.
-        if !title.waitForExistence(timeout: 8) { print("TOUCH_LOST journey-steps \(app.staticTexts["touch-log"].label)"); steps.tap() }
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(steps.waitForExistence(timeout: 15))
+        XCTAssertTrue(tapMiddle(steps.identifier, shows: app.staticTexts["journey-destination-title"]), app.staticTexts["touch-log"].label)
     }
 }

@@ -145,12 +145,28 @@ private actor PartialFeedRecorder {
         let newer = await store.tables(at: laterNoon), revision = await store.revision
         XCTAssertEqual(newer.first?.trains.count, 2); XCTAssertEqual(revision, 1)
     }
+    /// A day published anew no longer matches the list kept on the phone, and one lost request is no verdict on the trains.
+    func testATimetablePublishedAnewOrOneLostRequestStillGivesTheTrains() async throws {
+        let server = TimetableServer(), folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RailTimetableStore(directory: folder) { await server.answer($0) }
+        func noon(_ offset: Int) throws -> Date { try XCTUnwrap(RailTimetable.midnight(RailTimetable.day(Date(), offset: offset))).addingTimeInterval(43_200) }
+        _ = await store.tables(at: try noon(0))
+        await server.add(day: RailTimetable.day(Date(), offset: 3))
+        let anew = await store.tables(at: try noon(3)); XCTAssertEqual(anew.first?.trains.count, 2, "The newer list is fetched for it")
+        await server.lose(1)
+        let lost = await store.tables(at: try noon(4)); XCTAssertEqual(lost.first?.trains.count, 1, "It is asked for once more")
+        await server.lose(20)
+        let offline = await store.tables(at: try noon(5)); XCTAssertTrue(offline.isEmpty)
+    }
 }
 
 /// Publishes a timetable of one train for each day, and of two once `add` was called for it.
 private actor TimetableServer {
     private(set) var requests: [String] = []
     private var longer: Set<String> = []
+    private var losing = 0
+    func lose(_ count: Int) { losing = count }
     func add(day: String) { longer.insert(day) }
     private func table(_ day: String) -> Data {
         let trains = (1...(longer.contains(day) ? 2 : 1)).map { #"["TRA","\#($0)","local",0,0,[0,600,0,1,5,0]]"# }.joined(separator: ",")
@@ -158,6 +174,7 @@ private actor TimetableServer {
     }
     func answer(_ url: URL) -> Data? {
         let name = url.lastPathComponent; requests.append(name)
+        if losing > 0 { losing -= 1; return nil }
         let days = (-1..<9).map { RailTimetable.day(Date(), offset: $0) }
         if name == "rail-manifest.json" {
             let files = days.map { day in

@@ -214,7 +214,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         launch(["--preview-mixed-planning","--preview-late-recommendation","--usability-fixture","--test-journey-selection","--test-map-controls"])
         guard requireRouteMenu() else { return }
         let inspected=state()["selected"] as? String ?? ""
-        button("journey-steps-"+inspected).tap()
+        XCTAssertTrue(tapMiddle("journey-steps-"+inspected,leadsTo:"journey-start-navigation"))
         let offer=button("journey-better-route")
         XCTAssertTrue(offer.waitForExistence(timeout:30))
         XCTAssertEqual(state()["selected"] as? String,inspected)
@@ -285,7 +285,9 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(bikeLegs.count,2)
         let lastIndex = bikeLegs.last ?? -1
         let dropoff = button("journey-bike-dropoff-\(lastIndex)")
-        for _ in 0..<6 { if dropoff.isHittable { break };app.scrollViews.firstMatch.swipeUp() }
+        // A row under the Go button counts as hittable, though the button takes the tap.
+        let go = button("journey-start-navigation").frame.minY
+        for _ in 0..<6 { if dropoff.isHittable, dropoff.frame.maxY < go { break };app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(dropoff.isHittable);capture("mixed-two-bike-connections-steps");dropoff.tap()
         XCTAssertTrue(button("bike-station-close").waitForExistence(timeout:15))
         XCTAssertTrue(app.staticTexts["bike-station-return-status"].exists)

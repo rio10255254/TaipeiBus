@@ -119,4 +119,11 @@ final class NorthernMetroTests: XCTestCase {
         let stop = try XCTUnwrap(ordinary.stops.first { $0.stationID == "metro:TYMC:A8" })
         XCTAssertGreaterThan(stop.departure - stop.arrival, 150)
     }
+    func testTheLastTrainToTheAirportLeavesAfterTheLastToTheEndOfTheLine() throws {
+        // 23:08 to 環北, then 23:23 and 23:38 as far as the airport.
+        let base = try XCTUnwrap(metro.patterns.first { $0.id == "metro:TYMC:A-1" && $0.direction == "0" })
+        func runs(_ to: String, _ time: String) -> Bool { metro.isOperating(routeID: base.id, direction: "0", from: "metro:TYMC:A1", to: "metro:TYMC:" + to, at: at("2026-12-28T" + time)) }
+        XCTAssertTrue(runs("A12", "23:00")); XCTAssertTrue(runs("A22", "23:00"))
+        XCTAssertTrue(runs("A12", "23:30")); XCTAssertFalse(runs("A22", "23:30")); XCTAssertFalse(runs("A12", "23:45"))
+    }
 }

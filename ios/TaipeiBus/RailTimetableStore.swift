@@ -94,7 +94,14 @@ actor RailTimetableStore {
         if !FileManager.default.fileExists(atPath: file(day).path) {
             // A day further ahead than the kept week, or the first use: this day only, the rest of the week can wait.
             if manifest()?.days[day] == nil { await askManifest() }
-            if let manifest = manifest() { _ = await install(day, manifest: manifest) }
+            var done = false
+            if let manifest = manifest() { done = await install(day, manifest: manifest) }
+            // A list kept for hours may describe a file published anew since, and one lost request is no verdict:
+            // the list is asked for again, and the day once more.
+            if !done, !Task.isCancelled {
+                await askManifest()
+                if let manifest = manifest() { _ = await install(day, manifest: manifest) }
+            }
         }
         guard let bytes = try? Data(contentsOf: file(day)), let table = try? RailTimetable(data: try Gzip.inflate(bytes)), table.day == day else { return nil }
         if tables.count >= 6 { tables.removeAll() }

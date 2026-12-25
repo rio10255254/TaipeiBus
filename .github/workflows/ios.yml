@@ -86,7 +86,7 @@ on:
       usability_scope:
         description: 'For usability previews: all journeys, map/search controls, or routing data only'
         type: choice
-        options: ['dynamic-island', 'rail', 'rail-north', 'all', 'uiux-audit', 'metro', 'metro-routing', 'mixed-route-menu', 'mixed-route-additions', 'experience-polish', 'planning-engine', 'route-reliability', 'street-probe', 'preview-boundary', 'map-controls', 'journey-selection', 'youbike', 'routing-only', 'app-store', 'app-store-features', 'app-store-home', 'app-store-bike', 'app-store-3d', 'app-store-preview', 'city-fleet', 'navigation-appearance', 'navigation-readiness', 'continuous-gps', 'navigation-optimization', 'navigation-details', 'navigation-onboard', 'english-mode', 'english-final', 'english-motion', 'walking-clarity', 'walking-controls', 'stop-focus', 'release-readiness', 'clear-journey', 'clear-copy', 'zoom-performance', 'zoom-fix', 'zoom-controls', 'tap-reliability']
+        options: ['dynamic-island', 'rail', 'rail-north', 'rail-island', 'all', 'uiux-audit', 'metro', 'metro-routing', 'mixed-route-menu', 'mixed-route-additions', 'experience-polish', 'planning-engine', 'route-reliability', 'street-probe', 'preview-boundary', 'map-controls', 'journey-selection', 'youbike', 'routing-only', 'app-store', 'app-store-features', 'app-store-home', 'app-store-bike', 'app-store-3d', 'app-store-preview', 'city-fleet', 'navigation-appearance', 'navigation-readiness', 'continuous-gps', 'navigation-optimization', 'navigation-details', 'navigation-onboard', 'english-mode', 'english-final', 'english-motion', 'walking-clarity', 'walking-controls', 'stop-focus', 'release-readiness', 'clear-journey', 'clear-copy', 'zoom-performance', 'zoom-fix', 'zoom-controls', 'tap-reliability']
         default: 'all'
       content_revision_after:
         description: 'For live-settings verification: next live content revision'
@@ -720,6 +720,10 @@ jobs:
           if [ '${{ inputs.usability_scope }}' = 'rail-north' ]; then
             selection=('-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testTheAirportLineLightRailsAndTaoyuan'
               '-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testEverySystemHasItsOwnTrain')
+          fi
+          if [ '${{ inputs.usability_scope }}' = 'rail-island' ]; then
+            selection=('-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testCoachesAndTheOtherCounties'
+              '-only-testing:TaipeiBusUsabilityTests/RailUsabilityTests/testTaipeiToHualienByExpress')
           fi
           if [ '${{ inputs.usability_scope }}' = 'map-controls' ]; then
             selection+=('-only-testing:TaipeiBusUsabilityTests/MapAndSearchUsabilityTests')

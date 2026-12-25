@@ -62,6 +62,50 @@ final class TimetabledCityTests: XCTestCase {
                                                                  at: date("2026-12-26T12:00")).isEmpty, "It rests at the weekend")
     }
 
+    /// A coach that only picks up in its own city and only sets down in the next, with a timetable of its own on Fridays.
+    private func coach() throws -> TransitMetadata {
+        let route = #"""
+        {"Id":"THBX1","pathAttributeId":"THBX1","nameZh":"1571","pathAttributeName":"1571","departureZh":"甲地","destinationZh":"丁地",
+         "goDepartures":[600],"goWeek":[[660],[600],[600],[600],[600],[600,630],[]]}
+        """#
+        var stops: [String] = [], paths: [String] = []
+        for (index, stop) in [("甲地", 121.50, #""boarding":"on","seconds":0"#), ("乙地", 121.52, #""boarding":"on","seconds":300"#),
+                              ("丑地(預約站)", 121.54, #""boarding":"none","seconds":600"#),
+                              ("丙地", 121.70, #""boarding":"off","seconds":1500"#), ("丁地", 121.72, #""boarding":"off","seconds":1800"#)].enumerated() {
+            stops.append(#"{"Id":"THBX1:0:\#(index + 1)","routeId":"THBX1","nameZh":"\#(stop.0)","goBack":"0","seqNo":\#(index + 1),"latitude":25.04,"longitude":\#(stop.1),"stopLocationId":"THBX-\#(index)",\#(stop.2)}"#)
+            paths.append(#"{"pathAttributeId":"THBX1","stopId":"THBX1:0:\#(index + 1)","sequenceNo":\#(index + 1)}"#)
+        }
+        return try FeedDecoder.metadata(sources: [(source: "thbx", feeds: ["GetRoute": feed(route), "GetStop": feed(stops.joined(separator: ",")),
+                                                                           "GetPathDetail": feed(paths.joined(separator: ","))])])
+    }
+    func testACoachSetsDownOnlyWhereItMay() throws {
+        let metadata = try coach(), planner = MultimodalPlanner(metadata: metadata)
+        func place(_ longitude: Double) -> Coordinate { Coordinate(latitude: 25.0405, longitude: longitude) }
+        func trips(_ from: Double, _ to: Double) -> [TransitTrip] { planner.plan(from: place(from), to: place(to), at: date("2026-12-28T09:50")) }
+        let whole = try XCTUnwrap(trips(121.50, 121.72).first)
+        XCTAssertEqual(whole.rides.map(\.route.name), ["1571"])
+        XCTAssertEqual(whole.rideSeconds[0], 1_800, accuracy: 60, "The timetable's own time")
+        XCTAssertTrue(trips(121.50, 121.52).isEmpty, "It does not carry riders within the city")
+        XCTAssertTrue(trips(121.70, 121.72).isEmpty)
+        XCTAssertTrue(trips(121.54, 121.72).isEmpty, "Only a rider who has booked is picked up there")
+    }
+    func testEachDayOfTheWeekHasItsOwnDepartures() throws {
+        let metadata = try coach(), plan = try XCTUnwrap(metadata.routes["THBX1"]?.servicePlans["0"])
+        XCTAssertEqual(plan.service(at: date("2026-12-28T09:00")).departures, [600])
+        XCTAssertEqual(plan.service(at: date("2027-01-08T09:00")).departures, [600, 630], "Friday")
+        XCTAssertEqual(plan.service(at: date("2026-12-27T09:00")).departures, [660], "Sunday")
+        XCTAssertEqual(plan.service(at: date("2026-12-26T09:00")).rests, true, "Saturday")
+    }
+    func testACoachIsOfferedBesideAFasterTrain() {
+        func choice(_ id: String, _ minutes: Double, expense: Double, fare: Int? = nil, coach: Bool = false) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: 300, waiting: 300, transfers: 1, rentals: 0, unknownWaits: 0, fare: fare, expense: expense, coach: coach)
+        }
+        let train = choice("hsr", 80, expense: 4_200, fare: 700)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([train, choice("coach", 170, expense: 2_000, coach: true), choice("slower", 175, expense: 2_000, coach: true)]), ["hsr", "coach"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([train, choice("coach", 260, expense: 2_000, coach: true)]), ["hsr"], "Not at three times the time")
+        XCTAssertEqual(JourneyChoiceRanking.recommended([train, choice("bus", 170, expense: 0)]), ["hsr"])
+    }
+
     func testACityJoinsTheCatalogOnce() throws {
         let home = try FeedDecoder.metadata(sources: [(source: "tpe", feeds: [
             "GetRoute": feed(#"{"Id":"1","pathAttributeId":"1","nameZh":"1"}"#),
@@ -71,7 +115,7 @@ final class TimetabledCityTests: XCTestCase {
         XCTAssertEqual(both.routes.count, 2); XCTAssertEqual(both.stations.count, 10); XCTAssertNotNil(both.parents["TXG300"])
         XCTAssertEqual(both.routeCatalog.groups.count, 2)
         XCTAssertEqual(both.adding(try city(), id: "txg").revision, both.revision)
-        XCTAssertEqual(RegionCatalog.shared.timetables(around: [Coordinate(latitude: 24.15, longitude: 120.65)]).map(\.id), ["txg"])
+        XCTAssertEqual(RegionCatalog.shared.timetables(around: [Coordinate(latitude: 24.15, longitude: 120.65)]).first?.id, "txg")
         XCTAssertTrue(RegionCatalog.shared.timetables(around: [.taipei]).isEmpty)
     }
 }

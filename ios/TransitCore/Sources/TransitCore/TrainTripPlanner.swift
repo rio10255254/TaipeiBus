@@ -92,17 +92,31 @@ public struct TrainTripPlanner: Sendable {
             }
             if !changed { break }
         }
-        func trip(_ journey: RailJourney) -> TransitTrip? {
-            guard let a = access[journey.legs[0].from], let b = egress[journey.legs.last!.to] else { return nil }
+        /// The way on from a station was planned for the first train to use it. One that gets there at quite another
+        /// time has its own: the local bus an hour later is no reason to wait for it off an earlier express.
+        var onward: [String: [(arrival: Date, way: Way)]] = [:]
+        func wayOn(_ journey: RailJourney, planning: Bool) -> Way? {
+            let to = journey.legs.last!.to, arrival = journey.legs.last!.arrival
+            guard let first = egress[to] else { return nil }
+            guard first.trip != nil, let item = ends.first(where: { $0.station.id == to }) else { return first }
+            let nearest = onward[to]?.min { abs($0.arrival.timeIntervalSince(arrival)) < abs($1.arrival.timeIntervalSince(arrival)) }
+            if let nearest, abs(nearest.arrival.timeIntervalSince(arrival)) < 300 || !planning { return nearest.way }
+            let own = way(from: item.station.coordinate, to: destination, distance: item.distance, at: arrival,
+                               now: false, estimates: .init(), transit: transit.to, city: city)
+            onward[to, default: []].append((arrival, own))
+            return own
+        }
+        func trip(_ journey: RailJourney, planning: Bool = false) -> TransitTrip? {
+            guard let a = access[journey.legs[0].from], let b = wayOn(journey, planning: planning) else { return nil }
             // Driving most of the distance to sit in a train for the rest is a drive.
             let driven = (a.drives ? a.distance : 0) + (b.drives ? b.distance : 0)
             guard driven < origin.distance(to: destination) * 0.5 || (offers.count == 1 && driven < origin.distance(to: destination)) else { return nil }
             return join(a, journey, b)
         }
         return offers.compactMap { offer in
-            guard var result = trip(offer), let from = ways(starts.filter { $0.station.id == offer.legs[0].from }, known: access, transit: transit.from).first,
+            guard var result = trip(offer, planning: true), let from = ways(starts.filter { $0.station.id == offer.legs[0].from }, known: access, transit: transit.from).first,
                   let to = ways(ends.filter { $0.station.id == offer.legs.last!.to }, known: egress, transit: transit.to).first else { return nil }
-            result.later = rail.following(offer, from: from, to: to, at: date, deadline: deadline).compactMap(trip)
+            result.later = rail.following(offer, from: from, to: to, at: date, deadline: deadline).compactMap { trip($0) }
             return result
         }
     }

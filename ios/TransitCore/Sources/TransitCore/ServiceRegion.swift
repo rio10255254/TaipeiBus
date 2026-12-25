@@ -55,6 +55,8 @@ public struct RegionCatalog: Sendable {
     public let sources: [String: TransitSource]
     /// The region the bundled data covers; the default when no other applies.
     public let home: ServiceRegion
+    /// The coaches that join regions, read only for a trip from one to another.
+    public let between: [TransitSource]
 
     public static let shared: RegionCatalog = bundled ?? builtIn
 
@@ -76,15 +78,16 @@ public struct RegionCatalog: Sendable {
                                 feed: URL(string: "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json")!)],
         home: "taipei")!
 
-    init?(regions: [ServiceRegion], sources: [TransitSource], home: String) {
+    init?(regions: [ServiceRegion], sources: [TransitSource], home: String, between: [String] = []) {
         let byID = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // The home region always has buses: the app reads them before anything else.
         guard let region = regions.first(where: { $0.id == home }), region.sources.contains(where: { byID[$0]?.kind == .bus }),
-              regions.allSatisfy({ !$0.bounds.isEmpty && $0.sources.allSatisfy { byID[$0] != nil } }) else { return nil }
-        self.regions = regions; self.sources = byID; self.home = region
+              regions.allSatisfy({ !$0.bounds.isEmpty && $0.sources.allSatisfy { byID[$0] != nil } }),
+              between.allSatisfy({ byID[$0]?.kind == .timetable }) else { return nil }
+        self.regions = regions; self.sources = byID; self.home = region; self.between = between.map { byID[$0]! }
     }
 
-    /// `{"home": "taipei", "regions": [{"id", "name", "englishName", "center": [lat, lon],
+    /// `{"home": "taipei", "between": ["thbx"], "regions": [{"id", "name", "englishName", "center": [lat, lon],
     /// "bounds": [[south, west, north, east]], "sources": ["tpe"]}], "sources": [{"id", "name", "kind",
     /// "feed", "idPrefix", "refreshSeconds", "ridePace": {"metersPerSecond", "stopSeconds"}}]}`. Feeds must be https; a region naming an unknown source is rejected.
     public init(data: Data) throws {
@@ -120,19 +123,29 @@ public struct RegionCatalog: Sendable {
             return ServiceRegion(id: id, name: name, englishName: row["englishName"] as? String ?? name,
                                  center: Coordinate(latitude: latitude, longitude: longitude), bounds: bounds, sources: sourceIDs)
         }
-        guard let catalog = RegionCatalog(regions: regions, sources: sources, home: home) else { throw FeedError.invalid("Regions") }
+        guard let catalog = RegionCatalog(regions: regions, sources: sources, home: home, between: document["between"] as? [String] ?? []) else { throw FeedError.invalid("Regions") }
         self = catalog
     }
 
     public func region(at point: Coordinate) -> ServiceRegion? { regions.first { $0.contains(point) } }
     /// Both points in one region, so its local transit can carry the whole trip.
     public func sharedRegion(_ a: Coordinate, _ b: Coordinate) -> ServiceRegion? { regions.first { $0.contains(a) && $0.contains(b) } }
+    /// Buses alone may carry the whole trip: within a region, or by coach from one to another.
+    public func joinsByBus(_ a: Coordinate, _ b: Coordinate) -> Bool { sharedRegion(a, b) != nil || !between.isEmpty && contains(a) && contains(b) }
     public func contains(_ point: Coordinate) -> Bool { regions.contains { $0.contains(point) } }
     /// Every region's timetables: a trip may end in a city other than the one it starts in.
-    public var timetables: [TransitSource] { regions.flatMap { sources(.timetable, in: $0) } }
+    public var timetables: [TransitSource] {
+        var seen = Set<String>()
+        return (regions.flatMap { sources(.timetable, in: $0) } + between).filter { seen.insert($0.id).inserted }
+    }
     /// Those of the cities these places are in.
     public func timetables(around points: [Coordinate]) -> [TransitSource] {
-        regions.filter { region in points.contains(where: region.contains) }.flatMap { sources(.timetable, in: $0) }
+        var seen = Set<String>()
+        return regions.filter { region in points.contains(where: region.contains) }.flatMap { sources(.timetable, in: $0) }.filter { seen.insert($0.id).inserted }
+    }
+    /// Those a trip may use: of the cities at its ends and, from one region to another, the coaches between them.
+    public func timetables(from origin: Coordinate, to destination: Coordinate) -> [TransitSource] {
+        timetables(around: [origin, destination]) + (sharedRegion(origin, destination) == nil && joinsByBus(origin, destination) ? between : [])
     }
     /// YouBike's files: the home region's, read all the time, then those of the other cities, read while one is in use.
     public var bikes: [TransitSource] { sources(.bike) + regions.filter { $0.id != home.id }.flatMap { sources(.bike, in: $0) } }

@@ -121,12 +121,13 @@ def archive_checks(archive, bundle_id, version, build_number, minimum_sdk):
     if tuple(map(int, version.split("."))) >= (1,3,0):
         require((app / "MetroNetwork.json").is_file(), "Metro metadata missing from signed archive")
         require((app / "RailNetwork.json").is_file(), "Rail network missing from signed archive")
+        timetabled = [source["id"] for source in json.loads((Path(__file__).resolve().parent / "TransitCore/Sources/TransitCore/Regions/regions.json").read_text(encoding="utf-8"))["sources"] if source["kind"] == "timetable"]
         for folder in ["BusMetadata", "BusMetadata/ntpc"]:
             for name in ["GetTimeTable", "GetSemiTimeTable"]: require((app / folder / (name + ".gz")).is_file(), "Bus timetable missing from signed archive: " + name)
         for name in ["GetRoute","GetStop","GetPathDetail","GetProvider","GetBusShape"]:
             require((app / "BusMetadata" / (name + ".gz")).is_file(), "Static bus fallback missing from signed archive: " + name)
             require((app / "BusMetadata/ntpc" / (name + ".gz")).is_file(), "New Taipei bus fallback missing from signed archive: " + name)
-            for city in ["txg", "tyn", "kel"]: require((app / "BusMetadata" / city / (name + ".gz")).is_file(), "City timetable missing from signed archive: " + city + " " + name)
+            for city in timetabled: require((app / "BusMetadata" / city / (name + ".gz")).is_file(), "City timetable missing from signed archive: " + city + " " + name)
     if tuple(map(int, version.split("."))) >= (1, 8, 0):
         bike_file = app / "BikeNetwork.json"
         require(bike_file.is_file(), "YouBike station list missing from signed archive")

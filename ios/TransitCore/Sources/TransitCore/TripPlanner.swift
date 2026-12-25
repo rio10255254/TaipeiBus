@@ -110,7 +110,7 @@ public struct TripPlanner: Sendable {
             self.route = route; self.direction = direction; self.stops = stops; self.distances = distances; self.fingerprint = fingerprint
         }
     }
-    private struct Occurrence: Sendable { let pattern: Int; let index: Int }
+    private struct Occurrence: Sendable { let pattern: Int; let index: Int; let boards: Bool; let alights: Bool }
     private struct Segment: Sendable { let pattern: Int; let board: Int; let alight: Int }
     /// An alighting stop near the destination, with the bicycle connection from it, if any.
     private struct Exit { let index: Int; let walk: Double; var bike = -1 }
@@ -185,7 +185,7 @@ public struct TripPlanner: Sendable {
                 for (position, stop) in stops.enumerated() {
                     guard let station = metadata.stations[stop.stationID] else { continue }
                     usedStations[station.id] = station
-                    occurrences[station.id, default: []].append(Occurrence(pattern: index, index: position))
+                    occurrences[station.id, default: []].append(Occurrence(pattern: index, index: position, boards: stop.boards, alights: stop.alights))
                 }
             }
         }
@@ -214,7 +214,7 @@ public struct TripPlanner: Sendable {
                      estimates: EstimateFeed? = nil, at date: Date = Date(), preservePlatforms: Bool = false,
                      accessConnections: [String: BikeConnection] = [:], egressConnections: [String: BikeConnection] = [:],
                      bikeAvailability: BikeAvailability? = nil) -> [TransitTrip] {
-        guard RegionCatalog.shared.sharedRegion(origin, destination) != nil, maximumWalk > 0, limit > 0 else { return [] }
+        guard RegionCatalog.shared.joinsByBus(origin, destination), maximumWalk > 0, limit > 0 else { return [] }
         // The search's helpers read these, not the whole planner, which every call used to retain and release.
         let patterns = self.patterns, occurrences = self.occurrences, transferStations = self.transferStations
         func nearby(_ point: Coordinate, connections: [String: BikeConnection]) -> [(id: String, distance: Double)] {
@@ -250,7 +250,7 @@ public struct TripPlanner: Sendable {
         }
         var exits: [Int: [Exit]] = [:]
         for station in destinations {
-            for occurrence in occurrences[station.id] ?? [] {
+            for occurrence in occurrences[station.id] ?? [] where occurrence.alights {
                 exits[occurrence.pattern, default: []].append(Exit(index: occurrence.index, walk: station.distance,
                     bike: bikeNumber(egressConnections[patterns[occurrence.pattern].stops[occurrence.index].stationID])))
             }
@@ -269,7 +269,7 @@ public struct TripPlanner: Sendable {
                     official: { metadata.officialTravelTimes.seconds(route: pattern.route.parentID, subroute: pattern.route.id,
                         direction: pattern.direction, from: from, to: to, travellingAt: at, observedAt: date) },
                     estimates: { live.flatMap { TravelTimeModel.estimated($0, parentRouteID: pattern.route.parentID, from: from, to: to) } },
-                    pace: .city, travellingAt: at, tuning: tuning)
+                    scheduled: TravelTimeModel.scheduled(from: pattern.stops[index - 1], to: pattern.stops[index]), pace: .city, travellingAt: at, tuning: tuning)
                 values.append(previous + (segment?.seconds ?? 0))
             }
             return values
@@ -347,7 +347,7 @@ public struct TripPlanner: Sendable {
         }
         if preservePlatforms {
             var originGroups: [Int: [BoardingOrigin]] = [:]
-            for start in origins { for board in occurrences[start.id] ?? [] {
+            for start in origins { for board in occurrences[start.id] ?? [] where board.boards {
                 let walk = start.distance * 1.25 / 1.2
                 func boardingCost(seconds: Double, cycling: Double, rentals: Int, risk: Double) -> Double {
                     let wait = initialWait(board.pattern,board.index,walking: seconds,cycling: rentals > 0)
@@ -537,7 +537,7 @@ public struct TripPlanner: Sendable {
         let startBikes = accessConnections.mapValues { bikeNumber($0) }
         for start in origins {
             if Task.isCancelled { return [] }
-            for board in occurrences[start.id] ?? [] {
+            for board in occurrences[start.id] ?? [] where board.boards {
                 if preservePlatforms, allowedBoards[board.pattern]?.contains(board.index) != true { continue }
                 let first = patterns[board.pattern]
                 guard board.index < first.stops.count - 1 else { continue }
@@ -548,12 +548,12 @@ public struct TripPlanner: Sendable {
                         access: start.distance, egress: exit.walk, transfer: 0, startBike: startBike, endBike: exit.bike)
                 }
                 let firstParent = parents[board.pattern]
-                for interchange in (board.index + 1)..<first.stops.count {
+                for interchange in (board.index + 1)..<first.stops.count where first.stops[interchange].alights {
                     if preservePlatforms, ridesNeverShorten, transferFloor(board, interchange: interchange, access: start.distance, startBike: startBike) >
                         bestWithoutRental + max(1200, bestWithoutRental * 0.35) { continue }
                     let station = first.stops[interchange].stationID
                     for neighbor in transferStations[station] ?? [] {
-                        for next in occurrences[neighbor.id] ?? [] {
+                        for next in occurrences[neighbor.id] ?? [] where next.boards {
                             guard parents[next.pattern] != firstParent else { continue }
                             let second = patterns[next.pattern]
                             var used = 0
