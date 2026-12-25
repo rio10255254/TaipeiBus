@@ -6,7 +6,7 @@ on:
       operation:
         description: 'Check account, register App ID, upload, or finish an existing upload'
         type: choice
-        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-preview', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-rail-data', 'collect-rail-checks', 'publish-rail-timetables', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
+        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-preview', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-rail-data', 'collect-rail-checks', 'collect-city-bus', 'publish-rail-timetables', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
         default: 'check-only'
       metro_endpoints:
         description: 'Optional bounded metro metadata endpoint subset'
@@ -54,7 +54,7 @@ env:
 
 jobs:
   release:
-    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-rail-data' && inputs.operation != 'collect-rail-checks' && inputs.operation != 'publish-rail-timetables' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
+    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-rail-data' && inputs.operation != 'collect-rail-checks' && inputs.operation != 'collect-city-bus' && inputs.operation != 'publish-rail-timetables' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -410,6 +410,26 @@ jobs:
         with:
           name: official-rail-${{ inputs.operation == 'collect-rail-checks' && 'checks' || 'static' }}
           path: ${{ runner.temp }}/rail
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Taichung's published bus network, six calls; no live data.
+  city-bus:
+    if: inputs.operation == 'collect-city-bus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect a bounded snapshot of the city's bus network
+        run: python3 ios/release/collect-city-bus.py --city Taichung --out "$RUNNER_TEMP/bus"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: official-city-bus
+          path: ${{ runner.temp }}/bus
           if-no-files-found: ignore
           retention-days: 30
 
