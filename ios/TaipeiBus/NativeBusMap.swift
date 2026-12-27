@@ -1784,13 +1784,18 @@ struct NativeBusMap: UIViewRepresentable {
             }
         }
 
-        /// The destination's name over its flag, so a trip ending at the side of the screen shows it whole.
-        private func destinationSign(among coordinates: [Coordinate]) -> RouteOverview.Sign? {
-            guard let end = model.planner.selected != nil ? model.planner.destination : nil,
-                  coordinates.contains(where: { $0.distance(to: end.coordinate) < 80 }) else { return nil }
-            // 12-point type, wrapped at ten characters; the map's own 12-point side inset counts as room.
-            let width = min(120, end.localizedName.reduce(0.0) { $0 + ($1.isASCII ? 6.8 : 12) })
-            return .init(place: end.coordinate, halfWidth: width / 2 - 4)
+        /// The names standing on a trip's ends: its destination and the stops to board and leave at, so one
+        /// at the side of the screen shows whole.
+        private func signs(among coordinates: [Coordinate]) -> [RouteOverview.Sign] {
+            guard let trip = model.planner.selected else { return [] }
+            // 12-point type; the map's own 12-point side inset counts as room.
+            func sign(_ name: String, at place: Coordinate, widest: Double) -> RouteOverview.Sign? {
+                guard coordinates.contains(where: { $0.distance(to: place) < 80 }) else { return nil }
+                return .init(place: place, halfWidth: min(widest, name.reduce(0.0) { $0 + ($1.isASCII ? 6.8 : 12) }) / 2 - 4)
+            }
+            let stops = trip.rides.flatMap { [$0.boarding, $0.alighting] }
+            return [model.planner.destination.flatMap { sign($0.localizedName, at: $0.coordinate, widest: 120) }].compactMap { $0 }
+                + stops.compactMap { sign(AppText.text("上車") + " · " + $0.localizedName, at: $0.coordinate, widest: 90) }
         }
         private func fittedCamera(_ coordinates: [Coordinate], map: MLNMapView, pitch requestedPitch: Double? = nil) -> MLNMapCamera? {
             let routePreview = model.planner.selected != nil && !model.planner.started
@@ -1800,7 +1805,7 @@ struct NativeBusMap: UIViewRepresentable {
             guard let overview = RouteOverview(coordinates: coordinates,
                 viewportWidth: width, viewportHeight: height, pitch: pitch,
                 padding: routePreview ? RouteOverview.previewPadding(width: width, height: height) : 16,
-                sign: destinationSign(among: coordinates)) else { return nil }
+                signs: signs(among: coordinates)) else { return nil }
             // Convert the existing verified framing to one camera, so center, zoom,
             // tilt and padding travel together instead of two instantaneous moves.
             let altitude = MLNAltitudeForZoomLevel(overview.zoom, pitch, overview.center.latitude, map.bounds.size)
@@ -1837,7 +1842,7 @@ struct NativeBusMap: UIViewRepresentable {
                 viewportWidth: Double(map.bounds.width - map.contentInset.left - map.contentInset.right),
                 viewportHeight: Double(map.bounds.height - map.contentInset.top - map.contentInset.bottom), pitch: Double(map.camera.pitch),
                 padding: model.planner.selected != nil && !model.planner.started ? 32 : 16,
-                sign: destinationSign(among: coordinates))
+                signs: signs(among: coordinates))
             let state: [String: Any] = ["token": arguments[index + 1], "route": model.selectedRouteName ?? model.planner.destination?.name ?? "",
                 "latitude": center.latitude, "longitude": center.longitude, "zoom": map.zoomLevel, "fully_rendered": true,
                 "expected_latitude": expected?.center.latitude ?? center.latitude,

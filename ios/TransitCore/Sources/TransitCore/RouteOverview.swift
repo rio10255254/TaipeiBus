@@ -34,7 +34,7 @@ public struct RouteOverview: Sendable {
     public let zoom: Double
 
     public init?(coordinates: [Coordinate], viewportWidth: Double, viewportHeight: Double, pitch: Double = 35, padding: Double = 16,
-                 sign: Sign? = nil) {
+                 signs: [Sign] = []) {
         let points = coordinates.filter { $0.latitude.isFinite && $0.longitude.isFinite &&
             (21...26).contains($0.latitude) && (119...123).contains($0.longitude) }
         guard !points.isEmpty, viewportWidth.isFinite, viewportHeight.isFinite,
@@ -50,13 +50,14 @@ public struct RouteOverview: Sendable {
         let tilt = min(60, max(0, pitch.isFinite ? pitch : 0)) * .pi / 180
         let margin = log2(1 / cos(tilt)) + 0.05
         var zoom = min(17.2, max(Self.minimumZoom, min(horizontal, vertical) - margin))
-        if let sign, sign.halfWidth.isFinite, sign.halfWidth > 0, sign.halfWidth * 2 < viewportWidth {
-            let place = sign.place.mercator.x
+        let names = signs.filter { $0.halfWidth.isFinite && $0.halfWidth > 0 && $0.halfWidth * 2 < viewportWidth }
+            .map { (x: $0.place.mercator.x, half: $0.halfWidth) }
+        if !names.isEmpty {
             // Moving the view aside is usually enough; it backs off only when both sides are needed.
             for _ in 0..<40 {
                 let scale = 512 * pow(2, zoom)
-                let left = min(west * scale - edge / 2, place * scale - sign.halfWidth)
-                let right = max(east * scale + edge / 2, place * scale + sign.halfWidth)
+                let left = names.reduce(west * scale - edge / 2) { min($0, $1.x * scale - $1.half) }
+                let right = names.reduce(east * scale + edge / 2) { max($0, $1.x * scale + $1.half) }
                 if right - left <= viewportWidth || zoom <= Self.minimumZoom {
                     let half = viewportWidth / 2, centre = x * scale
                     x = min(max(centre, right - half), max(left + half, right - half)) / scale

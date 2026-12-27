@@ -25,7 +25,8 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         capture("pro-free-live-trains-locked")
         chip.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "map-metro-train-label").firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["live-trains-trial"].label.contains("分"))
+        // While it runs it is a note, not a button.
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "live-trains-trial").firstMatch.label.contains("分"))
         capture("pro-free-live-trains-trial")
     }
     func testMetroUsesExistingBoardingOnboardAndExitFlow() {

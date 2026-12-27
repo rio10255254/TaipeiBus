@@ -10,9 +10,10 @@ final class CompactRouteOverviewTests: XCTestCase {
             ([Coordinate(latitude: 25.040, longitude: 121.5366), .init(latitude: 25.056, longitude: 121.5365)], 370, 420)] {
             let plain = try XCTUnwrap(RouteOverview(coordinates: points, viewportWidth: width, viewportHeight: height, pitch: 0))
             let view = try XCTUnwrap(RouteOverview(coordinates: points, viewportWidth: width, viewportHeight: height, pitch: 0,
-                                                   sign: .init(place: points[1], halfWidth: 56)))
+                                                   signs: [.init(place: points[1], halfWidth: 56), .init(place: points[0], halfWidth: 40)]))
             let scale = 512 * pow(2, view.zoom), end = (points[1].mercator.x - view.center.mercator.x) * scale
             XCTAssertLessThanOrEqual(abs(end) + 56, width / 2 + 0.01)
+            XCTAssertLessThanOrEqual(abs((points[0].mercator.x - view.center.mercator.x) * scale) + 40, width / 2 + 0.01)
             for point in points {
                 XCTAssertLessThanOrEqual(abs(point.mercator.x - view.center.mercator.x) * scale, width / 2 - 15.9)
                 XCTAssertLessThanOrEqual(abs(point.mercator.y - view.center.mercator.y) * scale, height / 2 - 15.9)
