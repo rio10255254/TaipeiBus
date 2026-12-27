@@ -244,7 +244,9 @@ import MapKit
         let service = TransitService(), loaded = await service.offlineMetroMetadata()
         let metadata = try XCTUnwrap(loaded)
         var calendar = Calendar(identifier:.gregorian);calendar.timeZone = TimeZone(identifier:"Asia/Taipei")!
-        let day = calendar.startOfDay(for:Date())
+        // A Tuesday, with a working day after it: run on a Sunday, this asked for the gondola on its closed Monday.
+        let day = try XCTUnwrap(calendar.date(from:DateComponents(year:2027,month:1,day:12)))
+        let sunday = try XCTUnwrap(calendar.date(from:DateComponents(year:2027,month:1,day:10)))
         for line in metadata.metro.lines {
             let pattern = try XCTUnwrap(metadata.metro.patterns.first { $0.lineID == line.id })
             let stops = metadata.orderedStops(routeID:pattern.id,direction:pattern.direction)
@@ -265,6 +267,10 @@ import MapKit
             XCTAssertNotNil(p.unavailableBoarding(option,at:date),line.id)
             var morning = trip;morning.forTheMorning = true
             XCTAssertNil(p.unavailableBoarding(JourneyOption(id:morning.id,trip:morning,walks:option.walks),at:date),"Planned for the first train of the morning: "+line.id)
+            if line.id.contains("TRTCMG") {
+                XCTAssertNotNil(p.unavailableBoarding(JourneyOption(id:morning.id,trip:morning,walks:option.walks),at:sunday.addingTimeInterval(Double(last * 60)-600)),
+                                "The gondola rests on Mondays")
+            }
             var live = TransitSnapshot()
             live.estimates = EstimateFeed(seconds:[ride.route.parentID+":"+ride.boarding.id:2000],updatedAt:date)
             p.updateSnapshot(live)
