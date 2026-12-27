@@ -45,6 +45,18 @@ final class MapAndWalkingTests: XCTestCase {
         XCTAssertFalse(progress.update(coordinate: point(90), accuracy: 3, timestamp: now, now: now.addingTimeInterval(30)))
         XCTAssertEqual(progress.remainingCoordinates.last, point(100))
     }
+    /// Nanjing Fuxing: off the brown line, told to leave by exit 1, 220 m away.
+    func testTheWalkOutOfAStationWaitsForItsExit() {
+        let station = Coordinate(latitude: 25.052044, longitude: 121.544303), exit = Coordinate(latitude: 25.052709, longitude: 121.542323)
+        func inside(_ latitude: Double, _ longitude: Double) -> Bool {
+            StationExitWalk.stillInside(rider: .init(latitude: latitude, longitude: longitude), exit: exit, station: station)
+        }
+        XCTAssertTrue(inside(25.0521, 121.5443), "On the platform")
+        XCTAssertTrue(inside(25.0523, 121.5433), "In the passage")
+        XCTAssertTrue(inside(25.0527, 121.5422), "At the exit")
+        XCTAssertFalse(inside(25.0550, 121.5442), "Up the road from another exit")
+        XCTAssertFalse(inside(25.0527, 121.5395), "Well on the way")
+    }
     func testWalkingDoesNotJumpAcrossParallelReturnPaths() {
         var progress = WalkingProgress(coordinates: [point(0),point(100),point(100,5),point(0,5)], distance: 205, seconds: 170)
         XCTAssertTrue(progress.update(coordinate: point(10), accuracy: 5, timestamp: now, now: now))

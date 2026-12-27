@@ -25,10 +25,16 @@ public struct RouteOverview: Sendable {
         return [Coordinate(latitude: latitudes.lowerBound, longitude: longitudes.lowerBound),
                 Coordinate(latitude: latitudes.upperBound, longitude: longitudes.upperBound)]
     }
+    /// A name standing over one of the points, which has to be on screen whole: half its width to either side.
+    public struct Sign: Sendable {
+        public let place: Coordinate, halfWidth: Double
+        public init(place: Coordinate, halfWidth: Double) { self.place = place; self.halfWidth = halfWidth }
+    }
     public let center: Coordinate
     public let zoom: Double
 
-    public init?(coordinates: [Coordinate], viewportWidth: Double, viewportHeight: Double, pitch: Double = 35, padding: Double = 16) {
+    public init?(coordinates: [Coordinate], viewportWidth: Double, viewportHeight: Double, pitch: Double = 35, padding: Double = 16,
+                 sign: Sign? = nil) {
         let points = coordinates.filter { $0.latitude.isFinite && $0.longitude.isFinite &&
             (21...26).contains($0.latitude) && (119...123).contains($0.longitude) }
         guard !points.isEmpty, viewportWidth.isFinite, viewportHeight.isFinite,
@@ -36,14 +42,31 @@ public struct RouteOverview: Sendable {
         let projected = points.map(\.mercator)
         let west = projected.map { $0.x }.min()!, east = projected.map { $0.x }.max()!
         let north = projected.map { $0.y }.min()!, south = projected.map { $0.y }.max()!
-        let x = (west + east) / 2, y = (north + south) / 2
-        center = Coordinate(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi,
-                            longitude: x * 360 - 180)
+        var x = (west + east) / 2
+        let y = (north + south) / 2
         let edge = padding.isFinite ? max(0,padding) * 2 : 32
         let horizontal = log2(max(80, viewportWidth - edge) / (512 * max(east - west, 0.000001)))
         let vertical = log2(max(80, viewportHeight - edge) / (512 * max(south - north, 0.000001)))
         let tilt = min(60, max(0, pitch.isFinite ? pitch : 0)) * .pi / 180
         let margin = log2(1 / cos(tilt)) + 0.05
-        zoom = min(17.2, max(Self.minimumZoom, min(horizontal, vertical) - margin))
+        var zoom = min(17.2, max(Self.minimumZoom, min(horizontal, vertical) - margin))
+        if let sign, sign.halfWidth.isFinite, sign.halfWidth > 0, sign.halfWidth * 2 < viewportWidth {
+            let place = sign.place.mercator.x
+            // Moving the view aside is usually enough; it backs off only when both sides are needed.
+            for _ in 0..<40 {
+                let scale = 512 * pow(2, zoom)
+                let left = min(west * scale - edge / 2, place * scale - sign.halfWidth)
+                let right = max(east * scale + edge / 2, place * scale + sign.halfWidth)
+                if right - left <= viewportWidth || zoom <= Self.minimumZoom {
+                    let half = viewportWidth / 2, centre = x * scale
+                    x = min(max(centre, right - half), max(left + half, right - half)) / scale
+                    break
+                }
+                zoom = max(Self.minimumZoom, zoom - 0.05)
+            }
+        }
+        self.zoom = zoom
+        center = Coordinate(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi,
+                            longitude: x * 360 - 180)
     }
 }

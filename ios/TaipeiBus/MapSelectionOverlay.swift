@@ -57,6 +57,8 @@ struct MapContextLabels: View {
     var bottomClearance: CGFloat = 210
     /// Space taken by the navigation banner above the map controls.
     var topClearance: CGFloat = 0
+    /// The capsules at the top left, in the window; empty when there are none.
+    var notes = CGRect.zero
     @State private var expandedStationID: String?
     @State private var labelSize = CGSize(width: 280, height: 86)
     let showDetails: () -> Void
@@ -76,6 +78,7 @@ struct MapContextLabels: View {
                     height: max(1, geometry.size.height - bottomClearance - 12 - freeTop))
                 // The right-hand glass control stack and the compass beneath it.
                 let obstacles = [CGRect(x: geometry.size.width - 76, y: topClearance, width: 76, height: 224)]
+                    + (notes.width > 1 && notes.height > 1 ? [CGRect(x: notes.minX - frame.minX, y: notes.minY - frame.minY, width: notes.width, height: notes.height).insetBy(dx: -8, dy: -8)] : [])
                     + (overlay.userPoint.map { [CGRect(x: $0.x - frame.minX - 28, y: $0.y - frame.minY - 28, width: 56, height: 56)] } ?? [])
                 // A train may point any way and be 40 to 300 m long; reserve its whole body,
                 // sized from the current zoom, so the card never sits on top of it.
@@ -196,7 +199,7 @@ private struct MapContextLabelContent: View, Equatable {
                         }
                         HStack(spacing: 12) {
                             Button(action: showDetails) {
-                                Label(station.mode == .bus ? AppText.text("到站車輛") : AppText.text("下班列車"), systemImage: station.mode == .bus ? "bus" : station.mode.symbol).font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
+                                Label(station.mode == .bus ? AppText.text("到站車輛") : AppText.text("下一班列車"), systemImage: station.mode == .bus ? "bus" : station.mode.symbol).font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
                             }.buttonStyle(PhonePressStyle()).phoneGlass(in: Capsule()).accessibilityIdentifier("map-station-details")
                             Button { model.startStationWalk(station) } label: {
                                 Label(AppText.text("步行"), systemImage: "figure.walk").font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)

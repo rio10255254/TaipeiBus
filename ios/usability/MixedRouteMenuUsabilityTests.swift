@@ -105,6 +105,31 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertFalse(button("journey-board").exists)
         capture("mixed-menu-closed")
     }
+    /// The microphone would not open on a real trip, and the panel closed with nowhere to write.
+    func testAMicrophoneThatWillNotOpenLeavesAPlaceToWrite() {
+        launch(["--preview-mixed-planning","--preview-journey-suggestion","--usability-fixture","--test-journey-selection","--test-map-controls","--test-microphone-fails"])
+        let ask = button("voice-chat-navigation")
+        XCTAssertTrue(ask.waitForExistence(timeout:120)); ask.tap()
+        let field = app.textFields["voice-chat-field"]
+        XCTAssertTrue(field.waitForExistence(timeout:20))
+        XCTAssertTrue(app.staticTexts["voice-chat-problem"].exists)
+        XCTAssertFalse(button("voice-chat-type").exists)
+        capture("voice-microphone-problem")
+        field.tap(); field.typeText("還要多久")
+        XCTAssertTrue(button("voice-chat-send").waitForExistence(timeout:5))
+        XCTAssertTrue(field.isHittable, "The keyboard must not cover the line")
+        capture("voice-writing")
+        button("voice-chat-send").tap()
+        // No server in this check: the answer says so, and the line comes back for another question.
+        waitFor("The line returns after an answer") { self.app.staticTexts["voice-chat-caption"].exists && field.exists }
+        XCTAssertFalse(app.staticTexts["voice-chat-problem"].exists)
+        capture("voice-after-writing")
+        button("voice-chat-talk").tap()
+        XCTAssertTrue(app.staticTexts["voice-chat-problem"].waitForExistence(timeout:20), "Speaking again tries the microphone again")
+        button("voice-chat-close").tap()
+        waitFor("The panel closes") { !field.exists }
+        XCTAssertEqual(state()["started"] as? Bool,true)
+    }
     func testMixedRoutesShareOneMenuAndFillTheMap() { verifyMenu(english:false) }
     func testEnglishMixedRoutesKeepTheSameFlow() { verifyMenu(english:true) }
     func testJourneyAlternativeIsOptionalAndBoardingKeepsTheChosenRoute() {
@@ -121,6 +146,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for:[fresh],timeout:30),.completed,
                        "The stationary sensor fixture must keep sending fresh fixes (last age \(camera()["userFixAge"] ?? "none"))")
         XCTAssertGreaterThanOrEqual(dismiss.frame.width,44);XCTAssertGreaterThanOrEqual(dismiss.frame.height,44)
+        XCTAssertTrue(app.staticTexts["journey-alternative-boarding"].label.contains("上車"), "A quicker route says where to board it")
         capture("journey-alternative-optional")
         XCTAssertTrue(tapMiddle("journey-alternative-dismiss", dismisses: dismiss))
         waitFor("Dismiss keeps navigation and the selected route") {

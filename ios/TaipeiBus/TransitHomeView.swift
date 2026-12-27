@@ -69,6 +69,8 @@ struct TransitHomeView: View {
     @State private var sunDown = false
     @State private var stationWalkReturnSearch = false
     @State private var bottomControlsHeight: CGFloat = 210
+    /// The capsules at the top left (live trains, data status), which a card on the map keeps clear of.
+    @State private var topNotes = CGRect.zero
     @State private var bannerHeight: CGFloat = 0
     @State private var lastLocationFocus: Coordinate?
     @State private var lastJourneyOptionID: String?
@@ -135,7 +137,8 @@ struct TransitHomeView: View {
                     .accessibilityIdentifier("native-map").accessibilityValue(selectionOverlay.cameraState)
 #endif
                 if !showDetails && !showSearch && !showJourney && !pendingJourneyDetail && !stationWalk.isActive {
-                    MapContextLabels(model: model, overlay: selectionOverlay, bottomClearance: bottomControlsHeight, topClearance: bannerOffset) { showDetails = true }
+                    MapContextLabels(model: model, overlay: selectionOverlay, bottomClearance: bottomControlsHeight + 10 * CGFloat(live.appearance.spacingScale), topClearance: bannerOffset,
+                                     notes: topNotes) { showDetails = true }
                 }
                 topChrome
                 if routeMapPreview, geometry.size.height - journeyPanelHeight > 220 {
@@ -257,6 +260,7 @@ struct TransitHomeView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
                 }
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { topNotes = $0 }
             Spacer(minLength: 0)
             MapControlStack(model: model, location: location, showsCityFleet: planner.selected == nil && !stationWalk.isActive,
                             showsLocation: !routeMapPreview, sheetSpace: sheetSpace) {

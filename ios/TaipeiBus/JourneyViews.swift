@@ -2249,6 +2249,11 @@ struct JourneyAlternativePrompt: View {
                         }
                     }
                 }.liveFont(.caption, weight: .semibold).lineLimit(1)
+                // Where to go for it, which the badge alone does not say.
+                if let boarding = suggestion.option.rides.first?.boarding, suggestion.option.walks.first?.bike == nil {
+                    Text(AppText.text("在 %@ 上車", boarding.localizedName)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                        .lineLimit(1).truncationMode(.middle).accessibilityIdentifier("journey-alternative-boarding")
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             Button { model.acceptJourneySuggestion() } label: {
                 Text(AppText.text("改走")).liveFont(.subheadline, weight: .semibold)
@@ -2772,7 +2777,7 @@ struct MetroBoardingRows: View {
             if arrivals.isEmpty {
                 HStack {
                     Image(systemName: "tram.fill").foregroundStyle(MapChrome.secondaryText)
-                    Text(AppText.text("下班列車")).liveFont(.subheadline, weight: .semibold)
+                    Text(AppText.text("下一班列車")).liveFont(.subheadline, weight: .semibold)
                     Spacer()
                     let wait = model.metroWaitLabel(ride, at: date)
                     Text(wait).liveFont(.subheadline, weight: .bold).monospacedDigit().liveNumericText(wait, countsDown: true)
@@ -2789,7 +2794,7 @@ struct MetroBoardingRows: View {
             } else {
                 ForEach(Array(arrivals.prefix(3).enumerated()), id: \.offset) { index, arrival in
                     HStack {
-                        Text(index == 0 ? AppText.text("下班列車") : AppText.text("後續班次")).liveFont(.subheadline)
+                        Text(index == 0 ? AppText.text("下一班列車") : AppText.text("後續班次")).liveFont(.subheadline)
                         Spacer()
                         let countdown = MetroCountdown.label(arrival.remaining(at: date))
                         Text(countdown).liveFont(.subheadline, weight: .semibold).monospacedDigit().liveNumericText(countdown, countsDown: true)

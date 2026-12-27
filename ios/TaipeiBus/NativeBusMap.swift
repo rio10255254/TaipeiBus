@@ -542,7 +542,8 @@ struct NativeBusMap: UIViewRepresentable {
             dots.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
             dots.circleStrokeWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 14.5, 0.9, 17, 1.8])
             dots.circlePitchAlignment = NSExpression(forConstantValue: "map")
-            style.addLayer(dots)
+            // On the street, so under the buses and under a train on the viaduct above it.
+            if let vehicles = style.layer(withIdentifier: "native-buses") { style.insertLayer(dots, below: vehicles) } else { style.addLayer(dots) }
             let counts = MLNSymbolStyleLayer(identifier: "bike-station-counts", source: source)
             counts.minimumZoomLevel = 16.5
             counts.text = NSExpression(forKeyPath: "label")
@@ -1783,6 +1784,14 @@ struct NativeBusMap: UIViewRepresentable {
             }
         }
 
+        /// The destination's name over its flag, so a trip ending at the side of the screen shows it whole.
+        private func destinationSign(among coordinates: [Coordinate]) -> RouteOverview.Sign? {
+            guard let end = model.planner.selected != nil ? model.planner.destination : nil,
+                  coordinates.contains(where: { $0.distance(to: end.coordinate) < 80 }) else { return nil }
+            // 12-point type, wrapped at ten characters; the map's own 12-point side inset counts as room.
+            let width = min(120, end.localizedName.reduce(0.0) { $0 + ($1.isASCII ? 6.8 : 12) })
+            return .init(place: end.coordinate, halfWidth: width / 2 - 4)
+        }
         private func fittedCamera(_ coordinates: [Coordinate], map: MLNMapView, pitch requestedPitch: Double? = nil) -> MLNMapCamera? {
             let routePreview = model.planner.selected != nil && !model.planner.started
             let pitch = requestedPitch ?? (routePreview || model.stationBrowsing || model.activeWalkingIndex != nil || model.stationWalk.isActive ? 0 : 35)
@@ -1790,7 +1799,8 @@ struct NativeBusMap: UIViewRepresentable {
             let height = Double(map.bounds.height - map.contentInset.top - map.contentInset.bottom)
             guard let overview = RouteOverview(coordinates: coordinates,
                 viewportWidth: width, viewportHeight: height, pitch: pitch,
-                padding: routePreview ? RouteOverview.previewPadding(width: width, height: height) : 16) else { return nil }
+                padding: routePreview ? RouteOverview.previewPadding(width: width, height: height) : 16,
+                sign: destinationSign(among: coordinates)) else { return nil }
             // Convert the existing verified framing to one camera, so center, zoom,
             // tilt and padding travel together instead of two instantaneous moves.
             let altitude = MLNAltitudeForZoomLevel(overview.zoom, pitch, overview.center.latitude, map.bounds.size)
@@ -1826,7 +1836,8 @@ struct NativeBusMap: UIViewRepresentable {
             let expected = RouteOverview(coordinates: coordinates,
                 viewportWidth: Double(map.bounds.width - map.contentInset.left - map.contentInset.right),
                 viewportHeight: Double(map.bounds.height - map.contentInset.top - map.contentInset.bottom), pitch: Double(map.camera.pitch),
-                padding: model.planner.selected != nil && !model.planner.started ? 32 : 16)
+                padding: model.planner.selected != nil && !model.planner.started ? 32 : 16,
+                sign: destinationSign(among: coordinates))
             let state: [String: Any] = ["token": arguments[index + 1], "route": model.selectedRouteName ?? model.planner.destination?.name ?? "",
                 "latitude": center.latitude, "longitude": center.longitude, "zoom": map.zoomLevel, "fully_rendered": true,
                 "expected_latitude": expected?.center.latitude ?? center.latitude,

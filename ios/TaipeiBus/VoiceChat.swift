@@ -157,6 +157,11 @@ final class VoiceConversation: ObservableObject {
 
     @Published private(set) var active = false
     @Published private(set) var phase = Phase.idle
+    /// The rider writes instead of speaking: chosen with the keyboard button, or because the microphone
+    /// would not open. Answers are still spoken, and nothing listens until they switch back.
+    @Published private(set) var typing = false
+    /// Why the conversation went over to typing by itself; nil when the rider chose it.
+    @Published private(set) var microphoneProblem: String?
     /// The rider's words as they are heard.
     @Published private(set) var heard = ""
     /// What the assistant said last, as written.
@@ -225,7 +230,15 @@ final class VoiceConversation: ObservableObject {
     static let audioConsentVersion = 2
     /// nil until asked; false keeps the microphone on the one-sentence planner.
     static var consent: Bool? { AIConsent.answer }
-    static var available: Bool { AssistantServer.configured }
+    static var available: Bool { AssistantServer.configured || testsPanel }
+    /// A check of the panel with a microphone that will not open: no server, plan or consent is needed for it.
+    private static var testsPanel: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains("--test-microphone-fails")
+#else
+        false
+#endif
+    }
     static let languageKey = "voiceConversationLanguage.v1"
     private static var savedLanguage: AppLanguage {
         UserDefaults.standard.string(forKey: languageKey).flatMap(AppLanguage.init(rawValue:))
@@ -237,7 +250,7 @@ final class VoiceConversation: ObservableObject {
 
     /// The microphone opens the conversation for Pro riders who have not turned it down; everyone else
     /// keeps the one-sentence planner.
-    var handlesMicrophone: Bool { Self.available && model.purchases.hasPro && Self.consent != false }
+    var handlesMicrophone: Bool { Self.testsPanel || (Self.available && model.purchases.hasPro && Self.consent != false) }
 
     private static let goodbyes = ["謝謝", "沒事了", "沒有了", "不用了", "掰掰", "再見", "好了"]
     /// 「結束」 alone ends the conversation; 「結束導航」 is a request about the trip.
@@ -258,8 +271,9 @@ final class VoiceConversation: ObservableObject {
     /// turn; `heard` its other readings.
     func start(saying first: String? = nil, heard readings: [String] = []) {
         guard Self.available else { return }
-        guard model.purchases.hasPro else { model.showingProPlans = true; return }
-        active = true; history = VoiceHistory(); pending = nil; choices = []; caption = ""; heard = ""
+        guard model.purchases.hasPro || Self.testsPanel else { model.showingProPlans = true; return }
+        active = true; typing = false; microphoneProblem = nil
+        history = VoiceHistory(); pending = nil; choices = []; caption = ""; heard = ""
         speech.duplex = true; AssistantServer.warm()
         names = nil; language = Self.savedLanguage; compact = false; planning = false; planPlaces = []; planOptions = []; notices = nil
         nearbyChoices = false; nearbyQuery = nil
@@ -271,7 +285,7 @@ final class VoiceConversation: ObservableObject {
         }
         openingTurn = first.map { ($0, readings) }
         legRequest = nil; planLeg = nil
-        if Self.consent == true { beginTalking() } else { askingConsent = true }
+        if Self.consent == true || Self.testsPanel { beginTalking() } else { askingConsent = true }
     }
 
     /// The app asks first, e.g. on arriving at one stop of a trip with several: the question is spoken
@@ -310,7 +324,7 @@ final class VoiceConversation: ObservableObject {
         speech.duplex = false
         speech.stop(); output.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        active = false; phase = .idle; pending = nil; choices = []; askingConsent = false
+        active = false; phase = .idle; typing = false; microphoneProblem = nil; pending = nil; choices = []; askingConsent = false
     }
 
     /// Tapped while it speaks: stop talking and listen right away.
@@ -319,6 +333,32 @@ final class VoiceConversation: ObservableObject {
         work?.cancel(); work = nil
         output.stop()
         listen(firstTurn: false)
+    }
+
+    /// The keyboard button: from now on the rider writes, until they tap the microphone again.
+    func type() {
+        guard active, !typing else { return }
+        Haptics.selection()
+        JourneyDiagnostics.shared.record("voice typing")
+        work?.cancel(); work = nil
+        speech.stop(); output.stop()
+        typing = true; phase = .idle
+    }
+    /// Back to speaking, which also tries the microphone again after it would not open.
+    func talk() {
+        guard active else { return }
+        typing = false; microphoneProblem = nil
+        work?.cancel(); work = nil
+        output.stop()
+        listen(firstTurn: false)
+    }
+    func send(_ text: String) {
+        let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+        guard active, !text.isEmpty else { return }
+        Haptics.selection()
+        microphoneProblem = nil
+        speech.stop(); output.stop()
+        handle(text)
     }
 
     func choose(_ choice: String) {
@@ -348,6 +388,7 @@ final class VoiceConversation: ObservableObject {
         JourneyDiagnostics.shared.record("voice language \(language.rawValue)")
         work?.cancel(); work = nil
         speech.stop(); output.stop()
+        guard !typing else { phase = .idle; return }
         listen(firstTurn: false)
     }
 
@@ -362,6 +403,7 @@ final class VoiceConversation: ObservableObject {
 
     private func listen(firstTurn: Bool) {
         guard active else { return }
+        guard !typing else { phase = .idle; return }
         phase = .listening; heard = ""
         // The microphone's own start says 「請說」 with its tap, so no word is said before it hears.
         speech.pauseAfterWords = pause
@@ -381,7 +423,7 @@ final class VoiceConversation: ObservableObject {
     private var echo = ""
 
     private func listenWhileSpeaking() {
-        guard Self.bargeIn, active, !UIAccessibility.isVoiceOverRunning, !speech.listening, !speech.preparing,
+        guard Self.bargeIn, active, !typing, !UIAccessibility.isVoiceOverRunning, !speech.listening, !speech.preparing,
               !speech.failed, !speech.blocked else { return }
         echo = ""
         startListening(hold: true)
@@ -411,10 +453,16 @@ final class VoiceConversation: ObservableObject {
                 self?.heardWhileSpeaking(text)
             } : nil, unheard: { [weak self] in
                 guard let self else { return }
-                // Silence after an answer simply ends the conversation; a microphone or recognition
-                // problem is said first, so the panel does not just vanish.
+                // Silence after an answer simply ends the conversation. A microphone or recognition problem
+                // says so and leaves a place to write, so the question can still be asked.
                 guard self.speech.failed, let problem = self.speech.problem else { return self.end() }
-                self.work = Task { await self.say(problem); self.end() }
+                // Only listening under an answer: that answer goes on, and the next turn is written.
+                self.typing = true; self.microphoneProblem = problem
+                JourneyDiagnostics.shared.record("voice typing after microphone problem")
+                guard !hold else { return }
+                self.phase = .idle; self.heard = ""
+                self.output.enqueue(problem, language: self.language)
+                self.work = Task { await self.output.finishSpeaking() }
             }, finished: { [weak self] text in
                 guard let self else { return }
                 // 「只用雲端」: what was said is the server's, written down before anything is decided; the

@@ -496,6 +496,7 @@ final class JourneyPlannerModel: ObservableObject {
         guard leg.bike == nil else { return }
         let fresh = accuracy >= 0 && accuracy <= 35 && abs(now.timeIntervalSince(timestamp)) <= 15
         let startChanged = (first || firstReliable) && coordinate.distance(to: leg.from) > 35 && progress.match == nil
+        guard !insideStation(index: index, at: coordinate) else { return }
         guard fresh, (startChanged || progress.needsReroute), !walkingRecalculating,
               now.timeIntervalSince(lastWalkingRequestAt) >= 20 else { return }
         walkingRecalculating = true; walkingRouteUnavailable = false; lastWalkingRequestAt = now
@@ -509,8 +510,10 @@ final class JourneyPlannerModel: ObservableObject {
                 walkingRecalculating = false
                 guard refreshed.verified else { walkingRouteUnavailable = true; return }
                 refreshed.streetDuration = refreshed.duration
-                refreshed.stationSeconds = leg.stationSeconds; refreshed.stationAccess = leg.stationAccess
-                let stationAllowance = max(0,(leg.duration ?? 0) - (leg.streetDuration ?? leg.duration ?? 0))
+                // Out on the street by now: the exit is behind the rider, and its sign would point the wrong way.
+                let left = leg.stationAccess?.named == true && leg.stationAccess?.entering == false
+                refreshed.stationSeconds = left ? 0 : leg.stationSeconds; refreshed.stationAccess = left ? nil : leg.stationAccess
+                let stationAllowance = left ? 0 : max(0,(leg.duration ?? 0) - (leg.streetDuration ?? leg.duration ?? 0))
                 refreshed.duration = (refreshed.duration ?? 0) + stationAllowance
                 options[slot].walks[index] = refreshed
                 walkingProgress = WalkingProgress(coordinates: refreshed.coordinates, distance: refreshed.distance ?? 0, seconds: refreshed.streetDuration ?? refreshed.duration ?? 0)
@@ -519,6 +522,16 @@ final class JourneyPlannerModel: ObservableObject {
                 if walkingGeneration == token, !Task.isCancelled { walkingRecalculating = false; walkingRouteUnavailable = true }
             }
         }
+    }
+
+    /// Just off the train and not yet out by the planned exit: the walk keeps starting there.
+    func insideStation(index: Int, at coordinate: Coordinate) -> Bool {
+        guard started, let option = selected, option.walks.indices.contains(index), option.rides.indices.contains(index - 1),
+              let access = option.walks[index].stationAccess, access.named, !access.entering,
+              // Once on the walk itself, it is an ordinary walk again.
+              walkingLegIndex != index || walkingProgress?.hasConfirmedProgress != true else { return false }
+        return StationExitWalk.stillInside(rider: coordinate, exit: option.walks[index].from,
+                                           station: option.rides[index - 1].alighting.coordinate)
     }
 
     /// Which part of a cycling leg the rider is in now, from how far along the leg they are.
@@ -549,7 +562,11 @@ final class JourneyPlannerModel: ObservableObject {
         guard walkingLegIndex == index else { return nil }
         if walkingRecalculating { return AppText.text("重新規劃步行中") }
         if walkingRouteUnavailable { return AppText.text("步行路線暫時無法更新") }
-        guard let progress = walkingProgress, progress.hasConfirmedProgress else { return AppText.text("正在確認步行位置") }
+        guard let progress = walkingProgress, progress.hasConfirmedProgress else {
+            // The way out comes first; until then there is no place on the walk to confirm.
+            if let access = selected?.walks[index].stationAccess, access.named, !access.entering { return access.text }
+            return AppText.text("正在確認步行位置")
+        }
         if progress.remainingDistance < 12 { return AppText.text("就在附近") }
         if let option = selected, option.walks.indices.contains(index), let bike = option.walks[index].bike {
             if bike.phase(remainingMeters: progress.remainingDistance) == .riding {

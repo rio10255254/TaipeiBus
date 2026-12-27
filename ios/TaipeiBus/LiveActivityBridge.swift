@@ -559,7 +559,7 @@ struct IslandPreviewGallery: View {
                 }.accessibilityIdentifier("island-minimal")
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        RideActivityBadge(state: state)
+                        RideActivityBadge(state: state).padding(.leading, 5).padding(.top, 4)
                         Text(value.phaseTitle + (value.target != nil ? " · " + value.metricCaption : ""))
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer(minLength: 4)

@@ -359,8 +359,10 @@ struct LiveTrainsChip: View {
                     .liveFont(.subheadline, weight: .semibold).monospacedDigit()
                     .padding(.horizontal, 14 * CGFloat(live.appearance.spacingScale)).frame(minHeight: 40)
                     .phoneGlass(in: Capsule())
-            }.buttonStyle(PhonePressStyle()).foregroundStyle(active ? Color.secondary : Color.primary)
-                .disabled(active)
+            }.buttonStyle(PhonePressStyle()).foregroundStyle(active ? MapChrome.secondaryText : Color.primary)
+                // Only a note while the trial runs. Not disabled, which would fade it into the map.
+                .allowsHitTesting(!active)
+                .accessibilityRemoveTraits(active ? .isButton : [])
                 .accessibilityIdentifier("live-trains-trial")
         }
     }

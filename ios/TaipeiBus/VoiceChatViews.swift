@@ -91,6 +91,8 @@ final class VoiceChatOverlay {
         window.isHidden = false
         self.window = window
     }
+    /// The panel's text line needs its window to be the one the keyboard types into.
+    func takeKeyboard() { window?.makeKey() }
     private var hiding: Task<Void, Never>?
     /// After the panel's own exit animation, unless the conversation came back meanwhile.
     func hide(after delay: Double = 0.28) {
@@ -98,6 +100,9 @@ final class VoiceChatOverlay {
         hiding = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard let self, !Task.isCancelled else { return }
+            if let window = self.window, window.isKeyWindow {
+                window.windowScene?.windows.first { $0 !== window && !$0.isHidden }?.makeKey()
+            }
             self.window?.isHidden = true
             self.window = nil
         }
@@ -147,6 +152,11 @@ struct VoiceChatPanel: View {
     @ObservedObject var chat: VoiceConversation
     @ObservedObject var speech: SpeechInput
     @State private var askingReport = false
+    @State private var draft = ""
+    @FocusState private var writing: Bool
+    /// The rider asked to write, so the keyboard comes up with the line; after a microphone problem it waits for a tap.
+    @State private var openKeyboard = false
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     /// Every change of the panel springs into place, unless motion is reduced.
     private var motion: Animation? { InterfaceMotion.reduced(systemReduceMotion) ? nil : .spring(response: 0.36, dampingFraction: 0.86) }
@@ -157,7 +167,33 @@ struct VoiceChatPanel: View {
         case .listening: speech.listening ? ("waveform", AppText.text("請說")) : ("ellipsis", AppText.text("準備聽…"))
         case .thinking: ("ellipsis", AppText.text("想一下…"))
         case .speaking: ("speaker.wave.2.fill", AppText.text("回答中"))
-        case .idle: ("mic", "")
+        case .idle: chat.microphoneProblem != nil ? ("mic.slash.fill", AppText.text("聽不到你說話")) : ("keyboard", AppText.text("用打字問"))
+        }
+    }
+    private func send() {
+        let text = draft
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        draft = ""; writing = false
+        chat.send(text)
+    }
+    /// A line to write in, with the microphone beside it to go back to speaking.
+    private var writingRow: some View {
+        HStack(spacing: 8) {
+            TextField(AppText.text("想去哪裡？想問什麼？"), text: $draft).font(.body).submitLabel(.send).focused($writing)
+                .onSubmit(send)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .accessibilityIdentifier("voice-chat-field")
+                .onAppear { VoiceChatOverlay.shared.takeKeyboard(); if openKeyboard { openKeyboard = false; writing = true } }
+            let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            Button { if empty { writing = false; chat.talk() } else { send() } } label: {
+                Image(systemName: empty ? "mic.fill" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 44, height: 44).background(Color.accentColor, in: Circle())
+            }
+            .buttonStyle(PhonePressStyle())
+            .accessibilityLabel(empty ? AppText.text("改用說的") : AppText.text("送出"))
+            .accessibilityIdentifier(empty ? "voice-chat-talk" : "voice-chat-send")
         }
     }
 
@@ -187,6 +223,16 @@ struct VoiceChatPanel: View {
                     .accessibilityLabel(chat.reported ? AppText.text("已回報") : AppText.text("回報這次回答"))
                     .accessibilityIdentifier("voice-chat-report")
                 }
+                // A noisy train or a quiet library: write instead.
+                if !chat.typing {
+                    Button { openKeyboard = true; chat.type() } label: {
+                        Image(systemName: "keyboard").font(.footnote.weight(.bold)).frame(width: 32, height: 32)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(AppText.text("改用打字"))
+                    .accessibilityIdentifier("voice-chat-type")
+                }
                 // The language it listens in: a visitor can talk English to the Chinese app, and back.
                 Button { chat.switchLanguage() } label: {
                     Text(verbatim: chat.language == .english ? "EN" : "中").font(.footnote.weight(.bold)).contentTransition(.opacity)
@@ -208,6 +254,15 @@ struct VoiceChatPanel: View {
                     .contentTransition(.interpolate)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .accessibilityLabel(AppText.text("你說的：%@", words))
+            }
+            if let problem = chat.microphoneProblem, chat.phase == .idle {
+                Text(problem).font(.body).fixedSize(horizontal: false, vertical: true).transition(.opacity)
+                    .accessibilityIdentifier("voice-chat-problem")
+                // Turned off in Settings: only there can it come back.
+                if speech.blocked {
+                    Button(AppText.text("開啟設定")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).accessibilityIdentifier("voice-chat-settings")
+                }
             }
             // Listening after something was put on screen: one row, so the screen stays readable.
             let folded = chat.compact && chat.phase == .listening
@@ -254,8 +309,13 @@ struct VoiceChatPanel: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+            if chat.typing, chat.phase == .idle {
+                writingRow.transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
         .animation(motion, value: chat.phase)
+        .animation(motion, value: chat.typing)
+        .animation(motion, value: chat.microphoneProblem)
         .animation(motion, value: chat.caption)
         .animation(motion, value: chat.choices)
         .animation(motion, value: chat.compact)

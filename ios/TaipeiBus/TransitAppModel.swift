@@ -373,7 +373,7 @@ final class TransitAppModel: ObservableObject {
             } else if let run = ride.train {
                 target = run.departure; status = AppText.text("依時刻表")
             } else if let seconds = metroArrival(ride, at: now) {
-                target = now.addingTimeInterval(Double(seconds)); status = AppText.text("官方下班列車")
+                target = now.addingTimeInterval(Double(seconds)); status = AppText.text("官方下一班列車")
             } else if let estimate = metroPlatformEstimate(ride, at: now) {
                 if estimate.entering { status = AppText.text("進站中") }
                 else { target = now.addingTimeInterval(estimate.seconds); status = AppText.text("依列車進站紀錄推估") }
@@ -514,6 +514,9 @@ final class TransitAppModel: ObservableObject {
     private var canConsiderJourneyAlternative: Bool {
         guard isActive, planner.started, !planner.arrived, case .walk(let index) = planner.currentStep,
               let option = planner.selected, option.walks.indices.contains(index) else { return false }
+        // Still inside the station: a walk measured from the platform forgets the way out, so another
+        // route looks quicker than it is.
+        if let point = location.usableCoordinate, planner.insideStation(index: index, at: point) { return false }
         if let bike = option.walks[index].bike {
             // Near a dock or already riding, the rider may be holding a rented bicycle.
             // Preserve that commitment; the existing station-replacement flow handles it.
@@ -984,7 +987,11 @@ final class TransitAppModel: ObservableObject {
     }
     @Published var selectedBikeStationID: String?
     @Published var selectedBikeStationReturning = false
-    var showsBikeStations: Bool { bikeStationsOn && liveSettings.display.bikeStations && !bikeNetwork.stations.isEmpty }
+    var showsBikeStations: Bool {
+        guard bikeStationsOn, liveSettings.display.bikeStations, !bikeNetwork.stations.isEmpty else { return false }
+        // On a trip without a bicycle, dozens of dots only hide the way.
+        return !(planner.started && planner.selected?.cycles == false) || selectedBikeStationID != nil
+    }
     var selectedBikeStation: BikeStation? { selectedBikeStationID.flatMap { bikeNetwork.station($0) } }
     func bikeDock(_ id: String) -> BikeDock? { bikeAvailability?.dock(id) }
     func selectBikeStation(_ id: String, returning: Bool? = nil) {
@@ -2259,7 +2266,7 @@ final class TransitAppModel: ObservableObject {
     /// Where the wait shown above comes from, so an estimate is never read as an official time.
     func metroWaitSource(_ ride: TransitRide, at date: Date, brief: Bool = false) -> String {
         if ride.train != nil { return brief ? AppText.text("依時刻表") : AppText.text("時刻表時間，未含誤點") }
-        if metroArrival(ride, at: date) != nil { return AppText.text("官方下班列車") }
+        if metroArrival(ride, at: date) != nil { return AppText.text("官方下一班列車") }
         if metroPlatformEstimate(ride, at: date) != nil { return brief ? AppText.text("進站推估") : AppText.text("依列車進站紀錄推估") }
         if timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date) != nil { return AppText.text("依時刻表") }
         if brief { return AppText.text("班距推估") }

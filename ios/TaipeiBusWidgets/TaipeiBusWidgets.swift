@@ -155,7 +155,8 @@ struct RideLiveActivity: Widget {
             let language = AppLanguage(rawValue: context.attributes.language) ?? .traditionalChinese
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    RideActivityBadge(state: state).padding(.leading, 4)
+                    // Clear of the island's rounded corner, which cut the sign's own corner off.
+                    RideActivityBadge(state: state).padding(.leading, 9).padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     RideCountdownRing(presentation: RideActivityPresentation(state: state, language: language,

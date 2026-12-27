@@ -98,3 +98,15 @@ public struct WalkingProgress: Sendable {
         return false
     }
 }
+
+/// The walk out of a station starts at the exit that was planned, not where the rider stands on the
+/// platform. Rerouting from the platform drew a way out by another exit than the sign named.
+public enum StationExitWalk {
+    /// Whether the rider is still on the way from the platform to `exit`. False once they are clearly
+    /// outside: farther from the station than its own reach, or going away from that exit.
+    public static func stillInside(rider: Coordinate, exit: Coordinate, station: Coordinate) -> Bool {
+        let reach = station.distance(to: exit)
+        guard reach <= 600 else { return false }
+        return rider.distance(to: station) <= max(90, reach) + 40 && rider.distance(to: exit) <= max(90, reach) + 60
+    }
+}
