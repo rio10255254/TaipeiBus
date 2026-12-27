@@ -660,7 +660,7 @@ final class VoiceConversation: ObservableObject {
         } catch {
             guard !Task.isCancelled else { return }
             if !answer.spoken.isEmpty { return respond(nil, followUp: true) }
-            respond(phrase("連線不穩，請再說一次。"), followUp: true)
+            respond(phrase(typing ? "連線不穩，請再試一次。" : "連線不穩，請再說一次。"), followUp: true)
         }
     }
 

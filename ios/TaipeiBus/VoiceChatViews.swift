@@ -183,6 +183,9 @@ struct VoiceChatPanel: View {
                 .onSubmit(send)
                 .padding(.horizontal, 14).frame(minHeight: 44)
                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                // The whole capsule opens the keyboard; the field itself only hears a tap on its line of text.
+                .contentShape(Capsule())
+                .simultaneousGesture(TapGesture().onEnded { VoiceChatOverlay.shared.takeKeyboard(); writing = true })
                 .accessibilityIdentifier("voice-chat-field")
                 .onAppear { VoiceChatOverlay.shared.takeKeyboard(); if openKeyboard { openKeyboard = false; writing = true } }
             let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

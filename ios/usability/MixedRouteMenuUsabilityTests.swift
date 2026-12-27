@@ -124,6 +124,9 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         waitFor("The line returns after an answer") { self.app.staticTexts["voice-chat-caption"].exists && field.exists }
         XCTAssertFalse(app.staticTexts["voice-chat-problem"].exists)
         capture("voice-after-writing")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The edge of the line opens the keyboard too")
         button("voice-chat-talk").tap()
         XCTAssertTrue(app.staticTexts["voice-chat-problem"].waitForExistence(timeout:20), "Speaking again tries the microphone again")
         button("voice-chat-close").tap()
