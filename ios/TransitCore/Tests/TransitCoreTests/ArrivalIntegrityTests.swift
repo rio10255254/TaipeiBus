@@ -119,6 +119,21 @@ final class ArrivalIntegrityTests: XCTestCase {
         XCTAssertNil(terminal.display(parked, stopID: ride.boarding.id, metadata: metadata, at: now, officialSeconds: 900).prediction)
     }
 
+    func testABusBehindTheNextOneIsNotShownArrivingFirst() throws {
+        let (metadata, ride) = source(count: 32, boarding: 20)
+        let target = try XCTUnwrap(metadata.journey(routeID: "operator-a", direction: "0")?.anchors
+            .first { $0.stop.id == ride.boarding.id }).match.along
+        let first = bus("first", along: target - 100, metadata: metadata), second = bus("second", along: target - 450, metadata: metadata)
+        var forecast = VehicleArrivalForecast(); forecast.ingest([first, second], metadata: metadata, at: now)
+        let own = try XCTUnwrap(forecast.prediction(second, stopID: ride.boarding.id, metadata: metadata, at: now)).seconds
+        for official in [120, 150, 180] {
+            let times = try [first, second].map {
+                try XCTUnwrap(forecast.display($0, stopID: ride.boarding.id, metadata: metadata, at: now, officialSeconds: official).prediction).seconds
+            }
+            XCTAssertLessThanOrEqual(times[0], times[1], "official \(official), own \(own)")
+        }
+    }
+
     func testOfficialTwelveMinutesIsNotReassignedToANearbyPlate() throws {
         let (metadata, ride) = source()
         let target = metadata.journey(routeID: ride.route.id, direction: "0")!.anchors[4].match.along

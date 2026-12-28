@@ -456,6 +456,15 @@ public struct VehicleArrivalForecast: Sendable {
             return VehicleArrivalDisplay(label: position, positionLabel: position,
                 explanation: AppText.text("行駛紀錄較少或變化較大，先顯示站數，等待時間確認。") + officialAdvice, prediction: nil)
         }
+        // The official estimate is for the next bus, so one with another bus ahead of it cannot come sooner:
+        // the list read 「約 2 分」 for the first bus and 「約 1 分」 for the second.
+        if let official = officialSeconds, !result.nearStop, result.seconds < Double(official), let match = bus.roadMatch {
+            let along = match.along * Double(journey.direction)
+            if hasBusAhead(of: bus, from: along, to: along + progress.distance, at: date) {
+                return shown(VehicleArrivalPrediction(seconds: Double(official), uncertaintySeconds: result.uncertaintySeconds,
+                                                      evidence: result.evidence, nearStop: false))
+            }
+        }
         return shown(result)
     }
 
