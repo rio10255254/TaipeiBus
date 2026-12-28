@@ -2427,7 +2427,9 @@ struct JourneyInstructionBanner: View {
     @Namespace private var stageSpace
     var body: some View {
         if let option = planner.selected {
-            Group {
+            // One container, so the dark card stays where it is and only its wording changes. As a Group every
+            // new instruction was a new card, which came in from above over the clock.
+            ZStack(alignment: .topLeading) {
                 // The leading badge or symbol and the main figure stand for the same things in
                 // every stage, so they move to their new place while the wording fades over.
                 if let index = planner.boardingRideIndex, option.rides.indices.contains(index) {
