@@ -74,6 +74,8 @@ public struct WalkingTurn: Sendable, Equatable {
         let right = words.contains("右轉") || words.contains("靠右") || words.contains("turn right") || words.contains("right turn")
         let left = words.contains("左轉") || words.contains("靠左") || words.contains("turn left") || words.contains("left turn")
         if right != left, right ? angle < 20 : angle > -20 { return right ? .right : .left }
+        // 「穿越光復南路並繼續直行」: the path sidesteps to the crossing, the walk goes straight on.
+        if !right, !left, abs(angle) < 70, words.contains("直行") || words.contains("continue straight") || words.contains("go straight") { return .straight }
         switch abs(angle) {
         case ..<25: return .straight
         case ..<55: return angle > 0 ? .slightRight : .slightLeft

@@ -23,7 +23,8 @@ public struct BoardingGuide: Sendable {
             // there is nothing coming.
             emptyPositionLabel = (estimateSeconds ?? -1) >= 0 ? "下一班" : "後續班次尚未回報位置"
         }
-        else if estimateSeconds != nil { emptyPositionLabel = "依官方到站預估" }
+        // 「尚未發車」 is an answer, not an estimate: the banner's minutes then come from the timetable.
+        else if let estimateSeconds { emptyPositionLabel = estimateSeconds < 0 ? EstimateFeed.label(estimateSeconds) : "依官方到站預估" }
         // With a healthy feed and nothing reporting, there really is no bus right now (late night,
         // or service ended); "updating" is only true while the position feed itself is failing.
         else { emptyPositionLabel = snapshot.vehicleError == nil ? "此方向暫無車輛回報" : "車輛定位更新中" }
