@@ -163,6 +163,7 @@ struct RailStationBoard: View {
     @ObservedObject var model: TransitAppModel
     let station: Station
     @State private var departures: [RailDeparture]?
+    @State private var attempt = 0
     @State private var shown = 8
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
@@ -172,7 +173,10 @@ struct RailStationBoard: View {
                     .liveFont(.subheadline, weight: .semibold).padding(.bottom, 4)
                 Text(AppText.text("時刻表時間，未含誤點")).liveFont(.caption).foregroundStyle(.secondary).padding(.bottom, 6)
                 if departures == nil { LoadingRows(count: 3, label: live.text("查詢中")) }
-                else if rows.isEmpty { Text(AppText.text("暫時查不到這站的列車，請稍後再試")).liveFont(.subheadline).foregroundStyle(.secondary).padding(.vertical) }
+                else if rows.isEmpty {
+                    Text(AppText.text("暫時查不到這站的列車，請稍後再試")).liveFont(.subheadline).foregroundStyle(.secondary).padding(.top)
+                    Button(AppText.text("重試")) { attempt += 1 }.secondaryAction().padding(.vertical, 8).accessibilityIdentifier("rail-board-retry")
+                }
                 ForEach(rows.prefix(shown)) { row in
                     let terminus = model.metadata.rail.station(row.terminusID)?.localizedName ?? ""
                     HStack(spacing: 12) {
@@ -196,7 +200,7 @@ struct RailStationBoard: View {
                 }
             }
         }
-        .task(id: station.id) {
+        .task(id: "\(station.id)|\(attempt)") {
             departures = nil; shown = 8
             departures = await RailTimetableStore.shared.departures(from: station.id, after: Date())
         }

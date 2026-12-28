@@ -29,6 +29,19 @@ import TransitCore
         store.record(id, available: [id], at: Date().addingTimeInterval(-43 * 86_400))
         XCTAssertTrue(CommuteHabitStore(defaults: defaults).history.events.isEmpty)
     }
+    func testWidgetSaysHowOftenABusWithoutLiveTimesRuns() {
+        func line(headway: Double?, timing: CommuteTiming?) -> CommuteLine {
+            let ride = CommuteWidgetPayload.Ride(metro: false, sign: RouteSign(text: "300", color: "#1F6FD1", darkInk: false), routeKey: "tyc-300",
+                stopID: "a", stopName: "臺中車站", toward: "往 靜宜大學", walkSeconds: 240, headwaySeconds: headway)
+            return CommuteLine(.init(id: "a", title: "上班", symbol: "briefcase.fill", destination: "", ride: ride), timing: timing, at: Date(),
+                               language: .traditionalChinese, feedFailed: false)
+        }
+        XCTAssertEqual(line(headway: 600, timing: nil).main, "每 10 分一班")
+        XCTAssertEqual(line(headway: 600, timing: nil).advice, "步行 4 分")
+        XCTAssertEqual(line(headway: nil, timing: nil).main, "暫無預估")
+        // What the feed says comes first.
+        XCTAssertEqual(line(headway: 600, timing: CommuteTiming(status: -3)).main, "末班已過")
+    }
     func testAssistantPreferenceMappingPreservesPlannerMeaning() {
         for value in AssistantIntentDraft.Preference.allCases {
             XCTAssertNotNil(RoutePreference(rawValue: value.rawValue))

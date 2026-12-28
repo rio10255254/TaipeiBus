@@ -143,9 +143,10 @@ struct StationWalkingDock: View {
                     .buttonStyle(MapActionStyle(tint: Color.primary))
                     .accessibilityLabel(AppText.text("返回站牌")).accessibilityIdentifier("station-walk-close")
                 }
-                if navigation.calculating {
+                // A way already on the map stays through a tunnel or a moment without a connection.
+                if navigation.calculating, navigation.leg == nil {
                     HStack { ProgressView(); Text(AppText.text("正在規劃步行路線")) }.liveFont(.subheadline)
-                } else if let issue = navigation.issue {
+                } else if let issue = navigation.issue, navigation.leg == nil || model.location.permissionDenied {
                     Text(issue).liveFont(.subheadline).foregroundStyle(.secondary)
                     if model.location.permissionDenied {
                         Button(AppText.text("開啟定位設定")) {
@@ -163,7 +164,9 @@ struct StationWalkingDock: View {
                                 Text(minutes).liveFont(.title3, weight: .bold).monospacedDigit().liveNumericText(minutes, countsDown: true)
                                 Text(distance).liveFont(.subheadline).foregroundStyle(.secondary).monospacedDigit().liveNumericText(distance, countsDown: true)
                             }
-                            if !navigation.locationConfirmed { Text(AppText.text("定位確認中")).liveFont(.caption).foregroundStyle(.secondary) }
+                            if let note = navigation.calculating ? AppText.text("正在規劃步行路線") : navigation.issue ?? (navigation.locationConfirmed ? nil : AppText.text("定位確認中")) {
+                                Text(note).liveFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
                         }.accessibilityElement(children: .combine).accessibilityIdentifier("station-walk-progress")
                     }
                     HStack(spacing: 12) {
@@ -218,7 +221,7 @@ struct TurnTap: ViewModifier {
 struct StationWalkBanner: View {
     @ObservedObject var navigation: StationWalkingNavigation
     var body: some View {
-        if navigation.target != nil, navigation.leg != nil, !navigation.calculating, navigation.issue == nil {
+        if navigation.target != nil, navigation.leg != nil {
             VStack(alignment: .leading, spacing: 0) {
                 if let next = navigation.nextTurn {
                     WalkingTurnRow(turn: next.turn, meters: next.meters).padding(.horizontal, 16).padding(.vertical, 14)

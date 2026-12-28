@@ -1412,6 +1412,9 @@ final class JourneyPlannerModel: ObservableObject {
     enum FirstLeg { case ride(TransitRide, walk: Double), walk }
     func firstRide(metadata: TransitMetadata, from: Coordinate, to: Coordinate,
                    preferences: LiveSettings.Planning) async -> FirstLeg? {
+        // From one region to another the choice lies between trains and coaches: that is the plan the rider made in the app.
+        guard RegionCatalog.shared.sharedRegion(from, to) != nil else { return nil }
+        let metadata = await addingCities?(metadata, from, to) ?? metadata
         let estimates = latestSnapshot.estimates, forecast = self.forecast
         let trips = await network.options(metadata: metadata, from: from, to: to, preferences: preferences, estimates: estimates)
         let date = Date()

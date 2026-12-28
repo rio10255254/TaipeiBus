@@ -77,6 +77,11 @@ struct CommuteLine {
             advice = nil; urgent = false; return
         }
         guard let arrival = timing?.arrival else {
+            if timing == nil, let headway = ride.headwaySeconds {
+                main = AppText.text("每 %@ 分一班", max(1, Int((headway / 60).rounded())), language: language)
+                advice = AppText.text("步行 %@ 分", max(1, Int(ceil(ride.walkSeconds / 60))), language: language)
+                urgent = false; return
+            }
             main = AppText.text("暫無預估", language: language)
             advice = feedFailed ? AppText.text("到站資料暫時無法取得", language: language) : nil
             urgent = false; return

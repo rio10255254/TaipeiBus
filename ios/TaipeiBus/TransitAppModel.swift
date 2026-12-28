@@ -217,7 +217,9 @@ final class TransitAppModel: ObservableObject {
         planSavedJourneyForWidget()
     }
     private func widgetRide(_ ride: TransitRide, walkSeconds: Double) -> CommuteWidgetPayload.Ride {
-        let headway = ride.route.mode == .bus ? nil : metroHeadway(ride, at: Date()).map { ($0.lowerSeconds + $0.upperSeconds) / 2 }
+        // A bus without live times says how often it runs, as the metro does.
+        let headway = ride.route.mode != .bus ? metroHeadway(ride, at: Date())?.midpoint
+            : metadata.isTimetabled(ride.route) ? ride.route.servicePlans[ride.direction]?.service(at: Date())?.headway?.midpoint : nil
         return CommuteWidgetBridge.ride(ride, walkSeconds: walkSeconds, headwaySeconds: headway)
     }
     private func recordSavedJourneyRide() {
@@ -1218,6 +1220,7 @@ final class TransitAppModel: ObservableObject {
         planner.addingCities = { [weak self] metadata, from, to in
             await self?.withCities(metadata, around: [from, to], sources: RegionCatalog.shared.timetables(from: from, to: to)) ?? metadata
         }
+        commuteHabits.savedJourneys = { [weak self] in self?.commutes.journeys ?? [] }
         planner.onNavigationChange = { [weak self] in self?.synchronizeNavigationState() }
         purchases.onAccessChange = { [weak self] in self?.synchronizeNavigationState() }
         alightReminder.onPermissionChange = { [weak self] in self?.synchronizeNavigationState() }
@@ -1289,7 +1292,7 @@ final class TransitAppModel: ObservableObject {
         guard isActive != active else { if !active { synchronizeNavigationState() }; return }
         isActive = active
         if !planner.started || planner.arrived { rideActivity.endAll() }
-        if active { commuteHabits.scheduleReminders(commutes.journeys) }
+        commuteHabits.scheduleReminders()
         JourneyDiagnostics.shared.record(active ? "scene_active" : "scene_inactive")
         if active { Task { [weak self] in
             await self?.refreshNavigationPermissions()
