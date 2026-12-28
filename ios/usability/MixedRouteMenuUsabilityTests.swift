@@ -109,9 +109,10 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     func testAMicrophoneThatWillNotOpenLeavesAPlaceToWrite() {
         launch(["--preview-mixed-planning","--preview-journey-suggestion","--usability-fixture","--test-journey-selection","--test-map-controls","--test-microphone-fails"])
         let ask = button("voice-chat-navigation")
-        XCTAssertTrue(ask.waitForExistence(timeout:120)); ask.tap()
+        XCTAssertTrue(ask.waitForExistence(timeout:120))
         let field = app.textFields["voice-chat-field"]
-        XCTAssertTrue(field.waitForExistence(timeout:20))
+        // The first touch of a fresh simulator at times never reaches the app; the touch log tells that apart.
+        XCTAssertTrue(tapMiddle("voice-chat-navigation", shows:field, timeout:20), app.staticTexts["touch-log"].label)
         XCTAssertTrue(app.staticTexts["voice-chat-problem"].exists)
         XCTAssertFalse(button("voice-chat-type").exists)
         capture("voice-microphone-problem")

@@ -208,7 +208,7 @@ struct ProSettingsView: View {
                 Section {
                     Toggle(isOn: $model.rideActivityOn) {
                         SettingsLabel(title: AppText.text("動態島與鎖定畫面"), symbol: "timer", color: .teal)
-                    }.accessibilityIdentifier("pro-ride-activity")
+                    }.accentSwitch().accessibilityIdentifier("pro-ride-activity")
                     HStack {
                         Text(model.liveActivityStatus).font(.caption).foregroundStyle(.secondary)
                             .accessibilityIdentifier("pro-live-activity-readiness")
@@ -221,7 +221,7 @@ struct ProSettingsView: View {
                     }
                     Toggle(isOn: Binding(get: { model.alightReminderOn }, set: { model.setAlightReminderPreference($0) })) {
                         SettingsLabel(title: AppText.text("下車提醒"), symbol: "bell.badge.fill", color: .red)
-                    }.accessibilityIdentifier("pro-alight-reminder")
+                    }.accentSwitch().accessibilityIdentifier("pro-alight-reminder")
                     HStack {
                         Text(model.alightReminderStatus).font(.caption).foregroundStyle(.secondary)
                             .accessibilityIdentifier("pro-alight-readiness")

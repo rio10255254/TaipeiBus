@@ -463,6 +463,16 @@ private struct NativeActionSurface: ViewModifier {
     }
 }
 
+/// A switch is a filled shape: in the colour for letters it turned brown. Set on each switch, because a sheet
+/// hands its own tint down over a style set further out.
+private struct AccentSwitch: ViewModifier {
+    @Environment(\.liveSettings) private var live
+    func body(content: Content) -> some View { content.tint(Color(accentFill: live.appearance.accentColor)) }
+}
+extension View {
+    func accentSwitch() -> some View { modifier(AccentSwitch()) }
+}
+
 private struct ReadableMapSurface: ViewModifier {
     @Environment(\.liveSettings) private var live
     @Environment(\.colorScheme) private var scheme

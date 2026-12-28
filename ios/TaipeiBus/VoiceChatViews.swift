@@ -444,7 +444,7 @@ struct VoiceChatSettings: View {
 
     var body: some View {
         Section {
-            Toggle(AppText.text("使用線上 AI"), isOn: $enabled).accessibilityIdentifier("voice-chat-toggle")
+            Toggle(AppText.text("使用線上 AI"), isOn: $enabled).accentSwitch().accessibilityIdentifier("voice-chat-toggle")
         } header: {
             SectionHeader(title: AppText.text("線上 AI 與語音對話"), symbol: "bubble.left.and.text.bubble.right.fill", color: Brand.accent)
         } footer: {
@@ -453,7 +453,7 @@ struct VoiceChatSettings: View {
         }
         if enabled {
             Section {
-                Toggle(AppText.text("用伺服器辨識語音"), isOn: $cloud).accessibilityIdentifier("voice-chat-cloud-recognition")
+                Toggle(AppText.text("用伺服器辨識語音"), isOn: $cloud).accentSwitch().accessibilityIdentifier("voice-chat-cloud-recognition")
                     .disabled(cloudOnly)
                 if cloud {
                     Picker(AppText.text("辨識服務"), selection: $recognizer) {
@@ -462,15 +462,15 @@ struct VoiceChatSettings: View {
                 }
                 // iOS 26's recogniser, on by default; off returns to the usual one, to compare.
                 if #available(iOS 26.0, *) {
-                    Toggle(AppText.text("新版手機語音辨識"), isOn: $modern).accessibilityIdentifier("voice-chat-modern-recognition")
+                    Toggle(AppText.text("新版手機語音辨識"), isOn: $modern).accentSwitch().accessibilityIdentifier("voice-chat-modern-recognition")
                         .disabled(cloudOnly)
                 }
                 Picker(AppText.text("說完後等多久"), selection: $pause) {
                     ForEach(VoiceSettings.Pause.allCases) { Text($0.label).tag($0.rawValue) }
                 }.accessibilityIdentifier("voice-chat-pause")
-                Toggle(AppText.text("回答時可以直接插話"), isOn: $bargeIn).accessibilityIdentifier("voice-chat-barge-in")
+                Toggle(AppText.text("回答時可以直接插話"), isOn: $bargeIn).accentSwitch().accessibilityIdentifier("voice-chat-barge-in")
                     .disabled(cloudOnly)
-                Toggle(AppText.text("回答完繼續聽"), isOn: $keepListening).accessibilityIdentifier("voice-chat-keep-listening")
+                Toggle(AppText.text("回答完繼續聽"), isOn: $keepListening).accentSwitch().accessibilityIdentifier("voice-chat-keep-listening")
             } header: {
                 Text(AppText.text("聆聽"))
             } footer: {
@@ -482,7 +482,7 @@ struct VoiceChatSettings: View {
                 Picker(AppText.text("回答長度"), selection: $length) {
                     ForEach(VoiceSettings.AnswerLength.allCases) { Text($0.label).tag($0.rawValue) }
                 }.accessibilityIdentifier("voice-chat-answer-length")
-                Toggle(AppText.text("需要時上網查詢"), isOn: $web).accessibilityIdentifier("voice-chat-web")
+                Toggle(AppText.text("需要時上網查詢"), isOn: $web).accentSwitch().accessibilityIdentifier("voice-chat-web")
             } header: {
                 Text(AppText.text("回答"))
             } footer: {
@@ -491,7 +491,7 @@ struct VoiceChatSettings: View {
         }
         // The voice answers and navigation prompts are spoken with; on the phone only, nothing leaves it.
         Section {
-            Toggle(AppText.text("導航時語音提示"), isOn: $prompts).accessibilityIdentifier("navigation-voice-toggle")
+            Toggle(AppText.text("導航時語音提示"), isOn: $prompts).accentSwitch().accessibilityIdentifier("navigation-voice-toggle")
             Picker(AppText.text("語速"), selection: $rate) {
                 ForEach(VoiceSettings.Rate.allCases) { Text($0.label).tag($0.rawValue) }
             }.accessibilityIdentifier("voice-chat-rate")
@@ -516,7 +516,7 @@ struct VoiceChatSettings: View {
                 Toggle(AppText.text("只用雲端"), isOn: Binding(get: { cloudOnly }, set: { on in
                     cloudOnly = on
                     if on { cloud = true; AIConsent.answer(true) }
-                })).accessibilityIdentifier("assistant-cloud-only")
+                })).accentSwitch().accessibilityIdentifier("assistant-cloud-only")
                 NavigationLink(AppText.text("資料如何使用")) {
                     List { Text(AIConsent.message) }
                         .navigationTitle(AppText.text("資料如何使用")).navigationBarTitleDisplayMode(.inline)

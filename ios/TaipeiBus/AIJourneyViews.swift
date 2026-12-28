@@ -913,7 +913,7 @@ struct AIJourneyAssistantView: View {
                 }.accessibilityIdentifier("ai-fix-\(place.name)")
             }
             if problem.unsaved, hasPro {
-                Toggle(AppText.text("同時儲存為「%@」", problem.keyword), isOn: $session.saveFix)
+                Toggle(AppText.text("同時儲存為「%@」", problem.keyword), isOn: $session.saveFix).accentSwitch()
             }
         }
     }

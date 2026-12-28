@@ -84,10 +84,10 @@ struct CommuteHabitSettings: View {
     }
     var body: some View {
         Section {
-            Toggle(AppText.text("依通勤習慣提示常用行程"), isOn: $habits.enabled)
+            Toggle(AppText.text("依通勤習慣提示常用行程"), isOn: $habits.enabled).accentSwitch()
                 .accessibilityIdentifier("commute-suggestions-toggle")
             if habits.enabled {
-                Toggle(AppText.text("平日出發前通知我"), isOn: $habits.reminders)
+                Toggle(AppText.text("平日出發前通知我"), isOn: $habits.reminders).accentSwitch()
                     .accessibilityIdentifier("commute-reminders-toggle")
                     .onChange(of: habits.reminders) { _, on in
                         guard on else { return }

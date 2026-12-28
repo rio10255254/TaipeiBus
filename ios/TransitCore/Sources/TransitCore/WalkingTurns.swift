@@ -23,16 +23,24 @@ public struct WalkingTurn: Sendable, Equatable {
     /// The last direction, which only says that the place is there.
     public let arrives: Bool
 
-    /// Directions in walking order, from the place where each of them starts. One that is not on the path is
+    /// Apple's walking steps, each with its own piece of the path. The words tell what to do where that piece
+    /// ENDS: 「左轉進入光復南路」 comes with the 26 metres up to the corner, 「抵達目的地」 with the whole last
+    /// street (measured with `release/street-probe.swift`). Placed at its beginning, every corner came one
+    /// step too early: 「10 m」 for one two hundred metres away.
+    public static func make(steps: [(text: String, path: [Coordinate])], on line: RouteLine) -> [WalkingTurn] {
+        make(steps.compactMap { step in step.path.last.map { (step.text, $0) } }, on: line)
+    }
+
+    /// Directions in walking order, each with the place it is about. One that is not on the path is
     /// put where the previous one is, so its words are never announced ahead of their turn.
-    public static func make(_ steps: [(text: String, start: Coordinate)], on line: RouteLine) -> [WalkingTurn] {
+    public static func make(_ steps: [(text: String, place: Coordinate)], on line: RouteLine) -> [WalkingTurn] {
         guard line.length > 1 else { return [] }
         var previous = 0.0
         let placed = steps.compactMap { step -> (text: String, along: Double)? in
             let text = step.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
             func score(_ match: LineMatch) -> Double { match.distance + abs(match.along - previous) * 0.001 }
-            let along = line.candidates(step.start, maximumDistance: 40).filter { $0.along >= previous - 10 }
+            let along = line.candidates(step.place, maximumDistance: 40).filter { $0.along >= previous - 10 }
                 .min { score($0) < score($1) }?.along ?? previous
             previous = max(previous, along)
             return (text, previous)

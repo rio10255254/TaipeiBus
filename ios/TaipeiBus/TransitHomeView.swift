@@ -1939,7 +1939,7 @@ private struct VehicleDetails: View {
                     if vehicle.lowFloor { Label(live.text("低底盤"), systemImage: "figure.roll") }
                 }.liveFont(.subheadline).foregroundStyle(.secondary)
             }
-            Toggle(AppText.text("淡化建築、凸顯這輛車"), isOn: $model.highlightVehicle).liveFont(.subheadline)
+            Toggle(AppText.text("淡化建築、凸顯這輛車"), isOn: $model.highlightVehicle).accentSwitch().liveFont(.subheadline)
             HStack(spacing: 10) {
                 // One button follows and stops following, as the follow circle on the map does.
                 Button {
@@ -2075,7 +2075,7 @@ private struct AppInformationView: View {
                 Section {
                     Toggle(isOn: Binding(get: { model.language == .english }, set: { model.setLanguage($0 ? .english : .traditionalChinese) })) {
                         SettingsLabel(title: "English", symbol: "globe", color: .blue)
-                    }.accessibilityIdentifier("app-language-toggle")
+                    }.accentSwitch().accessibilityIdentifier("app-language-toggle")
                     if AssistantServer.configured {
                         NavigationLink { AssistantSettingsView() } label: {
                             SettingsLabel(title: AppText.text("語音與 AI"), symbol: "waveform", color: .purple)
@@ -2165,11 +2165,11 @@ private struct MapSettingsView: View {
             Section {
                 Toggle(isOn: $model.highlightVehicle) {
                     SettingsLabel(title: AppText.text("選車時淡化建築"), symbol: "building.2.fill", color: .gray)
-                }
+                }.accentSwitch()
                 if live.display.bikeStations {
                     Toggle(isOn: $model.bikeStationsOn) {
                         SettingsLabel(title: AppText.text("顯示 YouBike 站點"), symbol: "bicycle", color: .mint)
-                    }.accessibilityIdentifier("bike-stations-toggle")
+                    }.accentSwitch().accessibilityIdentifier("bike-stations-toggle")
                 }
             } footer: {
                 if live.display.bikeStations { Text(live.text("放大到街道尺度時顯示 YouBike 2.0 站點，點站點可看可借車輛與可還空位。")) }
@@ -2177,7 +2177,7 @@ private struct MapSettingsView: View {
             Section {
                 Toggle(isOn: $model.nightNavigation) {
                     SettingsLabel(title: AppText.text("夜間導航使用深色"), symbol: "moon.fill", color: .indigo)
-                }.accessibilityIdentifier("night-navigation-toggle")
+                }.accentSwitch().accessibilityIdentifier("night-navigation-toggle")
             } footer: {
                 Text(live.text("日落後到日出前導航時，畫面與地圖自動改為深色，減少夜間刺眼。"))
             }
@@ -2199,7 +2199,7 @@ private struct FareSettingsView: View {
                 Text(AppText.text("路線方案依悠遊卡票種計算車資與捷運公車轉乘優惠。捷運沒有學生票，學生搭捷運付全票；捷運孩童票限臺北市、新北市兒童。"))
             }
             Section {
-                Toggle(AppText.text("使用 TPASS 月票"), isOn: $model.tpassOn).accessibilityIdentifier("tpass-toggle")
+                Toggle(AppText.text("使用 TPASS 月票"), isOn: $model.tpassOn).accentSwitch().accessibilityIdentifier("tpass-toggle")
             } footer: {
                 Text(AppText.text("基北北桃 TPASS 涵蓋臺北捷運、新北捷運與輕軌、機場捷運，以及四市的市區公車，這些路段不另計車資。貓空纜車需另外付費。"))
             }

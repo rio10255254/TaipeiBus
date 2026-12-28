@@ -71,6 +71,20 @@ final class MapAndWalkingTests: XCTestCase {
         XCTAssertNil(WalkingTurn.next(turns, after: 510), "Only the arrival is left")
         XCTAssertTrue(WalkingTurn.make([("右轉", point(0))], on: RouteLine(coordinates: [])).isEmpty)
     }
+    /// Apple's own answer from 仁愛路 to 信義光復路口, on 2026-12-29: the words belong to the end of their piece.
+    func testAppleSaysWhatToDoWhereEachStepEnds() {
+        func at(_ latitude: Double, _ longitude: Double) -> Coordinate { Coordinate(latitude: latitude, longitude: longitude) }
+        let start = at(25.0385913, 121.5596036), path = at(25.0387335, 121.5595312), bend = at(25.0387462, 121.5583148)
+        let crossing = at(25.0387915, 121.5579537), corner = at(25.0386621, 121.5577394), stop = at(25.0332734, 121.5576288)
+        let turns = WalkingTurn.make(steps: [("前往路線", [start]), ("左轉", [start, path]), ("靠右前進", [path, bend]),
+            ("左轉", [bend, crossing]), ("左轉進入光復南路", [crossing, corner]), ("抵達目的地", [corner, stop])],
+            on: RouteLine(coordinates: [start, path, bend, crossing, corner, stop]))
+        for (turn, metres) in zip(turns, [0.0, 17, 140, 176, 202, 801]) { XCTAssertEqual(turn.along, metres, accuracy: 6, turn.text) }
+        XCTAssertEqual(WalkingTurn.next(turns, after: 180)?.text, "左轉進入光復南路")
+        XCTAssertEqual(WalkingTurn.next(turns, after: 180)?.direction, .left)
+        XCTAssertNil(WalkingTurn.next(turns, after: 205), "Six hundred metres straight on, then the arrival")
+        XCTAssertEqual(turns.map(\.arrives), [false, false, false, false, false, true])
+    }
     func testTheArrowFollowsThePathAndNeverContradictsTheWords() {
         // A corner cut by a short diagonal, and a bend too gentle for a turn.
         let cut = RouteLine(coordinates: [point(0), point(0, 97), point(3, 100), point(200, 100)])

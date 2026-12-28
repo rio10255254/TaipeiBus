@@ -22,10 +22,11 @@ enum PedestrianPath {
         leg.instructions = route.steps.map(\.instructions).filter { !$0.isEmpty }
         let road = RouteLine(coordinates: anchored.coordinates)
         leg.road = road
-        leg.turns = WalkingTurn.make(route.steps.compactMap { step in
-            guard step.polyline.pointCount > 0 else { return nil }
-            let point = step.polyline.points()[0].coordinate
-            return (step.instructions, Coordinate(latitude: point.latitude, longitude: point.longitude))
+        leg.turns = WalkingTurn.make(steps: route.steps.map { step in
+            let points = step.polyline.points()
+            return (step.instructions, (0..<step.polyline.pointCount).map {
+                Coordinate(latitude: points[$0].coordinate.latitude, longitude: points[$0].coordinate.longitude)
+            })
         }, on: road)
         return leg
     }
@@ -51,7 +52,7 @@ final class StationWalkingNavigation: ObservableObject {
     var remainingSeconds: Double? { progress?.remainingSeconds ?? leg?.duration }
     var currentInstruction: String {
         let along = progress?.match?.along ?? 0, turns = leg?.turns ?? []
-        return turns.last(where: { $0.along <= along + 8 })?.text ?? turns.first?.text ?? AppText.text("沿橘色路線步行")
+        return turns.first(where: { $0.along > along + 8 })?.text ?? turns.last?.text ?? AppText.text("沿橘色路線步行")
     }
     var nextTurn: (turn: WalkingTurn, meters: Double)? {
         guard let leg, let progress, progress.hasConfirmedProgress, let along = progress.match?.along,
