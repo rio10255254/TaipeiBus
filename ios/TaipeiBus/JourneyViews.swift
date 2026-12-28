@@ -2101,6 +2101,7 @@ private struct JourneyRideStep: View {
     private var aboard: Bool { planner.started && planner.currentStep == .ride(index) }
     private var ridden: Bool { planner.started && (planner.steps.firstIndex(of: .ride(index)) ?? .max) < planner.stepIndex }
     private var tint: Color { RouteTint.accent(for: ride.route.name) }
+    private var ink: Color { RouteTint.ink(for: ride.route.name) }
     /// When this ride is boarded and left, on the same clock as the arrival at the top of the page.
     /// Under way, the live rows above say it better, so a trip in progress shows none.
     private func times(at date: Date) -> (board: String, alight: String)? {
@@ -2140,7 +2141,7 @@ private struct JourneyRideStep: View {
                     if ride.train == nil { Button {
                         model.selectRoute(ride.route, direction: ride.direction, variantOnly: true, boardingStopID: ride.boarding.id); showMap()
                     } label: {
-                        Text(model.metadata.isTimetabled(ride.route) ? AppText.text("看路線") : ride.route.mode == .bus ? AppText.text("看公車") : AppText.text(ride.route.id.hasPrefix("metro:TRTC") ? "看列車" : "看路線")).liveFont(.subheadline, weight: .semibold).foregroundStyle(tint)
+                        Text(model.metadata.isTimetabled(ride.route) ? AppText.text("看路線") : ride.route.mode == .bus ? AppText.text("看公車") : AppText.text(ride.route.id.hasPrefix("metro:TRTC") ? "看列車" : "看路線")).liveFont(.subheadline, weight: .semibold).foregroundStyle(ink)
                             .padding(.horizontal, 12).frame(minHeight: 34).background(tint.opacity(0.14), in: Capsule())
                             .frame(minHeight: 44)
                     }.buttonStyle(PhonePressStyle()) }
@@ -2184,7 +2185,7 @@ private struct JourneyRideStep: View {
                             let minutes = max(1, Int(ceil(estimate.seconds / 60)))
                             Text(AppText.stops(ride.stopCount) + " · " + (ride.train != nil ? AppText.minutes(minutes) : AppText.about(minutes)))
                                 .accessibilityLabel(AppText.text("搭乘 %@ 站", ride.stopCount) + " · " + AppText.about(minutes))
-                                .fontWeight(.semibold).foregroundStyle(tint).accessibilityIdentifier("journey-ride-time-\(index)")
+                                .fontWeight(.semibold).foregroundStyle(ink).accessibilityIdentifier("journey-ride-time-\(index)")
                         }
                         // The filled end of the line is where to get off, as the ring is where to board.
                         stopLine(ride.alighting.localizedName, clock: clock?.alight, spoken: AppText.text("在「%@」下車", ride.alighting.localizedName))

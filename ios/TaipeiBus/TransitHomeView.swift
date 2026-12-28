@@ -969,7 +969,7 @@ private struct NearbyStationChips: View {
                     HStack(spacing: 4) {
                         if !place.isEmpty { Text(place).foregroundStyle(.secondary) }
                         if let next {
-                            Text(next.route.localizedName).fontWeight(.semibold).foregroundStyle(RouteTint.accent(for: next.route.name))
+                            Text(next.route.localizedName).fontWeight(.semibold).foregroundStyle(RouteTint.ink(for: next.route.name))
                             // The time is what the chip is for: it is never the part cut short.
                             Text(shortWait).fontWeight(.semibold).monospacedDigit().liveNumericText(shortWait, countsDown: true)
                                 .fixedSize().layoutPriority(1)

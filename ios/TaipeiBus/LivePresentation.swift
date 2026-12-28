@@ -61,7 +61,7 @@ extension Color {
     }
     /// The brand's own fill, for screens outside the remote appearance settings (the assistant).
     static let accentFill = Color(accentFill: "#FF9500")
-    private static func toned(_ key: String, _ tone: @escaping (_ dark: Bool) -> UIColor?) -> Color {
+    fileprivate static func toned(_ key: String, _ tone: @escaping (_ dark: Bool) -> UIColor?) -> Color {
         liveHexLock.lock()
         if let known = liveHexColors[key] { liveHexLock.unlock(); return known }
         liveHexLock.unlock()
@@ -530,7 +530,11 @@ enum RouteTint {
         ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line","橘線","綠線","Orange Line","Green Line","安坑輕軌","Ankeng Light Rail"].contains(name)
     }
     static func signInk(for name: String) -> Color { darkInk(for: name) ? .black : .white }
-    /// The route colour for text and lines on a sheet, lifted in dark mode to stay readable.
+    /// The route colour for words: 環狀線's yellow or 中捷綠線's lime cannot be read on a light sheet as they are.
+    static func ink(for name: String) -> Color {
+        Color.toned("route:" + hex(for: name)) { UIColor(liveHex: $0 ? mapHex(for: name, dark: true) : hex(for: name)).deepened(toContrast: $0 ? 1 : 5) }
+    }
+    /// The route colour for lines and symbols on a sheet, lifted in dark mode to stay readable.
     static func accent(for name: String) -> Color {
         Color(uiColor: UIColor { UIColor(liveHex: mapHex(for: name, dark: $0.userInterfaceStyle == .dark)) })
     }
