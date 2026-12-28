@@ -1676,7 +1676,7 @@ struct NativeBusMap: UIViewRepresentable {
             switch focus {
             case .metroTrain(let id) where model.scheduledTrain(id) != nil:
                 guard let train = model.scheduledTrain(id), let pose = train.pose(at: ScheduleClock.now) else { return }
-                chaseHeading = nil; chaseOrbit = 0; chaseScale = 1; chasePinched = false
+                chaseHeading = nil; chaseOrbit = 0; chaseScale = 1; chaseTurn = 0; chasePinched = false
                 moveCamera(MLNMapCamera(lookingAtCenter: pose.coordinate.locationCoordinate, altitude: Self.chaseHeight(train.train), pitch: 62, heading: pose.heading),
                            map: map, duration: 0.8)
             case .metroTrain(let id):
@@ -1684,7 +1684,7 @@ struct NativeBusMap: UIViewRepresentable {
                       let pose = MetroTrainProjection.pose(report, network: model.metadata.metro, at: Date()) else { return }
                 // Fly in behind the train; the chase camera takes over from there.
                 let elevation = PreparedMetroTrain(report: report, network: model.metadata.metro)?.renderPose(at: Date())?.elevation ?? 0
-                chaseHeading = nil; chaseOrbit = 0; chaseScale = 1; chasePinched = false
+                chaseHeading = nil; chaseOrbit = 0; chaseScale = 1; chaseTurn = 0; chasePinched = false
                 let camera = MLNMapCamera(lookingAtCenter: pose.coordinate.locationCoordinate, altitude: elevation < -3 ? 340 : 290,
                     pitch: elevation < -3 ? 46 : 62, heading: pose.heading)
                 moveCamera(camera, map: map, duration: 0.8)
@@ -1978,6 +1978,8 @@ struct NativeBusMap: UIViewRepresentable {
         /// How much closer or farther than its own framing the rider pinched the chase camera.
         private var chaseScale = 1.0
         private var chasePinched = false
+        /// How far to one side of the train the rider turned the chase camera.
+        private var chaseTurn = 0.0
         /// A high-speed train is 300 m long and covers 80 m a second: it is watched from higher up.
         private static func chaseHeight(_ train: ScheduledTrain) -> Double { train.kind == .hsr ? 900 : train.kind != nil ? 520 : 320 }
         private func chaseCamera(_ camera: MLNMapCamera, pose: VehiclePose, speed: Double, trainID: String, at date: Date, dt: Double) -> MLNMapCamera {
@@ -1990,8 +1992,14 @@ struct NativeBusMap: UIViewRepresentable {
                 ?? model.metroTrain(trainID)?.state(network: model.metadata.metro, at: date)?.atPlatform ?? false
             let underground = pose.elevation < -3
             chaseOrbit = standing ? wrap(chaseOrbit + dt * 5) : wrap(chaseOrbit) * exp(-dt / 1.6)
+            if chasePinched {
+                // The view the rider turned to is kept; the slight turn of an ordinary pinch swings back.
+                let turned = wrap(camera.heading - pose.heading - chaseOrbit)
+                chaseTurn = abs(turned) > 20 ? turned : 0
+                chaseHeading = camera.heading
+            }
             let current = chaseHeading ?? camera.heading
-            let heading = current + wrap(pose.heading + chaseOrbit - current) * ease(1.4)
+            let heading = current + wrap(pose.heading + chaseOrbit + chaseTurn - current) * ease(1.4)
             chaseHeading = heading
             camera.heading = (heading + 360).truncatingRemainder(dividingBy: 360)
             let pitch: Double = underground ? 46 : standing ? 54 : 62
@@ -2060,9 +2068,8 @@ struct NativeBusMap: UIViewRepresentable {
                 let turned = reason.contains(.gestureRotate)
                 let keepsBus = model.following && model.selectedVehicleID != nil && !model.followingTrain
                 let keepsRider = model.userMapMode != .free && !turned
-                // The train's chase camera steers and tilts by itself, so only a zoom is the rider's to keep.
-                let zoomOnly = !reason.contains(.gestureTilt) && (reason.contains(.gesturePinch) || !reason.contains(.gestureRotate))
-                let keepsTrain = model.followingTrain && model.selectedTrainID != nil && zoomOnly
+                // The train's chase camera tilts by itself; the distance and the side are the rider's to keep.
+                let keepsTrain = model.followingTrain && model.selectedTrainID != nil && !reason.contains(.gestureTilt)
                 if !dragged, keepsBus || keepsRider || keepsTrain {
                     if keepsTrain { chasePinched = true }
                     followSuspendedUntil = max(followSuspendedUntil, CACurrentMediaTime() + 0.35)

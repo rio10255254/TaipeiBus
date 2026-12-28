@@ -116,8 +116,7 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
                 max(frame["widthUsage"] as? Double ?? 0,frame["heightUsage"] as? Double ?? 0) > 0.72
         }
         capture("preview-01-single-route-menu")
-        steps.tap()
-        XCTAssertTrue(app.buttons["journey-start-navigation"].waitForExistence(timeout:10))
+        XCTAssertTrue(tapMiddle(steps.identifier, leadsTo: "journey-start-navigation"), app.staticTexts["touch-log"].label)
         XCTAssertEqual(started(),false)
         capture("preview-02-selected-steps")
         app.buttons["journey-back"].tap()
