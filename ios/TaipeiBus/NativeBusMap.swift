@@ -1800,6 +1800,8 @@ struct NativeBusMap: UIViewRepresentable {
             return [model.planner.destination.flatMap { sign($0.localizedName, at: $0.coordinate, widest: 120) }].compactMap { $0 }
                 + stops.compactMap { sign(AppText.text("上車") + " · " + $0.localizedName, at: $0.coordinate, widest: 90) }
         }
+        /// The two round buttons at the top right, with half a pin beside them.
+        private static let buttonCorner = (width: 68.0, height: 130.0)
         private func fittedCamera(_ coordinates: [Coordinate], map: MLNMapView, pitch requestedPitch: Double? = nil) -> MLNMapCamera? {
             let routePreview = model.planner.selected != nil && !model.planner.started
             let pitch = requestedPitch ?? (routePreview || model.stationBrowsing || model.activeWalkingIndex != nil || model.stationWalk.isActive ? 0 : 35)
@@ -1808,7 +1810,7 @@ struct NativeBusMap: UIViewRepresentable {
             guard let overview = RouteOverview(coordinates: coordinates,
                 viewportWidth: width, viewportHeight: height, pitch: pitch,
                 padding: routePreview ? RouteOverview.previewPadding(width: width, height: height) : 16,
-                signs: signs(among: coordinates)) else { return nil }
+                signs: signs(among: coordinates), corner: Self.buttonCorner) else { return nil }
             // Convert the existing verified framing to one camera, so center, zoom,
             // tilt and padding travel together instead of two instantaneous moves.
             let altitude = MLNAltitudeForZoomLevel(overview.zoom, pitch, overview.center.latitude, map.bounds.size)
@@ -1845,7 +1847,7 @@ struct NativeBusMap: UIViewRepresentable {
                 viewportWidth: Double(map.bounds.width - map.contentInset.left - map.contentInset.right),
                 viewportHeight: Double(map.bounds.height - map.contentInset.top - map.contentInset.bottom), pitch: Double(map.camera.pitch),
                 padding: model.planner.selected != nil && !model.planner.started ? 32 : 16,
-                signs: signs(among: coordinates))
+                signs: signs(among: coordinates), corner: Self.buttonCorner)
             let state: [String: Any] = ["token": arguments[index + 1], "route": model.selectedRouteName ?? model.planner.destination?.name ?? "",
                 "latitude": center.latitude, "longitude": center.longitude, "zoom": map.zoomLevel, "fully_rendered": true,
                 "expected_latitude": expected?.center.latitude ?? center.latitude,

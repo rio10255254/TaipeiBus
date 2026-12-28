@@ -2,6 +2,27 @@ import XCTest
 @testable import TransitCore
 
 final class CompactRouteOverviewTests: XCTestCase {
+    /// The end of a walk stood under the two round buttons at the top right.
+    func testAPlaceAtTheTopRightStaysClearOfTheMapButtons() throws {
+        let start = Coordinate(latitude: 25.0377, longitude: 121.5600), end = Coordinate(latitude: 25.0413, longitude: 121.5630)
+        let width = 369.0, height = 480.0, reach = 68.0
+        func spot(_ place: Coordinate, _ view: RouteOverview) -> (x: Double, y: Double) {
+            let scale = 512 * pow(2, view.zoom)
+            return ((place.mercator.x - view.center.mercator.x) * scale + width / 2, (place.mercator.y - view.center.mercator.y) * scale + height / 2)
+        }
+        func view(_ from: Coordinate, _ to: Coordinate) throws -> RouteOverview {
+            try XCTUnwrap(RouteOverview(coordinates: [from, to], viewportWidth: width, viewportHeight: height, pitch: 0,
+                                        signs: [.init(place: to, halfWidth: 24)], corner: (reach, 130)))
+        }
+        for (east, north) in [(0.0030, 0.0036), (0.0050, 0.0036), (0.0090, 0.0110)] {
+            let to = Coordinate(latitude: start.latitude + north, longitude: start.longitude + east), shown = try view(start, to), place = spot(to, shown)
+            if place.y < 130 { XCTAssertLessThanOrEqual(place.x, width - reach + 0.5) }
+            XCTAssertGreaterThanOrEqual(spot(start, shown).x, 0); XCTAssertLessThanOrEqual(place.x, width)
+        }
+        // Low on the screen there is nothing to stay clear of.
+        let low = try view(end, start), plain = try XCTUnwrap(RouteOverview(coordinates: [end, start], viewportWidth: width, viewportHeight: height, pitch: 0))
+        XCTAssertEqual(low.zoom, plain.zoom, accuracy: 0.001)
+    }
     /// The destination stood at the left side of the screen and lost the first character of its name.
     func testTheDestinationsNameIsWholeOnScreen() throws {
         for (points, width, height) in [
