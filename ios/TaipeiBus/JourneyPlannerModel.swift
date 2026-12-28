@@ -717,7 +717,7 @@ final class JourneyPlannerModel: ObservableObject {
         guard let trip = option.trip else { return nil }
         guard option.walks.count == trip.rides.count + 1 else { return trip }
         // Behind the first bus of the morning, the metro keeps the service planned for then, not the one of tonight.
-        if trip.forTheMorning, trip.rides.first?.route.mode == .bus, TripRanking.Night.late(at: date) { return trip }
+        if trip.forTheMorning, trip.rides.first?.route.mode == .bus, TripRanking.lateNight(at: date) { return trip }
         return trip.replacingRides(contextualRides(trip.rides,
             walking: option.walks.enumerated().map { $0.element.duration ?? trip.planningWalkSeconds[$0.offset] },
             riding: riding ?? trip.rideSeconds, transferDistances: trip.transferDistances, at: date, held: heldSeconds(option, at: date, riding: riding)))

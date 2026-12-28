@@ -173,10 +173,12 @@ public enum TripRanking {
         let opening: Bool
         /// Asked in the hours when buses do not run as a matter of course.
         let late: Bool
-        static func late(at date: Date) -> Bool {
-            let hour = BusServiceWindow.secondsOfDay(at: date) / 3_600
-            return hour >= 22.5 || hour < 5.5
-        }
+        static func late(at date: Date) -> Bool { TripRanking.lateNight(at: date) }
+    }
+    /// The hours when buses do not run as a matter of course.
+    public static func lateNight(at date: Date) -> Bool {
+        let hour = BusServiceWindow.secondsOfDay(at: date) / 3_600
+        return hour >= 22.5 || hour < 5.5
     }
     /// Trips that strand the rider for hours, where another gets there no later than that wait is long, and trips
     /// of tomorrow morning where another has arrived before they even begin. Nor does anyone go out at night for a bus

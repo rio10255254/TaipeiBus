@@ -219,7 +219,7 @@ final class TransitAppModel: ObservableObject {
     private func widgetRide(_ ride: TransitRide, walkSeconds: Double) -> CommuteWidgetPayload.Ride {
         // A bus without live times says how often it runs, as the metro does.
         let headway = ride.route.mode != .bus ? metroHeadway(ride, at: Date())?.midpoint
-            : metadata.isTimetabled(ride.route) ? ride.route.servicePlans[ride.direction]?.service(at: Date())?.headway?.midpoint : nil
+            : metadata.isTimetabled(ride.route) ? ride.route.servicePlans[ride.direction]?.service(at: Date()).headway?.midpoint : nil
         return CommuteWidgetBridge.ride(ride, walkSeconds: walkSeconds, headwaySeconds: headway)
     }
     private func recordSavedJourneyRide() {
