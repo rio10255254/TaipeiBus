@@ -76,14 +76,17 @@ final class MapAndWalkingTests: XCTestCase {
         func at(_ latitude: Double, _ longitude: Double) -> Coordinate { Coordinate(latitude: latitude, longitude: longitude) }
         let start = at(25.0385913, 121.5596036), path = at(25.0387335, 121.5595312), bend = at(25.0387462, 121.5583148)
         let crossing = at(25.0387915, 121.5579537), corner = at(25.0386621, 121.5577394), stop = at(25.0332734, 121.5576288)
-        let turns = WalkingTurn.make(steps: [("前往路線", [start]), ("左轉", [start, path]), ("靠右前進", [path, bend]),
+        // Ten metres from the rider to the footpath, where the walk 「begins」.
+        let rider = at(25.0385013, 121.5596036)
+        let turns = WalkingTurn.make(steps: [("從仁愛路四段出發", [start]), ("左轉", [start, path]), ("靠右前進", [path, bend]),
             ("左轉", [bend, crossing]), ("左轉進入光復南路", [crossing, corner]), ("抵達目的地", [corner, stop])],
-            on: RouteLine(coordinates: [start, path, bend, crossing, corner, stop]))
-        for (turn, metres) in zip(turns, [0.0, 17, 140, 176, 202, 801]) { XCTAssertEqual(turn.along, metres, accuracy: 6, turn.text) }
-        XCTAssertEqual(WalkingTurn.next(turns, after: 180)?.text, "左轉進入光復南路")
-        XCTAssertEqual(WalkingTurn.next(turns, after: 180)?.direction, .left)
-        XCTAssertNil(WalkingTurn.next(turns, after: 205), "Six hundred metres straight on, then the arrival")
-        XCTAssertEqual(turns.map(\.arrives), [false, false, false, false, false, true])
+            on: RouteLine(coordinates: [rider, start, path, bend, crossing, corner, stop]))
+        for (turn, metres) in zip(turns, [27.0, 150, 186, 212, 811]) { XCTAssertEqual(turn.along, metres, accuracy: 6, turn.text) }
+        XCTAssertEqual(WalkingTurn.next(turns, after: 190)?.text, "左轉進入光復南路")
+        XCTAssertEqual(WalkingTurn.next(turns, after: 190)?.direction, .left)
+        XCTAssertNil(WalkingTurn.next(turns, after: 215), "Six hundred metres straight on, then the arrival")
+        XCTAssertEqual(WalkingTurn.next(turns, after: 0)?.text, "左轉", "Setting off is no turn")
+        XCTAssertEqual(turns.map(\.arrives), [false, false, false, false, true])
     }
     func testTheArrowFollowsThePathAndNeverContradictsTheWords() {
         // A corner cut by a short diagonal, and a bend too gentle for a turn.

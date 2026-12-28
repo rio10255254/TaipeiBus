@@ -27,8 +27,12 @@ public struct WalkingTurn: Sendable, Equatable {
     /// ENDS: 「左轉進入光復南路」 comes with the 26 metres up to the corner, 「抵達目的地」 with the whole last
     /// street (measured with `release/street-probe.swift`). Placed at its beginning, every corner came one
     /// step too early: 「10 m」 for one two hundred metres away.
+    ///
+    /// The first step is a single place and only says that the walk begins (「從仁愛路四段出發」): no turn, and
+    /// the few metres to the footpath made it stand where the first corner belongs.
     public static func make(steps: [(text: String, path: [Coordinate])], on line: RouteLine) -> [WalkingTurn] {
-        make(steps.compactMap { step in step.path.last.map { (step.text, $0) } }, on: line)
+        let begins = steps.count > 1 && steps[0].path.allSatisfy { $0.distance(to: steps[0].path[0]) < 1 }
+        return make(steps.dropFirst(begins ? 1 : 0).compactMap { step in step.path.last.map { (step.text, $0) } }, on: line)
     }
 
     /// Directions in walking order, each with the place it is about. One that is not on the path is
