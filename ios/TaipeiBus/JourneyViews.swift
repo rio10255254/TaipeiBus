@@ -1092,13 +1092,8 @@ private struct JourneyWaitingActions: View {
     private var layout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
     }
-    /// Still well short of the stop: walking is the next thing to do, so it carries the
-    /// prominent style; "已上車" takes it back once the rider is there or progress is unknown.
-    private var stillWalking: Bool {
-        guard planner.walkingLegIndex == index, let progress = planner.walkingProgress,
-              progress.hasConfirmedProgress else { return false }
-        return progress.remainingDistance > 80
-    }
+    /// While walking is the next thing to do, it carries the prominent style; "已上車" takes it back at the stop.
+    private var stillWalking: Bool { planner.stillWalking(at: index) }
     var body: some View {
         VStack(spacing: 6) {
             layout {
@@ -2380,7 +2375,8 @@ struct JourneyGuideCard: View {
                                 .accessibilityIdentifier("cycling-live-instruction")
                         }
                         if option.walks.indices.contains(index) {
-                            Text(planner.walkingStatus(at: index) ?? option.walks[index].timeLabel).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("walking-live-status")
+                            // The minutes left are the trip's own, in the line above.
+                            Text(planner.walkingStatus(at: index, brief: true) ?? option.walks[index].timeLabel).liveFont(.subheadline).monospacedDigit().foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("walking-live-status")
                         }
                         if cycling, let bike = option.walks[index].bike {
                             JourneyBikeStations(model: model, bike: bike, index: index, compact: true)
@@ -2396,10 +2392,10 @@ struct JourneyGuideCard: View {
                                 Label(driven ? AppText.text("開車導航") : cycling ? live.text("看騎乘路線") : live.text("看步行路線"),
                                       systemImage: driven ? "car.fill" : cycling ? "bicycle" : "figure.walk")
                                     .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 50)
-                            }.buttonStyle(MapActionStyle()).tripStageMatch("dock-secondary").accessibilityHint(cycling ? AppText.text("在地圖查看騎乘路線") : AppText.text("在目前地圖查看步行路線"))
+                            }.buttonStyle(MapActionStyle(prominent: planner.stillWalking(at: index))).tripStageMatch("dock-secondary").accessibilityHint(cycling ? AppText.text("在地圖查看騎乘路線") : AppText.text("在目前地圖查看步行路線"))
                             Button { if !planner.started { planner.begin() }; planner.advance() } label: {
                                 Text(live.text("已抵達")).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
-                            }.buttonStyle(MapActionStyle(prominent: true)).tripStageMatch("dock-primary")
+                            }.buttonStyle(MapActionStyle(prominent: !planner.stillWalking(at: index))).tripStageMatch("dock-primary")
                                 .accessibilityIdentifier("journey-arrive")
                         }.liveFont(.body, weight: .semibold)
                     }
@@ -2451,6 +2447,8 @@ struct JourneyInstructionBanner: View {
             // the middle of the screen and covered the sheet's own controls (結束 among them).
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .modifier(InstructionBannerSurface())
+            .modifier(TurnTap(turn: planner.nextWalkingTurn))
+            .smoothChanges(planner.nextWalkingTurn?.turn)
             .smoothChanges(planner.currentStep)
             .smoothChanges(planner.selectedID)
         }
@@ -2564,6 +2562,18 @@ private struct WaitingBannerContent: View {
                 }.frame(width: large ? nil : live.language == .english ? 112 : 98, alignment: large ? .leading : .trailing).tripStageMatch("banner-figure")
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
+            // On the way there the corner ahead matters more than where the ride will end.
+            if let next = model.planner.nextWalkingTurn, model.planner.stillWalking(at: model.planner.boardingRideIndex ?? 0) {
+                BannerStrip {
+                    let distance = distanceLabel(WalkingTurn.shownMeters(next.meters))
+                    Label { Text(next.turn.text).fontWeight(.semibold).lineLimit(large ? 3 : 1).minimumScaleFactor(0.8) }
+                        icon: { Image(systemName: next.turn.direction.symbol).fontWeight(.bold).symbolSwap(next.turn.direction) }
+                        .foregroundStyle(.white)
+                    Spacer(minLength: 4)
+                    Text(distance).fontWeight(.semibold).monospacedDigit().lineLimit(1).fixedSize().liveNumericText(distance, countsDown: true)
+                }
+                .accessibilityElement(children: .combine).accessibilityIdentifier("walking-turn")
+            } else {
             BannerStrip {
                 // The same ring, line and dot as the trip's own timeline, laid on its side.
                 RideSpan()
@@ -2576,6 +2586,7 @@ private struct WaitingBannerContent: View {
                 Text(AppText.stops(ride.stopCount) + " · " + (ride.train != nil ? AppText.minutes(minutes) : AppText.about(minutes)))
                     .accessibilityLabel(AppText.text("搭乘 %@ 站", ride.stopCount) + " · " + AppText.about(minutes))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            }
             }
         }
         .sensoryFeedback(.impact(weight: .heavy), trigger: announcedRide) { _, new in new != nil }
@@ -2766,7 +2777,7 @@ struct MetroBoardingRows: View {
     @ObservedObject var model: TransitAppModel
     let ride: TransitRide
     let date: Date
-    /// During navigation the banner already states where the time comes from.
+    /// During navigation the banner already states the next train's time and where it comes from.
     var showsSource = true
     private var arrivals: [MetroArrival] {
         (model.metroRealtime?.arrivals ?? []).filter { $0.stationID == ride.boarding.stationID && $0.remaining(at: date) != nil && model.metadata.metro.canServe(ride, patternID: $0.patternID, direction: $0.direction, destinationStationID: $0.destinationStationID) }
@@ -2775,29 +2786,34 @@ struct MetroBoardingRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if arrivals.isEmpty {
-                HStack {
+                let next = model.nextTrackedTrain(routeID: ride.route.id, direction: ride.direction, boardingStationID: ride.boarding.stationID,
+                                                  alightingStationID: ride.alighting.stationID, at: date)
+                if showsSource || next != nil { HStack {
                     Image(systemName: "tram.fill").foregroundStyle(MapChrome.secondaryText)
                     Text(AppText.text("下一班列車")).liveFont(.subheadline, weight: .semibold)
                     Spacer()
-                    let wait = model.metroWaitLabel(ride, at: date)
-                    Text(wait).liveFont(.subheadline, weight: .bold).monospacedDigit().liveNumericText(wait, countsDown: true)
-                    if let tracked = model.nextTrackedTrain(routeID: ride.route.id, direction: ride.direction, boardingStationID: ride.boarding.stationID,
-                                                            alightingStationID: ride.alighting.stationID, at: date) {
+                    if showsSource {
+                        let wait = model.metroWaitLabel(ride, at: date)
+                        Text(wait).liveFont(.subheadline, weight: .bold).monospacedDigit().liveNumericText(wait, countsDown: true)
+                    }
+                    if let tracked = next {
                         Button { model.toggleTrainTracking(tracked.train.id); Haptics.toggle(model.isFollowingTrain(tracked.train.id)) } label: {
                             Label(model.isFollowingTrain(tracked.train.id) ? AppText.text("追蹤中") : AppText.text("追蹤"), systemImage: "scope")
                                 .liveFont(.caption, weight: .semibold).lineLimit(1).fixedSize().padding(8).frame(minHeight: 44).smoothChanges(model.isFollowingTrain(tracked.train.id))
                         }.buttonStyle(MapActionStyle()).accessibilityIdentifier("metro-track-estimated")
                             .accessibilityHint(model.isFollowingTrain(tracked.train.id) ? AppText.text("停止追蹤") : "")
                     }
-                }
+                } }
                 if showsSource { Text(model.metroWaitSource(ride, at: date)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
             } else {
                 ForEach(Array(arrivals.prefix(3).enumerated()), id: \.offset) { index, arrival in
-                    HStack {
+                    // The first one is the banner's own; here it is only the button that follows it.
+                    let repeated = index == 0 && !showsSource
+                    if !repeated || arrival.trainID.map({ model.metroTrain($0) != nil }) == true { HStack {
                         Text(index == 0 ? AppText.text("下一班列車") : AppText.text("後續班次")).liveFont(.subheadline)
                         Spacer()
                         let countdown = MetroCountdown.label(arrival.remaining(at: date))
-                        Text(countdown).liveFont(.subheadline, weight: .semibold).monospacedDigit().liveNumericText(countdown, countsDown: true)
+                        if !repeated { Text(countdown).liveFont(.subheadline, weight: .semibold).monospacedDigit().liveNumericText(countdown, countsDown: true) }
                         if let id = arrival.trainID, model.metroTrain(id) != nil {
                             Button { model.toggleTrainTracking(id); Haptics.toggle(model.isFollowingTrain(id)) } label: {
                                 Label(model.isFollowingTrain(id) ? AppText.text("追蹤中") : AppText.text("追蹤"), systemImage: "scope")
@@ -2805,7 +2821,7 @@ struct MetroBoardingRows: View {
                             }.buttonStyle(MapActionStyle()).accessibilityIdentifier("metro-track-arrival-" + id)
                                 .accessibilityHint(model.isFollowingTrain(id) ? AppText.text("停止追蹤") : "")
                         }
-                    }
+                    } }
                 }
                 if showsSource { Text(AppText.text("官方到站時間")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
             }
@@ -2852,6 +2868,12 @@ private struct WalkingBannerContent: View {
         return planner.cyclingInstruction(at: index)
     }
     var body: some View {
+        // The place itself is named on the card below; up here stands the next thing to do.
+        if !planner.arrived, let next = planner.nextWalkingTurn {
+            WalkingTurnRow(turn: next.turn, meters: next.meters).padding(.horizontal, 16).padding(.vertical, 15)
+        } else { towards }
+    }
+    private var towards: some View {
         HStack(spacing: 14) {
             Image(systemName: planner.arrived ? "checkmark.circle.fill" : cyclingInstruction != nil ? "bicycle" : planner.driving ? "car.fill" : "figure.walk")
                 .font(.system(size: 30, weight: .semibold))

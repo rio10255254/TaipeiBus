@@ -133,6 +133,27 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         waitFor("The panel closes") { !field.exists }
         XCTAssertEqual(state()["started"] as? Bool,true)
     }
+    /// Walking to a place said only 「走到…」 while the corner to take was known.
+    func testTheNextCornerLeadsTheWalk() {
+        launch(["--preview-walking-guidance","--test-turns","60,60,60,260,260,640,640,640","--test-map-controls"])
+        let turn = app.staticTexts["walking-turn"]
+        func shows(_ words: String) -> Bool { turn.exists && turn.label.contains(words) }
+        XCTAssertTrue(turn.waitForExistence(timeout:120))
+        XCTAssertTrue(shows("右轉到長春路"), turn.label)
+        XCTAssertTrue(shows("140 m"), turn.label)
+        XCTAssertEqual(camera()["walkingAboveBuildings"] as? Bool, true)
+        XCTAssertTrue(app.staticTexts["walking-live-status"].label.contains("640 m"), app.staticTexts["walking-live-status"].label)
+        XCTAssertTrue(button("journey-arrive").isHittable)
+        capture("walk-first-corner")
+        let second = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in shows("左轉到建國北路") }, object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[second],timeout:80), .completed, turn.exists ? turn.label : "no corner")
+        capture("walk-second-corner")
+        let last = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in !turn.exists && self.app.staticTexts["走到「牛肉火鍋」"].exists }, object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[last],timeout:80), .completed, "After the last corner only the place is left")
+        capture("walk-no-corner-left")
+        button("journey-arrive").tap()
+        XCTAssertTrue(button("完成").waitForExistence(timeout:10))
+    }
     func testMixedRoutesShareOneMenuAndFillTheMap() { verifyMenu(english:false) }
     func testEnglishMixedRoutesKeepTheSameFlow() { verifyMenu(english:true) }
     func testJourneyAlternativeIsOptionalAndBoardingKeepsTheChosenRoute() {

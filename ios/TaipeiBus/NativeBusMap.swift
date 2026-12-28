@@ -384,8 +384,11 @@ struct NativeBusMap: UIViewRepresentable {
             walkingCasing.lineColor = NSExpression(forConstantValue: UIColor.white)
             walkingCasing.lineCap = NSExpression(forConstantValue: NSValue(mlnLineCap: .round))
             walkingCasing.lineJoin = NSExpression(forConstantValue: NSValue(mlnLineJoin: .round))
-            // Walking guidance must remain legible over roofs and dense road colours.
-            style.addLayer(walkingCasing); style.addLayer(walkingLine)
+            // Walking guidance must remain legible over roofs and dense road colours, and the names of the
+            // streets and shops along it must remain legible over its dots.
+            if let names = style.layer(withIdentifier: "highway-name-path") {
+                style.insertLayer(walkingCasing, below: names); style.insertLayer(walkingLine, below: names)
+            } else { style.addLayer(walkingCasing); style.addLayer(walkingLine) }
             // The ridden part of a YouBike leg: a solid green line, so it reads as a different
             // kind of movement from the walking dots at either end of it.
             let cycling = MLNShapeSource(identifier: "journey-cycling", shape: nil, options: nil)

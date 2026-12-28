@@ -94,6 +94,8 @@ struct WalkingLeg: Sendable {
     var distance: Double?
     var duration: TimeInterval?
     var instructions: [String] = []
+    /// The same directions placed on `coordinates`, for the turn that comes next while walking.
+    var turns: [WalkingTurn] = []
     var road: RouteLine?
     var stationSeconds: Double = 0
     var stationAccess: StationAccess? = nil
@@ -558,7 +560,24 @@ final class JourneyPlannerModel: ObservableObject {
         return selected?.walks.indices.contains(index) == true ? selected!.walks[index].coordinates : []
     }
 
-    func walkingStatus(at index: Int) -> String? {
+    /// The turn the rider walks towards now, and how far it still is; nil while the place on the walk is
+    /// unknown and once only the arrival is left.
+    var nextWalkingTurn: (turn: WalkingTurn, meters: Double)? {
+        guard started, !walkingRecalculating, case .walk(let index) = currentStep, walkingLegIndex == index,
+              let walks = selected?.walks, walks.indices.contains(index), walks[index].bike == nil, !walks[index].drives,
+              let progress = walkingProgress, progress.hasConfirmedProgress, let along = progress.match?.along,
+              progress.line.length > 0, let turn = WalkingTurn.next(walks[index].turns, after: along) else { return nil }
+        return (turn, (turn.along - along) * progress.routeDistance / progress.line.length)
+    }
+    /// Still well short of the end of this walk, so walking on is the next thing to do. False once there, or
+    /// while the place on the walk is unknown.
+    func stillWalking(at index: Int) -> Bool {
+        guard walkingLegIndex == index, let progress = walkingProgress, progress.hasConfirmedProgress else { return false }
+        return progress.remainingDistance > 80
+    }
+
+    /// `brief` leaves the minutes out, where the trip's own remaining time already stands above.
+    func walkingStatus(at index: Int, brief: Bool = false) -> String? {
         guard walkingLegIndex == index else { return nil }
         if walkingRecalculating { return AppText.text("重新規劃步行中") }
         if walkingRouteUnavailable { return AppText.text("步行路線暫時無法更新") }
@@ -581,6 +600,7 @@ final class JourneyPlannerModel: ObservableObject {
                 ? max(0, remaining.total - remaining.cycling - bike.fromDropoffSeconds) : remaining.total
             return AppText.text("步行剩餘 %@ · %@ 分", distanceLabel(meters), max(1, Int(ceil(seconds / 60))))
         }
+        if brief { return AppText.text("還有 %@", distanceLabel(WalkingTurn.shownMeters(progress.remainingDistance))) }
         return AppText.text("步行剩餘 %@ · %@ 分", distanceLabel(progress.remainingDistance), max(1, Int(ceil(progress.remainingSeconds / 60))))
     }
 
@@ -1781,7 +1801,7 @@ final class JourneyPlannerModel: ObservableObject {
             result.throughStation = requested.throughStation
             let straight = requested.from.distance(to: requested.to)
             if requested.throughStation, let walked = path.distance, walked > max(600, straight * 3) {
-                result.coordinates = [requested.from, requested.to]; result.road = nil; result.instructions = []
+                result.coordinates = [requested.from, requested.to]; result.road = nil; result.instructions = []; result.turns = []
                 result.distance = straight * 1.3; result.duration = straight * 1.3 / 1.1
             }
             result.streetDuration = result.duration
@@ -2336,9 +2356,25 @@ final class JourneyPlannerModel: ObservableObject {
         message = nil; mapRevision += 1
     }
 
+    /// A walk with two known corners: north 200 m, right for 300 m, left for 200 m.
+    private func prepareTurnsPreview(from start: Coordinate) {
+        func place(_ east: Double, _ north: Double) -> Coordinate {
+            Coordinate(latitude: start.latitude + north / 111_320, longitude: start.longitude + east / (111_320 * cos(start.latitude * .pi / 180)))
+        }
+        let path = [start, place(0, 200), place(300, 200), place(300, 400)]
+        var leg = WalkingLeg(from: start, to: path[3], coordinates: path, distance: 700, duration: 600)
+        let road = RouteLine(coordinates: path)
+        leg.road = road; leg.streetDuration = 600
+        leg.turns = WalkingTurn.make([("右轉到長春路", path[1]), ("左轉到建國北路二段", path[2]), ("目的地在你的左側", path[3])], on: road)
+        origin = TravelPlace(name: "目前位置", address: "", coordinate: start)
+        destination = TravelPlace(name: "牛肉火鍋", address: "", coordinate: path[3], englishName: "Beef Hot Pot")
+        let option = JourneyOption(id: "turns-interface-check", trip: nil, walks: [leg])
+        options = [option]; selectedID = option.id; started = true; stepIndex = 0; mapRevision += 1
+    }
     func prepareWalkingPreview() async {
         cancelRequests(); usingLocation = true
         let start = Coordinate.taipei, end = Coordinate(latitude: 25.0410, longitude: 121.5663)
+        if ProcessInfo.processInfo.arguments.contains("--test-turns") { return prepareTurnsPreview(from: start) }
         origin = TravelPlace(name: "目前位置", address: "", coordinate: start)
         destination = TravelPlace(name: "市政府附近", address: "", coordinate: end, englishName: "Near City Hall")
         do {

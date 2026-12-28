@@ -57,6 +57,31 @@ final class MapAndWalkingTests: XCTestCase {
         XCTAssertFalse(inside(25.0550, 121.5442), "Up the road from another exit")
         XCTAssertFalse(inside(25.0527, 121.5395), "Well on the way")
     }
+    /// North, right at 200 m, left at 500 m, there at 700 m.
+    func testTheNextTurnIsToldOnTheWayAndTheLastOneIsTheArrival() {
+        let line = RouteLine(coordinates: [point(0), point(0, 200), point(300, 200), point(300, 400)])
+        let turns = WalkingTurn.make([("往北走復興北路", point(0)), ("", point(0, 90)), ("右轉到長春路", point(2, 199)),
+                                      ("左轉到建國北路", point(300, 201)), ("目的地在你的左側", point(300, 398))], on: line)
+        XCTAssertEqual(turns.map(\.direction), [.straight, .right, .left, .straight])
+        XCTAssertEqual(turns.map(\.arrives), [false, false, false, true])
+        XCTAssertEqual(turns[1].along, 200, accuracy: 2); XCTAssertEqual(turns[2].along, 500, accuracy: 3)
+        XCTAssertEqual(WalkingTurn.next(turns, after: 0)?.text, "右轉到長春路")
+        XCTAssertEqual(WalkingTurn.next(turns, after: 185)?.text, "右轉到長春路", "Until the corner itself")
+        XCTAssertEqual(WalkingTurn.next(turns, after: 196)?.text, "左轉到建國北路")
+        XCTAssertNil(WalkingTurn.next(turns, after: 510), "Only the arrival is left")
+        XCTAssertTrue(WalkingTurn.make([("右轉", point(0))], on: RouteLine(coordinates: [])).isEmpty)
+    }
+    func testTheArrowFollowsThePathAndNeverContradictsTheWords() {
+        // A corner cut by a short diagonal, and a bend too gentle for a turn.
+        let cut = RouteLine(coordinates: [point(0), point(0, 97), point(3, 100), point(200, 100)])
+        XCTAssertEqual(WalkingTurn.make([("Turn right onto Changchun Rd", point(0, 97))], on: cut).first?.direction, .right)
+        let bend = RouteLine(coordinates: [point(0), point(0, 100), point(20, 200)])
+        XCTAssertEqual(WalkingTurn.make([("沿著左營路走", point(0, 100))], on: bend).first?.direction, .straight, "左 in a road's name is no turn")
+        XCTAssertEqual(WalkingTurn.make([("左轉到巷子", point(0, 100))], on: bend).first?.direction, .left)
+        let back = RouteLine(coordinates: [point(0), point(0, 100), point(4, 100), point(4, 0)])
+        XCTAssertEqual(WalkingTurn.make([("迴轉", point(0, 100))], on: back).first?.direction, .back)
+        XCTAssertEqual(WalkingTurn.shownMeters(123), 120); XCTAssertEqual(WalkingTurn.shownMeters(3), 10)
+    }
     func testWalkingDoesNotJumpAcrossParallelReturnPaths() {
         var progress = WalkingProgress(coordinates: [point(0),point(100),point(100,5),point(0,5)], distance: 205, seconds: 170)
         XCTAssertTrue(progress.update(coordinate: point(10), accuracy: 5, timestamp: now, now: now))
