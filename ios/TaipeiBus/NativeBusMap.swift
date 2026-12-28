@@ -2053,12 +2053,15 @@ struct NativeBusMap: UIViewRepresentable {
                 // Zooming, tilting or turning the map is a closer look at what is being followed, as in
                 // Apple Maps; only dragging the map away lets go of it. Following pauses while the fingers
                 // are down (see `tick`) and picks the bus or the rider up again afterwards.
-                let dragged = !reason.intersection([.gesturePan, .resetNorth]).isEmpty
+                // Two fingers never move apart without also sliding or turning a little; that is still a zoom.
+                let fingers = mapView.gestureRecognizers?.compactMap { ($0 as? UIPanGestureRecognizer)?.numberOfTouches }.max() ?? 0
+                let pinching = reason.contains(.gesturePinch) || fingers >= 2
+                let dragged = reason.contains(.resetNorth) || reason.contains(.gesturePan) && !pinching
                 let turned = reason.contains(.gestureRotate)
                 let keepsBus = model.following && model.selectedVehicleID != nil && !model.followingTrain
                 let keepsRider = model.userMapMode != .free && !turned
                 // The train's chase camera steers and tilts by itself, so only a zoom is the rider's to keep.
-                let zoomOnly = reason.intersection([.gestureRotate, .gestureTilt]).isEmpty
+                let zoomOnly = !reason.contains(.gestureTilt) && (reason.contains(.gesturePinch) || !reason.contains(.gestureRotate))
                 let keepsTrain = model.followingTrain && model.selectedTrainID != nil && zoomOnly
                 if !dragged, keepsBus || keepsRider || keepsTrain {
                     if keepsTrain { chasePinched = true }

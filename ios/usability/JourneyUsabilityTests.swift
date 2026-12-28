@@ -59,6 +59,7 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         let beforeZoom = camera()["zoom"] as? Double ?? 0
         nativeMap.pinch(withScale: 3, velocity: 1)
         waitCamera("Train zoom must respond to the pinch") { ($0["zoom"] as? Double ?? 0) > beforeZoom + 0.8 }
+        XCTAssertTrue(follow.label.contains("追蹤中"), "A closer look keeps following the train: " + follow.label)
         capture("metro-03-train-map")
         XCTAssertLessThan(camera()["trainEncodeMs"] as? Double ?? .infinity, 16)
         nativeMap.pinch(withScale: 0.3, velocity: -1)
