@@ -50,17 +50,19 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
     private func starting(_ prefix: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
     }
-    /// Taps a control as a rider would and records whether it could be reached.
+    /// Taps a control as a rider would and records whether it could be reached. The rows of a system menu are
+    /// tapped by their place (`inMenu`): on a slow machine XCTest at times finds no activation point for a row
+    /// that is plainly on screen, and ends the test there.
     @discardableResult
-    private func tap(_ element: XCUIElement, _ step: String, timeout: TimeInterval = 10) -> Bool {
+    private func tap(_ element: XCUIElement, _ step: String, timeout: TimeInterval = 10, inMenu: Bool = false) -> Bool {
         guard element.waitForExistence(timeout: timeout) else { note(step, false, "not found"); return false }
-        if element.isHittable { element.tap(); note(step, true); return true }
+        if !inMenu, element.isHittable { element.tap(); note(step, true); return true }
         let frame = element.frame, screen = app.frame
         guard frame.width > 0, screen.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
             note(step, false, "exists but not on screen \(frame)"); return false
         }
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
-        note(step, true, "not hittable; tapped its centre \(frame)")
+        note(step, true, inMenu ? "" : "not hittable; tapped its centre \(frame)")
         return true
     }
     private func back() {
@@ -230,8 +232,9 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         settle(2); review("audit-02d-route-preview")
         if tap(button("journey-plan-more"), "more trip options menu", timeout: 5) {
             settle(1); review("audit-02e-more-menu")
-            if tap(app.buttons["推薦順序說明"].firstMatch, "recommendation order explanation", timeout: 3) {
-                settle(1); capture("audit-02f-ranking-explanation")
+            if tap(app.buttons["推薦順序說明"].firstMatch, "recommendation order explanation", timeout: 3, inMenu: true) {
+                XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "The menu's row opens the explanation")
+                capture("audit-02f-ranking-explanation")
                 dismissAlert(["知道了"])
             } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap() }
             settle(1)
