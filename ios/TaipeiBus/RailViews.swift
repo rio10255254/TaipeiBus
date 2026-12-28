@@ -184,7 +184,7 @@ struct RailStationBoard: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AppText.text("往 %@", terminus)).liveFont(.body, weight: .medium).lineLimit(1)
                             Text(row.train.kind.localizedName + " " + row.train.shownNumber).liveFont(.footnote, weight: .semibold)
-                                .foregroundStyle(RouteTint.accent(for: row.train.kind.name + " " + row.train.shownNumber))
+                                .foregroundStyle(RouteTint.ink(for: row.train.kind.name + " " + row.train.shownNumber))
                         }
                         Spacer(minLength: 4)
                         let minutes = max(0, Int(row.departure.timeIntervalSince(timeline.date) / 60))
