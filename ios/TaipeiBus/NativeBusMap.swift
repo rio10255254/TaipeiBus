@@ -48,6 +48,9 @@ struct NativeBusMap: UIViewRepresentable {
         // Let the map's double-tap zoom win, while a single tap can select a 3D vehicle.
         for recognizer in map.gestureRecognizers ?? [] {
             if let existing = recognizer as? UITapGestureRecognizer, existing.numberOfTapsRequired == 2 { tap.require(toFail: existing) }
+            if let drag = recognizer as? UIPanGestureRecognizer, drag.maximumNumberOfTouches == 1 {
+                drag.addTarget(context.coordinator, action: #selector(Coordinator.mapDragged(_:)))
+            }
         }
         map.addGestureRecognizer(tap)
         return map
@@ -1513,7 +1516,7 @@ struct NativeBusMap: UIViewRepresentable {
                 var state: [String: Any] = ["latitude": center.latitude, "longitude": center.longitude, "zoom": mapView.zoomLevel,
                     "heading": mapView.direction, "pitch": mapView.camera.pitch, "mode": model.userMapMode.rawValue,
                     "station": model.selectedStationID ?? "", "stationDistance": model.selectedStation.map { center.distance(to: $0.coordinate) } ?? -1,
-                    "queryMarkers": model.stationMapResults.count, "browsing": model.stationBrowsing,
+                    "queryMarkers": model.stationMapResults.count, "browsing": model.stationBrowsing, "mapWasMoved": model.mapWasMoved,
                     "userMarkerVisible": !locationMarker.isHidden, "userHeadingVisible": locationMarker.headingVisible,
                     "userMarkerX": locationMarker.center.x, "userMarkerY": locationMarker.center.y,
                     "userFanAngle": locationMarker.directionAngle,
@@ -2049,6 +2052,30 @@ struct NativeBusMap: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, regionIsChangingWith reason: MLNCameraChangeReason) {
             fullRateUntil = max(fullRateUntil, CACurrentMediaTime() + 0.3)
         }
+        /// The library tells of a drag only as it begins. A drag that ends without having been told of
+        /// (seen on a busy phone simulator) still lets go of the bus: the map must never stay stuck to it.
+        private var dragTold = false, dragIsZoom = false
+        @objc func mapDragged(_ drag: UIPanGestureRecognizer) {
+            let zooming = map?.gestureRecognizers?.contains {
+                ($0 is UIPinchGestureRecognizer || $0 is UIRotationGestureRecognizer) && [.began, .changed, .ended].contains($0.state)
+            } == true
+#if DEBUG
+            if drag.state != .changed { TouchLog.note("drag\(drag.state.rawValue) told=\(dragTold) zooming=\(zooming) following=\(model.following)") }
+#endif
+            if zooming { dragIsZoom = true }
+            guard drag.state == .ended || drag.state == .cancelled else { return }
+            if !dragTold, !dragIsZoom, drag.state == .ended { letGoOfFollowed() }
+            dragTold = false; dragIsZoom = false
+        }
+        private func letGoOfFollowed() {
+            DispatchQueue.main.async { [weak self] in
+                self?.model.mapWasMoved = true
+                self?.model.following = false
+                self?.model.followingTrain = false
+                self?.model.stopUserTracking()
+                if let self, let map = self.map { self.applyPendingInset(map) }
+            }
+        }
         func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
             raiseFrameRate()
             let gestures: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureTilt, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .resetNorth]
@@ -2066,6 +2093,10 @@ struct NativeBusMap: UIViewRepresentable {
                 let pinching = reason.contains(.gesturePinch) || fingers >= 2
                 let dragged = reason.contains(.resetNorth) || reason.contains(.gesturePan) && !pinching
                 let turned = reason.contains(.gestureRotate)
+                if reason.contains(.gesturePan) { dragTold = true }
+#if DEBUG
+                TouchLog.note("map told reason=\(reason.rawValue) fingers=\(fingers) dragged=\(dragged)")
+#endif
                 let keepsBus = model.following && model.selectedVehicleID != nil && !model.followingTrain
                 let keepsRider = model.userMapMode != .free && !turned
                 // The train's chase camera tilts by itself; the distance and the side are the rider's to keep.
@@ -2078,13 +2109,7 @@ struct NativeBusMap: UIViewRepresentable {
                     }
                     return
                 }
-                DispatchQueue.main.async { [weak self] in
-                    self?.model.mapWasMoved = true
-                    self?.model.following = false
-                    self?.model.followingTrain = false
-                    self?.model.stopUserTracking()
-                    if let self, let map = self.map { self.applyPendingInset(map) }
-                }
+                letGoOfFollowed()
             }
         }
 

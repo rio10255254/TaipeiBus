@@ -288,6 +288,10 @@ final class TouchLog: ObservableObject {
         guard enabled else { return }
         shared.actions += 1; shared.add("action:" + name)
     }
+    static func note(_ text: String) {
+        guard enabled else { return }
+        shared.add(text)
+    }
     private func add(_ text: String) {
         entries.append(String(format: "%+.0f ", (CACurrentMediaTime() - began) * 1000) + text)
         if entries.count > 60 { entries.removeFirst(entries.count - 60) }
