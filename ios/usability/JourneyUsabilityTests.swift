@@ -191,6 +191,21 @@ class JourneyUsabilityTestBase: XCTestCase {
         button(id).coordinate(withNormalizedOffset: middle).tap()
         return answered()
     }
+    /// A drag across the map, made once more only when the touch log proves the simulator cancelled the
+    /// first: then the map never had a drag to answer. One that arrived is not repeated, whatever came of it.
+    func dragMap(from start: CGVector, to end: CGVector) {
+        func drag() {
+            app.coordinate(withNormalizedOffset: start).press(forDuration: 0.2,
+                thenDragTo: app.coordinate(withNormalizedOffset: end))
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5)) // The log is published 0.9 s after the touch.
+        }
+        drag()
+        print("DRAG_LOG \(app.staticTexts["touch-log"].label.suffix(900))")
+        guard touchWithdrawnBeforeArrival() else { return }
+        print("DRAG_WITHDRAWN_BY_SYSTEM"); capture("withdrawn-drag")
+        drag()
+        print("DRAG_LOG \(app.staticTexts["touch-log"].label.suffix(900))")
+    }
     private func touchWithdrawnBeforeArrival() -> Bool {
         guard let data = app.staticTexts["touch-log"].label.data(using: .utf8),
               let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -938,8 +953,7 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
         let adjustments = camera()["autoVisibilityAdjustments"] as? Int
         // Stay clear of the attribution control's expanded touch target on the
         // left, the bus label above and the location button on the right.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.28)).press(forDuration: 0.2,
-            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.32)))
+        dragMap(from: CGVector(dx: 0.45, dy: 0.28), to: CGVector(dx: 0.72, dy: 0.32))
         wait("Manual map movement stops automatic camera control") { ($0["following"] as? Bool) == false }
         XCTAssertEqual(camera()["autoVisibilityAdjustments"] as? Int, adjustments)
     }
