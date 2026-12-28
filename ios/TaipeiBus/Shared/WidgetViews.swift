@@ -110,7 +110,7 @@ struct CommuteWidgetView: View {
     let entry: CommuteEntry
     let family: WidgetFamily
     private func adviceColor(_ urgent: Bool) -> Color {
-        urgent && renderingMode == .fullColor ? Color.orange : Color.secondary
+        urgent && renderingMode == .fullColor ? Brand.ink : Color.secondary
     }
 
     var body: some View {
@@ -424,7 +424,7 @@ struct RideCountdownRing: View {
                         .frame(width: diameter * 0.78)
                 } else {
                     Image(systemName: presentation.symbol).font(.system(size: diameter * 0.28, weight: .semibold))
-                        .foregroundStyle(presentation.alightingSoon ? Color.orange : Color.primary)
+                        .foregroundStyle(presentation.alightingSoon ? Brand.ink : Color.primary)
                 }
             }
             .frame(width: diameter, height: diameter)
@@ -481,7 +481,7 @@ struct RideActivityDetails: View {
                         Text(presentation.progress == nil ? AppText.remainingStops(max(0, left), language: presentation.language)
                              : AppText.stops(max(0, left), language: presentation.language))
                             .font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
-                            .foregroundStyle(presentation.alightingSoon ? Color.orange : Color.primary)
+                            .foregroundStyle(presentation.alightingSoon ? Brand.ink : Color.primary)
                     }
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel(AppText.remainingStops(max(0, left), language: presentation.language))

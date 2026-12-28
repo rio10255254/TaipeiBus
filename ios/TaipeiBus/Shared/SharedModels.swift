@@ -10,6 +10,10 @@ import ActivityKit
 enum Brand {
     /// The route line and badge of the app icon: the system's orange, so it adapts to dark mode and high contrast.
     static let accent = Color.orange
+    /// The same orange for letters and symbols: on a light background the bright one is too pale to read.
+    static let ink = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor.systemOrange.resolvedColor(with: traits) : UIColor(red: 0.718, green: 0.282, blue: 0, alpha: 1)
+    })
 }
 
 /// A route sign as the app draws it, carried to the widget and Live Activity, which cannot

@@ -41,7 +41,7 @@ struct ProPurchaseView: View {
                         }
                     }.accessibilityIdentifier("pro-benefit-grid")
                     if purchases.hasPro {
-                        Label(AppText.text(purchases.isInTrial ? "正在免費試用 Pro" : "Pro 已開通"),systemImage:"checkmark.circle.fill").foregroundStyle(.green).font(.headline)
+                        Label { Text(AppText.text(purchases.isInTrial ? "正在免費試用 Pro" : "Pro 已開通")) } icon: { Image(systemName:"checkmark.circle.fill").foregroundStyle(.green) }.font(.headline)
                         if let date = purchases.periodEndsAt {
                             Text(AppText.text(purchases.willAutoRenew == false ? "可使用至 %@" : purchases.isInTrial ? "試用至 %@" : purchases.willAutoRenew == true ? "續訂日期 %@" : "本期至 %@",
                                 date.formatted(.dateTime.year().month(.abbreviated).day().locale(AppLanguage.current.locale))))
@@ -53,7 +53,7 @@ struct ProPurchaseView: View {
                             Button { if selected != plan { Haptics.selection() }; selected = plan } label: {
                                 HStack(spacing:12) {
                                     Image(systemName:selected == plan ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(selected == plan ? Brand.accent : Color.secondary)
+                                        .foregroundStyle(selected == plan ? Brand.ink : Color.secondary)
                                         .symbolSwap(selected == plan)
                                     Text(plan.title).fontWeight(.semibold)
                                     if plan == .yearly, let saving = yearlySaving {
@@ -77,7 +77,7 @@ struct ProPurchaseView: View {
                                     else { Text(plan.period).font(.subheadline).foregroundStyle(.secondary) }
                                 }.padding(16).frame(maxWidth:.infinity,minHeight:70)
                                     .background(Color(uiColor:.secondarySystemGroupedBackground),in:live.shape(.panel))
-                                    .overlay { live.shape(.panel).stroke(selected == plan ? Brand.accent : Color.clear,lineWidth:1.5) }
+                                    .overlay { live.shape(.panel).stroke(selected == plan ? Brand.ink : Color.clear,lineWidth:1.5) }
                             }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
                                 .accessibilityAddTraits(selected == plan ? .isSelected : [])
                                 .accessibilityIdentifier("pro-plan-"+plan.rawValue)
@@ -375,7 +375,7 @@ struct ProNoteBanner: View {
     var body: some View {
         if let note = model.proNote {
             HStack(spacing: 10) {
-                Image(systemName: "sparkles").foregroundStyle(Brand.accent)
+                Image(systemName: "sparkles").foregroundStyle(Brand.ink)
                 Text(note).liveFont(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button(AppText.text("了解 Pro")) { model.proNote = nil; model.showingProPlans = true }

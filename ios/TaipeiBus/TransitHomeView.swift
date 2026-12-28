@@ -1582,7 +1582,7 @@ private struct StationDetails: View {
                 if station.mode.isTrain { RailStationBoard(model: model, station: station) } else {
                 HStack {
                     Label { Text(timetabled ? AppText.text("依時刻表") : station.mode == .bus ? live.text("官方到站預估") : live.text("列車方向")) } icon: {
-                        Image(systemName: timetabled ? "calendar" : station.mode == .bus ? "clock.fill" : "tram.fill").foregroundStyle(Brand.accent)
+                        Image(systemName: timetabled ? "calendar" : station.mode == .bus ? "clock.fill" : "tram.fill").foregroundStyle(Brand.ink)
                     }.liveFont(.subheadline, weight: .semibold)
                     Spacer()
                     // What the times mean is one tap away instead of a paragraph under every stop.
@@ -1641,7 +1641,7 @@ private struct StationDetails: View {
                 if station.mode != .bus {
                     let exits = model.metadata.exits(stationID: station.id)
                     if !exits.isEmpty {
-                        Label { Text(AppText.text("車站出口")) } icon: { Image(systemName: "door.left.hand.open").foregroundStyle(Brand.accent) }
+                        Label { Text(AppText.text("車站出口")) } icon: { Image(systemName: "door.left.hand.open").foregroundStyle(Brand.ink) }
                             .liveFont(.subheadline, weight: .semibold).padding(.top, 20 * CGFloat(live.appearance.spacingScale)).padding(.bottom, 4)
                     }
                     // The signs themselves, in the order of their numbers, instead of a row of text for each.
@@ -1675,7 +1675,7 @@ private struct DepartureTimes: View {
             let now = Int(BusServiceWindow.secondsOfDay(at: date) / 60), next = service.departures.filter { $0 >= now }
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Label { Text(AppText.text("起站發車")) } icon: { Image(systemName: "calendar").foregroundStyle(Brand.accent) }
+                    Label { Text(AppText.text("起站發車")) } icon: { Image(systemName: "calendar").foregroundStyle(Brand.ink) }
                         .liveFont(.subheadline, weight: .semibold)
                     Spacer(minLength: 8)
                     if service.departures.count > 6 {
@@ -1749,7 +1749,7 @@ private struct RouteDetails: View {
                     if group.approaching.isEmpty {
                         Text(AppText.text("往此站的車輛位置待確認")).liveFont(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        Label { Text(AppText.text("往此站的公車")) } icon: { Image(systemName: "bus.fill").foregroundStyle(Brand.accent) }
+                        Label { Text(AppText.text("往此站的公車")) } icon: { Image(systemName: "bus.fill").foregroundStyle(Brand.ink) }
                             .liveFont(.subheadline, weight: .semibold).frame(maxWidth: .infinity, alignment: .leading)
                         ForEach(Array(group.approaching.prefix(3).enumerated()), id: \.element.id) { index, approach in
                             boardingVehicle(approach, stop: stop, nearest: index == 0, at: timeline.date)
@@ -1785,7 +1785,7 @@ private struct RouteDetails: View {
             }
             HStack(spacing: 8) {
                 Label { Text(route.mode != .bus ? AppText.text("沿線車站") : AppText.text("沿線站牌")) } icon: {
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(Brand.accent)
+                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(Brand.ink)
                 }.liveFont(.headline)
                 Spacer(minLength: 4)
                 // Beside the stops it changes, instead of ahead of everything else on the page.
@@ -1961,7 +1961,7 @@ private struct VehicleDetails: View {
             let later = model.planner.started ? Array(upcoming.prefix(3)) : Array(upcoming.dropFirst().prefix(3))
             if !later.isEmpty {
                 Divider()
-                Label { Text(live.text("官方到站預估")) } icon: { Image(systemName: "clock.fill").foregroundStyle(Brand.accent) }
+                Label { Text(live.text("官方到站預估")) } icon: { Image(systemName: "clock.fill").foregroundStyle(Brand.ink) }
                     .liveFont(.subheadline, weight: .semibold)
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 ForEach(later, id: \.stop.id) { progress in
@@ -2133,7 +2133,7 @@ private struct AppInformationView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(AppText.text("一路")).font(.title2.bold())
-                    if model.language != .english { Text("OneRoad").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent) }
+                    if model.language != .english { Text("OneRoad").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.ink) }
                 }
                 Text(AppText.text("公車、捷運、YouBike 與步行，一路接到底。")).font(.footnote).foregroundStyle(.secondary)
                 if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
