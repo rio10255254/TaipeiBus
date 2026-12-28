@@ -560,7 +560,7 @@ struct NativeBusMap: UIViewRepresentable {
         /// nearly empty, red has nothing to rent, grey means the app has no current count.
         static func bikeTint(_ supply: BikeSupply, dark: Bool) -> String {
             switch supply {
-            case .plenty: return dark ? "#30D158" : "#248A3D"
+            case .plenty: return dark ? "#30D158" : "#1E7F3C"
             case .few: return dark ? "#FF9F0A" : "#B35900"
             case .empty: return dark ? "#FF453A" : "#D70015"
             case .suspended, .unknown: return dark ? "#8E8E93" : "#8A8A8E"

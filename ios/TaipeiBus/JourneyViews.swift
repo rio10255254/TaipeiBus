@@ -200,8 +200,9 @@ struct JourneyPlanningView: View {
                             Button(live.text("更改")) { edit(origin: false) }
                         } else {
                             Button { model.finishJourney(); dismiss() } label: {
-                                // A toolbar item carries its own glass on iOS 26, so this one stays a plain cross.
-                                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(Rectangle())
+                                // A toolbar item carries its own glass on iOS 26, so this one stays a plain cross. `Color.primary`:
+                                // `.primary` alone takes the theme colour in a toolbar, and an orange cross reads as a warning.
+                                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(Rectangle())
                             }.accessibilityLabel(AppText.text("關閉路線"))
                                 .accessibilityIdentifier("journey-close")
                         }
@@ -218,7 +219,7 @@ struct JourneyPlanningView: View {
                                     if model.purchases.hasPro { showingTripPreference = true } else { showingPro = true }
                                 }.accessibilityIdentifier("journey-preference-pro")
                                 Button(live.text("其他交通方式")) { planner.openAppleTransit() }
-                            } label: { Image(systemName: "ellipsis").foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                            } label: { Image(systemName: "ellipsis").foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(Rectangle()) }
                                 .accessibilityLabel(live.text("更多行程選項"))
                                 .accessibilityIdentifier("journey-plan-more")
                         }
@@ -2568,12 +2569,13 @@ private struct WaitingBannerContent: View {
                     let counts = wait.contains(where: \.isNumber)
                     Text(wait).liveFont(counts ? .title : .subheadline, weight: .bold, design: .rounded)
                         .monospacedDigit().multilineTextAlignment(large ? .leading : .trailing)
-                        .lineLimit(counts ? 1 : 2).minimumScaleFactor(counts ? 0.55 : 0.85)
+                        .lineLimit(counts ? 1 : 2).minimumScaleFactor(counts ? 0.55 : 0.85).fixedSize(horizontal: false, vertical: !counts)
                         .liveNumericText(wait, countsDown: true)
                         .accessibilityIdentifier("boarding-official-arrival")
-                    Text(ride.route.mode != .bus ? model.metroWaitSource(ride, at: date, brief: true) : boarding.source)
+                    let source = ride.route.mode != .bus ? model.metroWaitSource(ride, at: date, brief: true) : boarding.source
+                    if !source.isEmpty { Text(source)
                         .liveFont(.caption, weight: .semibold).lineLimit(1).minimumScaleFactor(0.75)
-                        .foregroundStyle((guide.estimateSeconds ?? -1) >= 0 ? Color(liveHex: "#6EE7A0") : Color.white.opacity(0.72))
+                        .foregroundStyle((guide.estimateSeconds ?? -1) >= 0 ? Color(liveHex: "#6EE7A0") : Color.white.opacity(0.72)) }
                 }.frame(width: large ? nil : live.language == .english ? 112 : 98, alignment: large ? .leading : .trailing).tripStageMatch("banner-figure")
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
@@ -2824,7 +2826,7 @@ struct MetroBoardingRows: View {
                             .accessibilityHint(model.isFollowingTrain(tracked.train.id) ? AppText.text("停止追蹤") : "")
                     }
                 } }
-                if showsSource { Text(model.metroWaitSource(ride, at: date)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
+                if showsSource, case let source = model.metroWaitSource(ride, at: date), !source.isEmpty { Text(source).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
             } else {
                 ForEach(Array(arrivals.prefix(3).enumerated()), id: \.offset) { index, arrival in
                     // The first one is the banner's own; here it is only the button that follows it.

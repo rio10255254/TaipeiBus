@@ -2273,9 +2273,9 @@ final class TransitAppModel: ObservableObject {
         if metroArrival(ride, at: date) != nil { return AppText.text("官方下一班列車") }
         if metroPlatformEstimate(ride, at: date) != nil { return brief ? AppText.text("進站推估") : AppText.text("依列車進站紀錄推估") }
         if timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date) != nil { return AppText.text("依時刻表") }
-        if brief { return AppText.text("班距推估") }
-        guard let headway = metroHeadway(ride, at: date) else { return AppText.text("依官方班距估計") }
-        return AppText.text("班距推估") + " · " + metroFrequencyLabel(headway)
+        // 「營運時間外」 is no estimate: nothing stands under it.
+        guard let headway = metroHeadway(ride, at: date) else { return "" }
+        return brief ? AppText.text("班距推估") : AppText.text("班距推估") + " · " + metroFrequencyLabel(headway)
     }
     /// A station departure row: the same order of evidence as a planned ride, for trains that go all the
     /// way to the row's own terminus. A train turning back at 北投 must not read as one arriving for 淡水.
