@@ -906,7 +906,7 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 90), .completed, description + String(describing: camera()))
     }
     func testRealWalkingRouteHasAccurateLocationAndVisibleOrangeOverlay() {
-        launch(["--test-language", "en", "--test-map-controls", "--preview-walking-guidance"])
+        launch(["--test-language", "en", "--test-map-controls", "--preview-walking-guidance", "--test-walk-at", "20,20,20,20,20"])
         wait("Verified pedestrian geometry and precise walking location are ready") {
             ($0["walkingActive"] as? Bool) == true && ($0["walkingAccuracyConfigured"] as? Bool) == true &&
             ($0["walkingPointCount"] as? Int ?? 0) > 4 && ($0["walkingAboveBuildings"] as? Bool) == true &&
@@ -917,6 +917,11 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
             XCTAssertEqual(camera()["walkingLineColor"] as? String, "#5AA2FF")
         }
         XCTAssertTrue(app.staticTexts["walking-live-status"].waitForExistence(timeout: 10))
+        // The corners come from the map service's own directions for this road.
+        let turn = app.staticTexts["walking-turn"]
+        XCTAssertTrue(turn.waitForExistence(timeout: 60), "The next corner of a real route is named")
+        print("REAL_TURN \(turn.label)")
+        XCTAssertNotNil(turn.label.range(of: "^[0-9.]+ k?m · .{2,}", options: .regularExpression), turn.label)
         capture("walking-orange-casing-real-road-and-readable-controls")
     }
     func testOcclusionTurnsCameraAndWaitingActionsRemainSeparate() {

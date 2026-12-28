@@ -2392,10 +2392,10 @@ struct JourneyGuideCard: View {
                                 Label(driven ? AppText.text("開車導航") : cycling ? live.text("看騎乘路線") : live.text("看步行路線"),
                                       systemImage: driven ? "car.fill" : cycling ? "bicycle" : "figure.walk")
                                     .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 50)
-                            }.buttonStyle(MapActionStyle(prominent: planner.stillWalking(at: index))).tripStageMatch("dock-secondary").accessibilityHint(cycling ? AppText.text("在地圖查看騎乘路線") : AppText.text("在目前地圖查看步行路線"))
+                            }.buttonStyle(MapActionStyle(prominent: planner.stillWalkingToDestination(at: index))).tripStageMatch("dock-secondary").accessibilityHint(cycling ? AppText.text("在地圖查看騎乘路線") : AppText.text("在目前地圖查看步行路線"))
                             Button { if !planner.started { planner.begin() }; planner.advance() } label: {
                                 Text(live.text("已抵達")).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
-                            }.buttonStyle(MapActionStyle(prominent: !planner.stillWalking(at: index))).tripStageMatch("dock-primary")
+                            }.buttonStyle(MapActionStyle(prominent: !planner.stillWalkingToDestination(at: index))).tripStageMatch("dock-primary")
                                 .accessibilityIdentifier("journey-arrive")
                         }.liveFont(.body, weight: .semibold)
                     }

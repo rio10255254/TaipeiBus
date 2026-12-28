@@ -576,6 +576,15 @@ final class JourneyPlannerModel: ObservableObject {
         return progress.remainingDistance > 80
     }
 
+    /// The same for the walk to the destination. Before the first place on it is known, nobody has arrived
+    /// at the end of a long walk either.
+    func stillWalkingToDestination(at index: Int) -> Bool {
+        guard walkingLegIndex == index, walkingProgress?.hasConfirmedProgress == true else {
+            return started && selected?.walks.indices.contains(index) == true && (selected?.walks[index].distance ?? 0) > 150
+        }
+        return stillWalking(at: index)
+    }
+
     /// `brief` leaves the minutes out, where the trip's own remaining time already stands above.
     func walkingStatus(at index: Int, brief: Bool = false) -> String? {
         guard walkingLegIndex == index else { return nil }
