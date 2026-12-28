@@ -1046,7 +1046,12 @@ final class StopFocusUsabilityTests: JourneyUsabilityTestBase {
         }
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertNotEqual(XCUIApplication(bundleIdentifier: "com.apple.Maps").state, .runningForeground)
-        XCTAssertTrue(app.staticTexts["station-walk-instruction"].exists)
+        // The banner names the next corner with its distance, or the way itself while there is no corner ahead.
+        let corner = app.staticTexts["walking-turn"]
+        if corner.exists {
+            print("REAL_TURN \(corner.label)")
+            XCTAssertNotNil(corner.label.range(of: "^[0-9.]+ k?m · .{2,}", options: .regularExpression), corner.label)
+        } else { XCTAssertTrue(app.staticTexts["station-walk-instruction"].exists) }
         capture("in-app-pedestrian-guidance-to-a-real-stop")
         button("station-walk-close").press(forDuration: 0.15)
         wait("Closing walking restores the original platform") { ($0["stationWalkActive"] as? Bool) == false && ($0["station"] as? String) == station }
