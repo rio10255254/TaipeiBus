@@ -191,20 +191,32 @@ class JourneyUsabilityTestBase: XCTestCase {
         button(id).coordinate(withNormalizedOffset: middle).tap()
         return answered()
     }
-    /// A drag across the map, made once more only when the touch log proves the simulator cancelled the
-    /// first: then the map never had a drag to answer. One that arrived is not repeated, whatever came of it.
+    /// A drag across the map, made once more only when the touch log proves the simulator kept the first
+    /// from the map. A drag the map was told of is never repeated, whatever came of it.
     func dragMap(from start: CGVector, to end: CGVector) {
         func drag() {
             app.coordinate(withNormalizedOffset: start).press(forDuration: 0.2,
                 thenDragTo: app.coordinate(withNormalizedOffset: end))
             RunLoop.current.run(until: Date().addingTimeInterval(1.5)) // The log is published 0.9 s after the touch.
+            print("DRAG_LOG \(app.staticTexts["touch-log"].label.suffix(900))")
         }
         drag()
-        print("DRAG_LOG \(app.staticTexts["touch-log"].label.suffix(900))")
-        guard touchWithdrawnBeforeArrival() else { return }
-        print("DRAG_WITHDRAWN_BY_SYSTEM"); capture("withdrawn-drag")
+        guard dragKeptFromTheMap() else { return }
+        print("DRAG_KEPT_BY_SYSTEM"); capture("drag-kept-by-system")
         drag()
-        print("DRAG_LOG \(app.staticTexts["touch-log"].label.suffix(900))")
+    }
+    /// Every touch first waits for the system to say it is not one of its own gestures. In a simulator just
+    /// started that answer can come after the finger has left: the gate is still undecided (0) as the touch
+    /// ends, the map's recognizers never report, and no code of the app has run.
+    private func dragKeptFromTheMap() -> Bool {
+        guard let data = app.staticTexts["touch-log"].label.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = value["entries"] as? [String],
+              let start = entries.lastIndex(where: { $0.contains(" touch") }) else { return false }
+        let touch = entries[start...]
+        guard !touch.contains(where: { $0.contains(" map told") || $0.contains(" action:") }),
+              let end = touch.first(where: { $0.contains(" phase3 ") || $0.contains(" phase4 ") }) else { return false }
+        return end.contains("_UISystemGestureGateGestureRecogni=0")
     }
     private func touchWithdrawnBeforeArrival() -> Bool {
         guard let data = app.staticTexts["touch-log"].label.data(using: .utf8),
