@@ -1115,14 +1115,19 @@ private struct JourneyWaitingActions: View {
                     .disabled(planner.selected?.verified != true || planner.selected?.walkIssue != nil)
                     .accessibilityIdentifier("journey-board")
             }
-            if let option = planner.selected, index == 0 {
-                if planner.checkingWalks { ProgressView().controlSize(.small) }
-                else if let walk = option.walks.first, let duration = walk.duration, duration >= 30 {
-                    Text(planner.walkingStatus(at: index) ?? walk.timeLabel).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("walking-live-status")
+            if let option = planner.selected, option.walks.indices.contains(index) {
+                let leg = option.walks[index]
+                // Between two rides the stage above already gives the minutes of the change.
+                if index == 0 {
+                    if planner.checkingWalks { ProgressView().controlSize(.small) }
+                    else if let duration = leg.duration, duration >= 30 {
+                        Text(planner.walkingStatus(at: index) ?? leg.timeLabel).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("walking-live-status")
+                    }
                 }
+                // Whatever turned the buttons off is said beside them, at a change as at the start.
                 if let issue = option.walkIssue { Text(live.text(issue)).liveFont(.caption).foregroundStyle(MapChrome.caution) }
-                if option.walks.first?.bike != nil {
-                    if let bike = option.walks.first?.bike { JourneyBikeStations(model: model, bike: bike, index: index, compact: true) }
+                if let bike = leg.bike {
+                    JourneyBikeStations(model: model, bike: bike, index: index, compact: true)
                     if let instruction = planner.cyclingInstruction(at: index) {
                         Text(instruction).liveFont(.caption, weight: .semibold).accessibilityIdentifier("cycling-live-instruction")
                     }
@@ -2688,6 +2693,8 @@ private struct RidingBannerContent: View {
         let large = dynamicTypeSize.isAccessibilitySize
         if ride.route.mode != .bus {
             let remaining = model.metroRemaining(ride, at: date)
+            // Marked and tapped as on a bus: the stop to get off at is the one thing not to miss.
+            let alightNext = remaining.stops.first?.id == ride.alighting.id
             VStack(alignment: .leading, spacing: 0) {
                 (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))) {
                     RouteBadge(name: ride.route.signName, tintName: ride.route.name).tripStageMatch("banner-lead")
@@ -2705,11 +2712,14 @@ private struct RidingBannerContent: View {
                     }.tripStageMatch("banner-figure")
                 }.padding(.horizontal, 16).padding(.vertical, 13)
                 BannerStrip {
-                    Image(systemName: ride.route.mode.symbol)
-                    Text(remaining.stops.first.map { AppText.text("下一站 · ") + $0.localizedName } ?? AppText.text("準備下車")).lineLimit(1)
+                    Image(systemName: ride.route.mode.symbol).foregroundStyle(alightNext ? Color(liveHex: "#FFD60A") : Color.white.opacity(0.8))
+                    Text(remaining.stops.first.map { (alightNext ? AppText.text("下一站下車 · ") : AppText.text("下一站 · ")) + $0.localizedName } ?? AppText.text("準備下車"))
+                        .fontWeight(alightNext ? .semibold : nil).lineLimit(1)
+                        .foregroundStyle(alightNext ? Color(liveHex: "#FFD60A") : Color.white.opacity(0.8))
                     Spacer(minLength: 0)
                 }
             }
+            .sensoryFeedback(.warning, trigger: alightNext) { _, new in new }
         } else {
         let bus = model.onboardVehicle(for: ride)
         let journey = bus.flatMap { model.metadata.journey(routeID: $0.routeID, direction: $0.direction) }

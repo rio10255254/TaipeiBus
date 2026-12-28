@@ -182,9 +182,12 @@ final class JourneyAssistantSession: ObservableObject {
                 }
                 // What the phone heard stays on screen while the server writes it down.
                 self.busy = true; self.source = heard; self.startedAt = Date(); self.activity = AppText.text("正在辨識你說的話…")
-                Task { @MainActor in
+                // Kept as the work under way, so 「取消」 also stops what comes back late.
+                self.operation?.cancel()
+                self.operation = Task { @MainActor in
                     let words = try? await CloudSpeech.transcribe(sound, language: .current, vocabulary: Array(hints.prefix(60)),
                                                                   timeout: cloudOnly ? 8 : 5)
+                    guard !Task.isCancelled else { return }
                     self.busy = false
                     if let words { return deliver(words, Array(([heard] + others).filter { $0 != words }.prefix(4))) }
                     guard !cloudOnly else {
@@ -752,8 +755,8 @@ struct AssistantInlineStatus: View {
             }
             .padding(12).background(Color(uiColor: .tertiarySystemFill), in: MapChrome.shape(.row))
             .accessibilityElement(children: .contain).accessibilityIdentifier("ai-inline-progress")
-        } else if let issue = speech.problem, !session.presented {
-            Text(issue).font(.footnote).foregroundStyle(.secondary)
+        } else if let issue = speech.problem ?? (session.forVoice || session.voiceActive ? nil : session.message), !session.presented {
+            Text(issue).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("ai-inline-problem")
         }
     }
 }
@@ -1235,6 +1238,8 @@ struct TripConditionsBar: View {
             DatePicker(arriving ? AppText.text("抵達時間") : AppText.text("出發時間"), selection: $chosen,
                        in: Date()...Date().addingTimeInterval(30 * 86_400))
                 .datePickerStyle(.graphical).padding()
+                // Trips run on Taiwan's clock, as the chip says, wherever the phone is.
+                .environment(\.timeZone, AssistantJourneyRequest.calendar.timeZone)
                 .navigationTitle(arriving ? AppText.text("抵達時間") : AppText.text("出發時間")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(AppText.text("取消")) { choosingTime = false } }

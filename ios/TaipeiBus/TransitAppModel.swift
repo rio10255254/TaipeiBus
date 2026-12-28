@@ -1226,8 +1226,9 @@ final class TransitAppModel: ObservableObject {
         alightReminder.onPermissionChange = { [weak self] in self?.synchronizeNavigationState() }
         alightReminder.onOpenJourney = { [weak self] in self?.resumeCurrentJourney() }
         alightReminder.onOpenCommute = { [weak self] id in
-            guard let self, !self.planner.started, let saved = self.commutes.journeys.first(where: { $0.id == id }) else { return }
-            self.previewSavedJourney(saved)
+            // As from the widget: the routes page opens at once and waits there for the first route.
+            guard let self, !self.planner.started, self.commutes.journeys.contains(where: { $0.id == id }) else { return }
+            self.pendingSavedJourneyID = id; self.openPendingSavedJourney()
         }
         location.onAuthorizationChange = { [weak self] in self?.objectWillChange.send(); self?.synchronizeNavigationState() }
         rideActivity.canPresentNotice = { [weak self] notice, state in
