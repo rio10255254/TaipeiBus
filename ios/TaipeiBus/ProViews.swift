@@ -58,7 +58,7 @@ struct ProPurchaseView: View {
                                     Text(plan.title).fontWeight(.semibold)
                                     if plan == .yearly, let saving = yearlySaving {
                                         Text(AppText.text("省 %@%%", saving)).font(.caption.weight(.bold)).foregroundStyle(.white)
-                                            .padding(.horizontal, 7).padding(.vertical, 3).background(Color.green, in: Capsule())
+                                            .padding(.horizontal, 7).padding(.vertical, 3).background(MapChrome.go, in: Capsule())
                                             .accessibilityIdentifier("pro-yearly-saving")
                                     }
                                     Spacer()
@@ -70,7 +70,7 @@ struct ProPurchaseView: View {
                                                     .font(.caption).foregroundStyle(.secondary)
                                             } else { Text(plan.period).font(.caption).foregroundStyle(.secondary) }
                                             if purchases.offersSevenDayTrial(plan) {
-                                                Text(AppText.text("先免費試用 7 天")).font(.caption).foregroundStyle(Brand.accent)
+                                                Text(AppText.text("先免費試用 7 天")).font(.caption).foregroundStyle(Color.accentColor)
                                             }
                                         }
                                     } else if purchases.loadingProducts { ProgressView() }

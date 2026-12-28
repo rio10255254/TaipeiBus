@@ -1042,14 +1042,14 @@ struct TripConditionsBar: View {
                         HStack(spacing: 6) {
                             Text("\(index + 1)").font(.caption.weight(.bold)).monospacedDigit()
                                 .frame(width: 22, height: 22)
-                                .background(Circle().fill(current ? Color.white : Color.accentColor))
+                                .background(Circle().fill(current ? Color.white : Color.accentFill))
                                 .foregroundStyle(current ? Color.accentColor : Color.white)
                             Text(stop.place?.localizedName ?? stop.name).font(.subheadline.weight(current ? .semibold : .regular)).lineLimit(1)
                             if stop.place == nil { Image(systemName: "questionmark.circle").font(.caption).foregroundStyle(.secondary) }
                         }
                         .padding(.leading, 6).padding(.trailing, 12).frame(minHeight: Metrics.chip)
                         .foregroundStyle(current ? Color.white : Color.primary)
-                        .background(current ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: Capsule())
+                        .background(current ? AnyShapeStyle(Color.accentFill) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -1206,7 +1206,7 @@ struct TripConditionsBar: View {
             trip != nil ? planner.wholeTripBikeIssue().map { AppText.text("沒有全程 YouBike 路線：%@", $0) } : nil,
         ].compactMap { $0 }
         if !warnings.isEmpty {
-            Text(warnings.joined(separator: "\n")).font(.caption).foregroundStyle(.orange)
+            Text(warnings.joined(separator: "\n")).font(.caption).foregroundStyle(MapChrome.caution)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("assistant-trip-bike-issue")
         }
         let leading = planner.options.first.flatMap { planner.duration($0, at: Date()) }
@@ -1219,7 +1219,7 @@ struct TripConditionsBar: View {
             // Between about 1:00 and 5:00 almost nothing runs; say so instead of leaving 待確認 unexplained.
             if (1..<5).contains(AssistantJourneyRequest.calendar.component(.hour, from: departure)), leading.map({ $0.unknownWaits > 0 }) ?? true {
                 Text(AppText.text("這個時段公車與捷運大多已停駛，時間無法確認；可以改晚一點出發。"))
-                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(MapChrome.caution).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("journey-night-note")
             }
             Text(AppText.text("依當天班表與班距估算，不含即時車況；時間到了再開始導航。"))
@@ -1607,7 +1607,7 @@ struct VoiceAssistantView: View {
         VStack(spacing: 6) {
             Button(action: primary) {
                 Text(title).font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
+                    .background(Color.accentFill, in: Capsule()).foregroundStyle(.white)
             }
             .buttonStyle(VoicePressStyle()).accessibilityIdentifier(id)
             Button { if let other { other() } else { session.typeInstead() } } label: {
@@ -1636,7 +1636,7 @@ struct VoiceAssistantView: View {
         } label: {
             VStack(spacing: 8) {
                 ZStack {
-                    Circle().fill(Color.accentColor).frame(width: 76, height: 76)
+                    Circle().fill(Color.accentFill).frame(width: 76, height: 76)
                         .shadow(color: Color.accentColor.opacity(0.45), radius: 14, y: 4)
                     if phase == .listening {
                         Image(systemName: "checkmark").font(.system(size: 28, weight: .bold)).foregroundStyle(.white)
@@ -2293,7 +2293,7 @@ struct VoiceGlowView: View {
                     .buttonStyle(VoicePressStyle()).foregroundStyle(.primary).accessibilityIdentifier(choices.secondaryID)
                     Button(action: choices.action) {
                         Text(choices.primary).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
+                            .background(Color.accentFill, in: Capsule()).foregroundStyle(.white)
                     }
                     .buttonStyle(VoicePressStyle()).accessibilityIdentifier(choices.id)
                 }
@@ -2321,7 +2321,7 @@ struct VoiceGlowView: View {
                     speech.finish()
                 } label: {
                     ZStack {
-                        Circle().fill(Color.accentColor).frame(width: 42, height: 42)
+                        Circle().fill(Color.accentFill).frame(width: 42, height: 42)
                         Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
                         SilenceRing(since: speech.silenceSince, length: speech.silenceLength).frame(width: 50, height: 50)
                     }

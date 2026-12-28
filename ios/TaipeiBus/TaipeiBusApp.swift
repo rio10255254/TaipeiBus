@@ -80,8 +80,8 @@ struct TaipeiBusApp: App {
                 .environment(\.liveSettings, model.presentationSettings)
                 .environment(\.locale, model.language.locale)
                 .modifier(AuditTextSize())
-                .accentColor(Color(liveHex: model.liveSettings.appearance.accentColor))
-                .tint(Color(liveHex: model.liveSettings.appearance.accentColor))
+                .accentColor(Color(accentInk: model.liveSettings.appearance.accentColor))
+                .tint(Color(accentInk: model.liveSettings.appearance.accentColor))
     }
 }
 

@@ -192,7 +192,7 @@ struct VoiceChatPanel: View {
             Button { if empty { writing = false; chat.talk() } else { send() } } label: {
                 Image(systemName: empty ? "mic.fill" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 44, height: 44).background(Color.accentColor, in: Circle())
+                    .frame(width: 44, height: 44).background(Color.accentFill, in: Circle())
             }
             .buttonStyle(PhonePressStyle())
             .accessibilityLabel(empty ? AppText.text("改用說的") : AppText.text("送出"))
@@ -305,7 +305,7 @@ struct VoiceChatPanel: View {
                 HStack(spacing: 8) {
                     Button { Haptics.selection(); chat.confirm(true) } label: {
                         Text(pending.question).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).accessibilityIdentifier("voice-chat-confirm")
+                    }.buttonStyle(.borderedProminent).tint(Color.accentFill).buttonBorderShape(.capsule).accessibilityIdentifier("voice-chat-confirm")
                     Button { Haptics.selection(); chat.confirm(false) } label: {
                         Text(AppText.text("先不要")).font(.subheadline).frame(minHeight: 44).padding(.horizontal, 6)
                     }.buttonStyle(.bordered).buttonBorderShape(.capsule)

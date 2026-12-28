@@ -17,6 +17,26 @@ extension UIColor {
         self.init(red: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,
                   blue: CGFloat(value & 255) / 255, alpha: 1)
     }
+    /// Contrast with white, as WCAG measures it.
+    private var contrastWithWhite: CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: nil)
+        func linear(_ value: CGFloat) -> CGFloat { value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        return 1.05 / (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) + 0.05)
+    }
+    /// The same colour deep enough to reach `contrast` with white. Orange turns towards red on the
+    /// way down, as the system's own high-contrast orange does, rather than into brown.
+    func deepened(toContrast contrast: CGFloat) -> UIColor {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+        guard getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil) else { return self }
+        var color = self
+        for _ in 0..<80 where color.contrastWithWhite < contrast {
+            if (0.066...0.14).contains(hue) { hue = max(0.066, hue - 0.0035) }
+            brightness *= 0.985
+            color = UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1)
+        }
+        return color
+    }
 }
 extension Color {
     /// One colour per hex value: a fresh dynamic UIColor never equals the last one, so tints and
@@ -30,8 +50,32 @@ extension Color {
         Color.liveHexColors[liveHex] = made
         self = made
     }
-    private static func dynamic(liveHex: String) -> Color {
-        Color(uiColor: UIColor { traits in
+    /// The theme colour for letters and symbols. Bright orange on the light sheets measured under 2:1,
+    /// lost in daylight; in light mode it deepens until it reads, in dark mode it stays as it is.
+    init(accentInk hex: String) {
+        self = Color.toned("ink:" + hex) { dark in dark ? nil : UIColor(liveHex: hex).deepened(toContrast: 5.2) }
+    }
+    /// The theme colour under white letters, in both modes.
+    init(accentFill hex: String) {
+        self = Color.toned("fill:" + hex) { _ in UIColor(liveHex: hex).deepened(toContrast: 3.2) }
+    }
+    /// The brand's own fill, for screens outside the remote appearance settings (the assistant).
+    static let accentFill = Color(accentFill: "#FF9500")
+    private static func toned(_ key: String, _ tone: @escaping (_ dark: Bool) -> UIColor?) -> Color {
+        liveHexLock.lock()
+        if let known = liveHexColors[key] { liveHexLock.unlock(); return known }
+        liveHexLock.unlock()
+        let bright = adaptive(liveHex: String(key.drop { $0 != "#" })), light = tone(false), dark = tone(true)
+        let made = Color(uiColor: UIColor { traits in
+            (traits.userInterfaceStyle == .dark ? dark : light) ?? bright.resolvedColor(with: traits)
+        })
+        liveHexLock.lock(); defer { liveHexLock.unlock() }
+        liveHexColors[key] = made
+        return made
+    }
+    private static func dynamic(liveHex: String) -> Color { Color(uiColor: adaptive(liveHex: liveHex)) }
+    private static func adaptive(liveHex: String) -> UIColor {
+        UIColor { traits in
             let base = UIColor(liveHex: liveHex)
             guard traits.userInterfaceStyle == .dark else { return base }
             if liveHex.uppercased() == "#007AFF" { return UIColor.systemBlue.resolvedColor(with: traits) }
@@ -39,7 +83,7 @@ extension Color {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             base.getRed(&r, green: &g, blue: &b, alpha: &a)
             return UIColor(red: r + (1-r)*0.18, green: g + (1-g)*0.18, blue: b + (1-b)*0.18, alpha: a)
-        })
+        }
     }
 }
 private struct LiveFontModifier: ViewModifier {
@@ -405,14 +449,15 @@ final class PulseRingView: UIView {
 }
 
 private struct NativeActionSurface: ViewModifier {
+    @Environment(\.liveSettings) private var live
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let prominent: Bool
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !reduceTransparency {
-            if prominent { content.buttonStyle(.glassProminent) }
+            if prominent { content.buttonStyle(.glassProminent).tint(Color(accentFill: live.appearance.accentColor)) }
             else { content.buttonStyle(.glass) }
         } else {
-            if prominent { content.buttonStyle(.borderedProminent) }
+            if prominent { content.buttonStyle(.borderedProminent).tint(Color(accentFill: live.appearance.accentColor)) }
             else { content.buttonStyle(.bordered) }
         }
     }
@@ -558,11 +603,12 @@ struct MapActionStyle: ButtonStyle {
     var prominent = false
     var tint: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
-        let color = tint ?? Color(liveHex: live.appearance.accentColor)
+        let color = tint ?? Color(accentInk: live.appearance.accentColor)
+        let fill = tint ?? Color(accentFill: live.appearance.accentColor)
         let reduced = InterfaceMotion.reduced(systemReduceMotion)
         return configuration.label
             .foregroundStyle(prominent ? Color.white : color)
-            .background(prominent ? AnyShapeStyle(color) : AnyShapeStyle(color.opacity(0.13)), in: Capsule())
+            .background(prominent ? AnyShapeStyle(fill) : AnyShapeStyle(fill.opacity(0.13)), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.42)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
@@ -579,14 +625,15 @@ struct MapTileStyle: ButtonStyle {
     var prominent = false
     var tint: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
-        let accent = tint ?? Color(liveHex: live.appearance.accentColor)
+        let accent = tint ?? Color(accentInk: live.appearance.accentColor)
+        let fill = tint ?? Color(accentFill: live.appearance.accentColor)
         let shape = live.shape(.row)
         let reduced = InterfaceMotion.reduced(systemReduceMotion)
         return configuration.label
             .labelStyle(.tile)
             .foregroundStyle(prominent ? Color.white : accent)
             .frame(maxWidth: .infinity, minHeight: 58)
-            .background(prominent ? AnyShapeStyle(accent) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: shape)
+            .background(prominent ? AnyShapeStyle(fill) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: shape)
             .contentShape(shape)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.42)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)

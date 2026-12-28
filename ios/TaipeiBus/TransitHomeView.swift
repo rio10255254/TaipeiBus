@@ -428,7 +428,7 @@ struct TransitHomeView: View {
 
     private var presentedMap: some View {
         mapContent
-        .tint(Color(liveHex: live.appearance.accentColor))
+        .tint(Color(accentInk: live.appearance.accentColor))
         .onPreferenceChange(MapBottomControlsHeightKey.self) { height in if height > 0, abs(height - bottomControlsHeight) > 0.5 { bottomControlsHeight = height } }
         .onPreferenceChange(InstructionBannerHeightKey.self) { height in if abs(height - bannerHeight) > 0.5 { bannerHeight = height } }
         .onChange(of: purchases.hasPro) { _,_ in model.applyPersonalPreferences() }
@@ -1002,7 +1002,7 @@ private struct HomeSearchRow: View {
     /// The search field and the round controls are one family of glass: as a selection shrinks
     /// the field and adds follow or close, the shapes flow into one another (iOS 26).
     @Namespace private var glassSpace
-    private var accent: Color { Color(liveHex: live.appearance.accentColor) }
+    private var accent: Color { Color(accentInk: live.appearance.accentColor) }
     /// The symbol with its name under it, as in a tab bar: a pin and a bent line alone did not say
     /// "stops" and "routes". The fixed 56-point circle keeps both at their design size.
     private func circle(_ symbol: String, _ title: String) -> some View {
@@ -1109,7 +1109,7 @@ private struct MapControlStack: View {
     /// The settings sheet grows out of the map button.
     let sheetSpace: Namespace.ID
     let showInformation: () -> Void
-    private var accent: Color { Color(liveHex: live.appearance.accentColor) }
+    private var accent: Color { Color(accentInk: live.appearance.accentColor) }
     var body: some View {
         // Each control keeps its own interactive glass, exactly as the 1.1.9
         // top bar did, without a shared glass container.
@@ -1152,7 +1152,7 @@ private struct MapLocationControl: View {
     @ObservedObject var model: TransitAppModel
     @ObservedObject var location: LocationService
     @State private var showsSettingsPrompt = false
-    private var accent: Color { Color(liveHex:live.appearance.accentColor) }
+    private var accent: Color { Color(accentInk: live.appearance.accentColor) }
     var body: some View {
                 // Without permission the button cannot follow anything; it offers Settings instead of
                 // turning orange as if the map were tracking the rider.
@@ -1423,7 +1423,7 @@ private struct TransitPanel: View {
                 Button { model.selectStation(station) } label: {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: model.favorites.contains(station.id) ? "star.fill" : model.recentStationIDs.contains(station.id) ? "clock" : station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill")
-                            .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : Color(liveHex: live.appearance.accentColor))
+                            .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : Color(accentInk: live.appearance.accentColor))
                             .liveFont(.title2).frame(width: 30)
                         VStack(alignment: .leading, spacing: 5) {
                             BilingualName(station).liveFont(.body, weight: .semibold)
@@ -1543,7 +1543,7 @@ private struct StationDetails: View {
     /// A vehicle at the platform stands out from the ones still minutes away.
     private func waitColor(_ row: StationArrival, label: String) -> Color {
         if [AppText.text("進站中"), AppText.text("即將進站")].contains(label) { return MapChrome.positive }
-        if let seconds = row.nextSeconds { return seconds <= 60 ? MapChrome.positive : Color(liveHex: live.appearance.accentColor) }
+        if let seconds = row.nextSeconds { return seconds <= 60 ? MapChrome.positive : Color(accentInk: live.appearance.accentColor) }
         return .secondary
     }
     /// Two metro services of one line toward the same terminus (頂埔 and 亞東醫院 trains both
@@ -1704,7 +1704,7 @@ private struct DepartureTimes: View {
                             Text(clock(minute)).monospacedDigit().fontWeight(minute == next.first ? .bold : .regular)
                                 .foregroundStyle(minute == next.first ? Color.white : minute < now ? Color.secondary : .primary)
                                 .padding(.horizontal, 10).frame(minHeight: 32)
-                                .background(minute == next.first ? Color(liveHex: live.appearance.accentColor) : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .background(minute == next.first ? Color(accentFill: live.appearance.accentColor) : Color(uiColor: .tertiarySystemFill), in: Capsule())
                         }
                     }
                 }
@@ -1929,9 +1929,9 @@ private struct VehicleDetails: View {
                     // How old the position is matters once it is no longer live.
                     Text(fresh ? status : status + " · " + AppText.text("%@ 秒前", age)).monospacedDigit().liveNumericText(status)
                 } icon: {
-                    Image(systemName: fresh ? "dot.radiowaves.left.and.right" : "exclamationmark.triangle.fill").foregroundStyle(fresh ? Color.green : Color.orange)
+                    Image(systemName: fresh ? "dot.radiowaves.left.and.right" : "exclamationmark.triangle.fill").foregroundStyle(fresh ? Color.green : MapChrome.caution)
                         .symbolSwap(fresh)
-                }.liveFont(.subheadline, weight: .semibold).foregroundStyle(fresh ? Color.primary : Color.orange)
+                }.liveFont(.subheadline, weight: .semibold).foregroundStyle(fresh ? Color.primary : MapChrome.caution)
             }
             if vehicle.localizedProvider != nil || vehicle.lowFloor {
                 HStack(spacing: 14) {
@@ -2012,7 +2012,7 @@ struct VehicleRow: View {
                     let reliable = vehicle.hasReliablePosition(at: timeline.date)
                     Group {
                         Text(reliable ? vehicle.speedLabel : vehicle.trackingIssue == .missing ? AppText.text("訊號暫缺") : vehicle.trackingIssue == .rejected ? AppText.text("確認中") : AppText.text("延遲"))
-                            .foregroundStyle(reliable ? Color.secondary : Color.orange)
+                            .foregroundStyle(reliable ? Color.secondary : MapChrome.caution)
                     }.liveFont(.subheadline).monospacedDigit()
                 }
                 Image(systemName: "chevron.right").liveFont(.caption).foregroundStyle(.tertiary)

@@ -98,7 +98,7 @@ struct CommuteHabitSettings: View {
                     Button {
                         if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
                     } label: {
-                        Label(AppText.text("通知未開啟，到設定開啟"), systemImage: "bell.slash").foregroundStyle(.orange)
+                        Label(AppText.text("通知未開啟，到設定開啟"), systemImage: "bell.slash").foregroundStyle(MapChrome.caution)
                     }.accessibilityIdentifier("commute-reminders-blocked")
                 }
             }

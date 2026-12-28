@@ -355,7 +355,7 @@ struct JourneyPlanningView: View {
             Button { edit(origin: true) } label: {
                 HStack(spacing: 12) {
                     Image(systemName: planner.usingLocation ? "location.fill" : "circle.fill")
-                        .foregroundStyle(Color(liveHex: live.appearance.accentColor)).frame(width: Metrics.icon)
+                        .foregroundStyle(Color(accentInk: live.appearance.accentColor)).frame(width: Metrics.icon)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(planner.origin?.localizedName ?? (location.requesting ? AppText.text("取得位置中") : AppText.text("選擇出發地")))
                             .liveFont(.subheadline, weight: .semibold).lineLimit(1)
@@ -506,7 +506,7 @@ struct JourneyPlanningView: View {
                         ForEach(live.quickDestinations, id: \.self) { name in
                             Button(name) { query = name; resolve(text: name) }.liveFont(.subheadline)
                                 .padding(.horizontal, 12 * CGFloat(live.appearance.spacingScale)).frame(minHeight: 44)
-                                .background(Color(liveHex: live.appearance.accentColor).opacity(0.08), in: Capsule())
+                                .background(Color(accentInk: live.appearance.accentColor).opacity(0.08), in: Capsule())
                         }
                     }.padding(.top, 8 * CGFloat(live.appearance.spacingScale))
                 }
@@ -519,7 +519,7 @@ struct JourneyPlanningView: View {
             ForEach(Array((search.places.isEmpty ? Array(search.suggestions.prefix(6)) : []).enumerated()), id: \.offset) { row, completion in
                 Button { resolvingRow = row; resolve(text: completion.title, completion: completion) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "mappin.circle").liveFont(.title2).foregroundStyle(Color(liveHex: live.appearance.accentColor)).frame(width: Metrics.icon)
+                        Image(systemName: "mappin.circle").liveFont(.title2).foregroundStyle(Color(accentInk: live.appearance.accentColor)).frame(width: Metrics.icon)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(completion.title).liveFont(.body, weight: .medium)
                             Text(completion.subtitle).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(1)
@@ -540,7 +540,7 @@ struct JourneyPlanningView: View {
                         choose(TravelPlace(name: station.name, address: station.localizedPlace, coordinate: station.coordinate, englishName: station.englishName))
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: station.mode.symbol).foregroundStyle(Color(liveHex: live.appearance.accentColor)).frame(width: 22)
+                            Image(systemName: station.mode.symbol).foregroundStyle(Color(accentInk: live.appearance.accentColor)).frame(width: 22)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(station.localizedBearing.isEmpty ? station.localizedName : station.localizedBearing).liveFont(.subheadline, weight: .medium)
                                 Text(station.address.isEmpty ? station.localizedName : station.mode.isTrain ? AppText.text(station.address) : station.address).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(2)
@@ -552,7 +552,7 @@ struct JourneyPlanningView: View {
                 }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: (group.stations.first { $0.mode != .bus } ?? group.stations[0]).mode.symbol).foregroundStyle(Color(liveHex: live.appearance.accentColor)).frame(width: 22)
+                        Image(systemName: (group.stations.first { $0.mode != .bus } ?? group.stations[0]).mode.symbol).foregroundStyle(Color(accentInk: live.appearance.accentColor)).frame(width: 22)
                         BilingualName(chinese: group.name, english: group.localizedName).liveFont(.body, weight: .medium).foregroundStyle(Color.primary)
                         Spacer(minLength: 4)
                         Text(AppText.text("%@ 處", group.stations.count)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
@@ -806,9 +806,9 @@ private struct BoardingVehicleRow: View {
                         Image(systemName: "scope")
                         Text(tracking ? AppText.text("追蹤中") : AppText.text("追蹤")).lineLimit(1).fixedSize()
                     }.liveFont(.caption, weight: .semibold)
-                        .foregroundStyle(tracking ? Color.white : Color(liveHex: live.appearance.accentColor))
+                        .foregroundStyle(tracking ? Color.white : Color(accentInk: live.appearance.accentColor))
                         .padding(.horizontal, 10).frame(minHeight: 30)
-                        .background(Color(liveHex: live.appearance.accentColor).opacity(tracking ? 1 : 0.12), in: Capsule())
+                        .background(Color(accentFill: live.appearance.accentColor).opacity(tracking ? 1 : 0.12), in: Capsule())
                         .symbolBounce(tracking)
                         .smoothChanges(tracking)
                 }
@@ -996,10 +996,21 @@ private struct JourneyDockHeader: View {
             Button(AppText.text("繼續導航"), role: .cancel) {}
         } message: { Text(AppText.text("行程資訊與下車提醒會一起停止。")) }
     }
-    private func summary(_ duration: JourneyDuration) -> String {
+    /// The time left and the arrival on one line, or each on its own: wrapped as one text,
+    /// 「抵達」 alone was left on the second line. The time zone is named where the trip is chosen.
+    @ViewBuilder private func summary(_ duration: JourneyDuration) -> some View {
         let total = planner.started ? duration.summaryLabel(remaining: true) : duration.label
-        // The time zone is named where the trip is chosen; here it only pushed the arrival onto a second line.
-        return total + " · " + duration.expectedArrivalLabel
+        let label = total + " · " + duration.expectedArrivalLabel
+        let spacious = dynamicTypeSize.isAccessibilitySize
+        ViewThatFits(in: .horizontal) {
+            summaryText(label, label: label).lineLimit(1)
+            summaryText(total + "\n" + duration.expectedArrivalLabel, label: label).lineLimit(spacious ? nil : 2)
+        }
+    }
+    private func summaryText(_ text: String, label: String) -> some View {
+        Text(text).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
+            .accessibilityLabel(label).accessibilityIdentifier("journey-total-duration")
+            .liveNumericText(label)
     }
     private var heading: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -1008,11 +1019,7 @@ private struct JourneyDockHeader: View {
                 if let option = planner.selected, !planner.arrived {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         if let duration = model.journeyDuration(option, at: timeline.date) {
-                            let label = summary(duration)
-                            Text(label)
-                                .liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit().lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                                .accessibilityIdentifier("journey-total-duration")
-                                .liveNumericText(label)
+                            summary(duration)
                         }
                     }
                 }
@@ -1384,7 +1391,7 @@ struct JourneyOptionsView: View {
                             if let morning {
                                 Button { model.setJourneyDeparture(morning) } label: {
                                     Label(AppText.text("改為早上 6:00 出發"), systemImage: "sunrise").frame(minHeight: 44)
-                                }.buttonStyle(.borderedProminent).accessibilityIdentifier("journey-plan-first-service")
+                                }.buttonStyle(.borderedProminent).tint(Color(accentFill: live.appearance.accentColor)).accessibilityIdentifier("journey-plan-first-service")
                             }
                             ViewThatFits {
                                 HStack(spacing: 10) { emptyOptionActions }
@@ -1563,7 +1570,7 @@ struct JourneyOptionsView: View {
         Button { planner.select(option); showSteps() } label: {
             Text(AppText.text("預覽")).liveFont(.body, weight: .bold).lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 46)
-                .foregroundStyle(.white).background(Color(liveHex: live.appearance.accentColor), in: live.shape(.row))
+                .foregroundStyle(.white).background(Color(accentFill: live.appearance.accentColor), in: live.shape(.row))
                 .contentShape(live.shape(.row))
         }.buttonStyle(PhonePressStyle())
             .disabled(!option.verified).opacity(option.verified ? 1 : 0.42)
@@ -1639,7 +1646,8 @@ struct JourneyOptionsView: View {
                 if option.cycles { Image(systemName: "bicycle") }
                 name
                 if let better { BetterRouteTag(gain: better.gain).layoutPriority(1) }
-                else if let label = planner.shownLabel(option) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
+                // The bicycle and the name already say 「騎 YouBike」 or 「步行即可」; the line has no room to say it twice.
+                else if let label = planner.shownLabel(option), !["騎 YouBike", "步行即可", "YouBike 接駁"].contains(label) { Text(live.text(label)).foregroundStyle(MapChrome.secondaryText) }
             }.liveFont(.footnote).lineLimit(spacious ? nil : 1)
             if let later { Text(later).liveFont(.footnote, weight: .semibold).monospacedDigit().lineLimit(spacious ? nil : 1).minimumScaleFactor(0.8) }
         }
@@ -1674,7 +1682,7 @@ struct JourneyOptionsView: View {
             HStack(spacing: 12) {
                 summary(option, at: date, compact: false).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: option.id == planner.selectedID ? "checkmark.circle.fill" : "chevron.right")
-                    .foregroundStyle(option.id == planner.selectedID ? Color(liveHex: live.appearance.accentColor) : Color.secondary)
+                    .foregroundStyle(option.id == planner.selectedID ? Color(accentInk: live.appearance.accentColor) : Color.secondary)
                     .symbolSwap(option.id == planner.selectedID)
             }.padding(.vertical, 14).contentShape(Rectangle())
         }.buttonStyle(RowPressStyle()).foregroundStyle(.primary)
@@ -1745,7 +1753,7 @@ struct JourneyOptionsView: View {
             // A carousel page has room for one remark; a disruption matters more than the trade-off.
             if promoted != nil, !compact || spacious || model.noticeWarning(option) == nil {
                 Text(AppText.text("已換成更好的路線")).liveFont(.footnote, weight: .semibold)
-                    .foregroundStyle(Color(liveHex: live.appearance.accentColor)).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.85)
+                    .foregroundStyle(Color(accentInk: live.appearance.accentColor)).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.85)
                     .transition(.opacity)
             } else if let reason = planner.optionReasons[option.id], !compact || spacious || (model.noticeWarning(option) == nil && option.trip?.trainFamily == nil) {
                 Text(reason).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.85)
