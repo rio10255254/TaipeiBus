@@ -63,6 +63,8 @@ public struct JourneyChoice: Sendable {
     public let expense: Double
     /// Rides a coach from city to city: the slow and cheap way, weighed against a train's fare as well as its time.
     public let coach: Bool
+    /// The line of that coach. The same coach reached by another feeder bus is hardly another choice.
+    public let trunk: String?
     /// Needs a car or taxi for a part of the way.
     public let drives: Bool
     /// Time at home before setting out, counted in `elapsed`: hours for a trip of the next morning.
@@ -70,8 +72,8 @@ public struct JourneyChoice: Sendable {
     public init(id: String, group: String, elapsed: Double, walking: Double, waiting: Double,
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
-                fare: Int? = nil, expense: Double = 0, coach: Bool = false, drives: Bool = false, idle: Double = 0) {
-        self.coach = coach; self.drives = drives; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
+                fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, drives: Bool = false, idle: Double = 0) {
+        self.coach = coach; self.trunk = trunk; self.drives = drives; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
         self.transitLed = transitLed
@@ -203,7 +205,9 @@ public enum JourneyChoiceRanking {
             guard let choice, !result.contains(where: {
                 $0.id == choice.id || ($0.group == choice.group && abs($0.elapsed - choice.elapsed) <= 60 &&
                     abs($0.walking - choice.walking) <= 120 && $0.rentals == choice.rentals &&
-                    $0.unknownWaits == choice.unknownWaits && abs($0.supplyRisk - choice.supplyRisk) <= 30)
+                    $0.unknownWaits == choice.unknownWaits && abs($0.supplyRisk - choice.supplyRisk) <= 30) ||
+                    ($0.trunk != nil && $0.trunk == choice.trunk && $0.rentals <= choice.rentals && $0.unknownWaits <= choice.unknownWaits &&
+                    choice.transfers >= $0.transfers && choice.elapsed > $0.elapsed - 300 && choice.walking > $0.walking - 300)
             }) else { return }
             result.append(choice)
         }

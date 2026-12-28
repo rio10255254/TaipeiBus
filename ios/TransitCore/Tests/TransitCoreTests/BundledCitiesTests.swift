@@ -56,6 +56,16 @@ final class BundledCitiesTests: XCTestCase {
         XCTAssertEqual(FareTable.shared.estimate(harbour.rides, metadata: value, pass: true)?.total, 0)
         XCTAssertNil(FareTable.shared.estimate(harbour.rides, metadata: value))
     }
+    /// 「末班已過」 at every stop past midnight: the first buses of the morning are the answer, not nothing.
+    func testPastTheLastBusTheMorningIsPlanned() throws {
+        let value = try Self.circle.get(), planner = MultimodalPlanner(metadata: value), night = at("2026-12-29T00:12")
+        var gone: [String: Int] = [:]
+        for stop in value.stops.values where stop.mode == .bus { gone["\(value.routes[stop.routeID]?.parentID ?? stop.routeID):\(stop.id)"] = -3 }
+        let feed = EstimateFeed(seconds: gone, updatedAt: night)
+        let trips = planner.plan(from: Coordinate(latitude: 25.1318, longitude: 121.7397), to: Coordinate(latitude: 25.1405, longitude: 121.7950), estimates: feed, at: night)
+        let best = try XCTUnwrap(trips.first), timing = JourneyDuration(assessment: TripRanking.assessment(best, estimates: feed, at: night), riding: best.rideSeconds)
+        XCTAssertGreaterThan(timing.morningSeconds, 3 * 3_600); XCTAssertLessThan(timing.tripSeconds, 75 * 60)
+    }
     /// Every timetable the regions name is in the app, whole and running on a weekday.
     func testEveryCountysTimetableShips() throws {
         var kept: [String: TransitMetadata] = [:]

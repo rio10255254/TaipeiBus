@@ -223,6 +223,7 @@ public enum TripRanking {
         let held = heldSeconds(trip, at: date, walkingDurations: walkingDurations ?? [], ridingDurations: ridingDurations)
         guard held > 0 else {
             let value = assessed(date, estimates, departures)
+            if value.unavailable, trip.forTheMorning, let morning = inTheMorning(from: date, { assessed($0, .init(), []) }) { return morning }
             // The same for a city trip that would wait hours at a transfer: set out later, if that arrives as early.
             guard !trip.rides.contains(where: { $0.train != nil }), !value.unavailable,
                   let wait = value.waits.dropFirst().filter({ $0.evidence != .unknown }).map(\.seconds).max(), wait >= longWait else { return value }
@@ -245,6 +246,22 @@ public enum TripRanking {
             if held - seconds > 7_200 { break }
         }
         return assessed(date, .init(), [])
+    }
+    /// A trip planned for the first bus of the morning, asked for at night: 「末班已過」 is about tonight. It is timed on the
+    /// morning's timetable, from five minutes before that bus. Nil when nobody publishes when it comes.
+    private static func inTheMorning(from date: Date, _ assessed: (Date) -> TripAssessment) -> TripAssessment? {
+        let now = BusServiceWindow.secondsOfDay(at: date), day = 14_400.0
+        guard Night.late(at: date) else { return nil }
+        let begins = now < day ? day - now : now < 43_200 ? 0 : 86_400 + day - now
+        let first = assessed(date.addingTimeInterval(begins))
+        guard !first.unavailable, let wait = first.waits.first, wait.evidence != .unknown else { return nil }
+        for margin in [firstRideMargin, 600] {
+            let seconds = begins + (max(0, wait.seconds - margin) / 60).rounded(.down) * 60
+            guard seconds > 0 else { return first }
+            let value = assessed(date.addingTimeInterval(seconds))
+            if !value.unavailable, let wait = value.waits.first, wait.seconds < shortestHold { return value.held(seconds, from: date) }
+        }
+        return nil
     }
     private static func assessedNow(_ trip: TransitTrip, estimates: EstimateFeed, at date: Date, preferences: LiveSettings.Planning,
                                     walkingDurations: [Double?]?, ridingDurations: [Double]?, ridingSpreads: [Double]?, cyclingSeconds: Double?,

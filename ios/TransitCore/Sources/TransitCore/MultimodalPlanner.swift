@@ -389,21 +389,29 @@ public struct MultimodalPlanner: Sendable {
         // Once the metro has closed, its first trains of the morning: planned as of then, and timed from now.
         func byMetro(_ trip: TransitTrip) -> Bool { trip.rides.contains { $0.route.mode != .bus } }
         guard !Task.isCancelled else { return trips }
-        let openings = metadata.metro.morningOpenings(near: origin, within: 5_000, at: date)
+        var openings = metadata.metro.morningOpenings(near: origin, within: 5_000, at: date)
+        // When nothing runs any more tonight, the first buses count as much as the first metro, also far from any metro.
+        let nothing = trips.isEmpty && TripRanking.Night.late(at: date)
+        if nothing, openings.isEmpty {
+            let now = BusServiceWindow.secondsOfDay(at: date), midnight = date.addingTimeInterval(now < 43_200 ? -now : 86_400 - now)
+            openings = [5.0, 6.5].map { midnight.addingTimeInterval($0 * 3_600) }.filter { $0 > date }
+        }
         // Lines open at different times: before the last of them has, one that runs already does not settle the matter.
         guard let first = openings.first, !trips.contains(where: byMetro) || first.timeIntervalSince(date) <= 5_400 else { return trips }
         // The first line to open may be no use for this trip, which then starts with a wait for the next.
         var found: [TransitTrip] = []
         for opening in openings.prefix(3) {
-            let next = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, at: opening).filter(byMetro)
+            let next = planned(from: origin, to: destination, maximumWalk: maximumWalk, limit: limit, preferences: preferences, at: opening).filter { nothing || byMetro($0) }
                 .filter { !$0.rides.dropFirst().contains { $0.boarding.coordinate.distance(to: origin) < 300 } }
             if !next.isEmpty { found = next }
             if let best = TripRanking.recommended(next, estimates: .init(), at: opening, limit: 1).first,
                TripRanking.assessment(best, estimates: .init(), at: opening).waitingSeconds <= 1_200 { break }
         }
         let morning = found.map { trip in
+                // Behind a first bus, the metro is met in the morning, on the service planned for then.
+                let bus = trip.rides.first?.route.mode == .bus
                 var timed = trip.replacingRides(trip.rides.map { ride in
-                    guard ride.route.mode != .bus else { return ride }
+                    guard ride.route.mode != .bus, !bus else { return ride }
                     var ride = ride
                     ride.railService = metadata.metro.combinedService(routeID: ride.route.id, direction: ride.direction,
                         from: ride.boarding.stationID, to: ride.alighting.stationID, at: date)
