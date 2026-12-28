@@ -908,7 +908,7 @@ private struct MapPlaceCard: View {
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(Color(liveHex: colorScheme == .dark ? category?.darkHex ?? "#A7B3C6" : category?.hex ?? "#6E7C91")))
             VStack(alignment: .leading, spacing: 2) {
-                Text(place.localizedName).liveFont(.headline, weight: .semibold).lineLimit(1)
+                Text(place.localizedName).liveFont(.headline, weight: .semibold).lineLimit(2).minimumScaleFactor(0.85)
                 Text([category.map { live.text(Self.categoryNames[$0.name] ?? "地點") } ?? live.text("地點"),
                       distance.map { distanceLabel($0) }].compactMap { $0 }.joined(separator: " · "))
                     .liveFont(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -1346,7 +1346,7 @@ private struct TransitPanel: View {
                 }
                 if !model.query.isEmpty {
                     Button { model.query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Color.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                     }.accessibilityLabel(live.text("清除搜尋"))
                         .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 }
@@ -1423,7 +1423,7 @@ private struct TransitPanel: View {
                 Button { model.selectStation(station) } label: {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: model.favorites.contains(station.id) ? "star.fill" : model.recentStationIDs.contains(station.id) ? "clock" : station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill")
-                            .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : Color(accentInk: live.appearance.accentColor))
+                            .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : model.recentStationIDs.contains(station.id) || station.mode.isTrain ? Color(accentInk: live.appearance.accentColor) : Color(accentFill: live.appearance.accentColor))
                             .liveFont(.title2).frame(width: 30)
                         VStack(alignment: .leading, spacing: 5) {
                             BilingualName(station).liveFont(.body, weight: .semibold)
@@ -1901,7 +1901,7 @@ private struct VehicleDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text(AppText.text("往 %@", vehicle.localizedDestination)).liveFont(.headline)
+            if vehicle.destination != "方向未提供" { Text(AppText.text("往 %@", vehicle.localizedDestination)).liveFont(.headline) }
             if !model.planner.started, let next = model.upcomingStops.first {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -2005,7 +2005,7 @@ struct VehicleRow: View {
                 Image(systemName: "bus.fill").foregroundStyle(.secondary).liveFont(.title3).frame(width: 30)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(vehicle.plate).liveFont(.body, weight: .semibold).monospaced()
-                    Text(AppText.text("%@ · 往 %@", vehicle.localizedRouteName, vehicle.localizedDestination)).liveFont(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    Text(vehicle.destination == "方向未提供" ? vehicle.localizedRouteName : AppText.text("%@ · 往 %@", vehicle.localizedRouteName, vehicle.localizedDestination)).liveFont(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 6)
                 TimelineView(.periodic(from: .now, by: 15)) { timeline in

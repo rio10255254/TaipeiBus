@@ -34,8 +34,10 @@ struct ProPurchaseView: View {
                     // Everything Pro adds at a glance; the details follow below the purchase button.
                     LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],alignment:.leading,spacing:8) {
                         ForEach(Self.benefits,id:\.title) { item in
-                            Label { Text(AppText.text(item.title)).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8) }
-                                icon: { SettingsIcon(symbol:item.symbol,color:item.color) }
+                            HStack(spacing:10) {
+                                SettingsIcon(symbol:item.symbol,color:item.color)
+                                Text(AppText.text(item.title)).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+                            }
                                 .frame(maxWidth:.infinity,minHeight:40,alignment:.leading).padding(.horizontal,12)
                                 .background(Color(uiColor:.secondarySystemGroupedBackground),in:live.shape(.row))
                         }
@@ -118,7 +120,7 @@ struct ProPurchaseView: View {
                         VStack(alignment:.leading,spacing:16) {
                             ForEach(Self.benefits,id:\.title) { item in benefit(item.symbol,color:item.color,title:item.title,detail:item.detail) }
                         }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,14)
-                    } label: { Text(AppText.text("各項功能說明")).font(.headline).foregroundStyle(.primary).frame(minHeight:44) }
+                    } label: { Text(AppText.text("各項功能說明")).font(.headline).foregroundStyle(Color.primary).frame(minHeight:44) }
                         .accessibilityIdentifier("pro-benefit-details")
                     HStack(spacing:20) {
                         Button(AppText.text("恢復購買")) { Task { await purchases.restore() } }

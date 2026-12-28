@@ -920,6 +920,14 @@ private struct OnboardStopsView: View {
     }
 }
 
+/// On iOS 26 a half-height sheet is glass, and the trip card's buttons showed through the plates to
+/// choose from. Earlier systems have a solid sheet of their own.
+private struct OpaqueSheet: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content.presentationBackground(Color(uiColor: .systemGroupedBackground)) } else { content }
+    }
+}
+
 private struct BoardedVehiclePicker: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.liveSettings) private var live
@@ -942,7 +950,7 @@ private struct BoardedVehiclePicker: View {
                             Haptics.selection(); model.confirmBoardedVehicle(approach.vehicle, ride: ride); dismiss()
                         } label: {
                             HStack {
-                                Text(approach.vehicle.plate).monospaced()
+                                Text(approach.vehicle.plate).monospaced().foregroundStyle(Color.primary)
                                 Spacer()
                                 if model.onboardPlate(for: ride) == approach.vehicle.plate { Image(systemName: "checkmark") }
                             }.frame(minHeight: 40)
@@ -952,6 +960,7 @@ private struct BoardedVehiclePicker: View {
             }.navigationTitle(AppText.text("搭乘車牌")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppText.text("取消")) { dismiss() } } }
         }.presentationDetents([.medium, .large])
+            .modifier(OpaqueSheet())
             .sheet(isPresented: $showingScanner) {
                 BoardingPlateScanner(model: model, ride: ride) { bus in
                     Haptics.selection(); model.confirmBoardedVehicle(bus, ride: ride)
@@ -2307,7 +2316,7 @@ struct JourneyGuideCard: View {
             } else {
             Button { chooseVehicle = true } label: {
                 Label(model.onboardPlate(for: ride) ?? AppText.text("選擇搭乘車牌"), systemImage: "bus")
-                    .liveFont(.subheadline, weight: .semibold).monospaced().lineLimit(1).minimumScaleFactor(0.8)
+                    .liveFont(.subheadline, weight: .semibold).monospaced(model.onboardPlate(for: ride) != nil).lineLimit(1).minimumScaleFactor(0.8)
                     .padding(.horizontal, 14).frame(minHeight: 44)
             }.buttonStyle(MapActionStyle()).accessibilityIdentifier("journey-onboard-vehicle")
             if let bus = model.onboardVehicle(for: ride) {
@@ -2517,6 +2526,8 @@ struct BannerStrip<Content: View>: View {
                 .padding(.horizontal, 16).padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Stacked at the largest text sizes, a spacer inside grew into an empty band.
+        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
     }
 }
 
@@ -2679,7 +2690,7 @@ private struct BannerTitle: View {
                                 Text(part).lineLimit(1)
                                 VStack(alignment: .leading, spacing: 0) {
                                     ForEach(Array(Self.signLines(part).enumerated()), id: \.offset) { _, line in
-                                        Text(line).lineLimit(large ? 3 : 1).minimumScaleFactor(0.75)
+                                        Text(line).lineLimit(large ? 3 : line.unicodeScalars.contains(where: \.properties.isIdeographic) ? 1 : 2).minimumScaleFactor(0.75)
                                     }
                                 }
                             }

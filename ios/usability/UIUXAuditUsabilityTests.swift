@@ -484,6 +484,8 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         for _ in 0..<3 where english.exists && !english.isHittable { app.swipeDown(); settle(0.5) }
         if english.waitForExistence(timeout: 5) {
             english.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); settle(2)
+            // A tap on the list while it still glides only stops it.
+            if english.value as? String != "1" { english.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); settle(2) }
             review("audit-08j-settings-in-english")
             english.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); settle(2)
             note("language switched back", true, english.value as? String ?? "")

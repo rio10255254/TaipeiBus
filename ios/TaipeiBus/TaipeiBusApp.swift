@@ -82,6 +82,8 @@ struct TaipeiBusApp: App {
                 .modifier(AuditTextSize())
                 .accentColor(Color(accentInk: model.liveSettings.appearance.accentColor))
                 .tint(Color(accentInk: model.liveSettings.appearance.accentColor))
+                // A switch is a filled shape: in the colour for letters it turned brown.
+                .toggleStyle(SwitchToggleStyle(tint: Color(accentFill: model.liveSettings.appearance.accentColor)))
     }
 }
 
