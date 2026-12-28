@@ -2582,11 +2582,19 @@ final class TransitAppModel: ObservableObject {
                 guard let self else { return }
                 await planner.prepareWalkingPreview()
                 if planner.selected != nil { showWalkOnMap(0) }
-                // Walks to the places named in metres along the path, a few seconds at each.
+                // Walks to the places named in metres along the path, in steps a rider could take, and waits at each.
                 guard let stops = value(after: "--test-turns") ?? value(after: "--test-walk-at"), let road = planner.selected?.walks.first?.road else { return }
+                var walked = 0.0
                 for meters in stops.split(separator: ",").compactMap({ Double($0) }) {
-                    location.pinForTest(road.sample(fraction: meters / road.length).0)
-                    try? await Task.sleep(for: .seconds(14))
+                    while walked < meters {
+                        walked = min(meters, walked + 40)
+                        location.pinForTest(road.sample(fraction: walked / road.length).0)
+                        try? await Task.sleep(for: .seconds(3))
+                    }
+                    for _ in 0..<4 {
+                        try? await Task.sleep(for: .seconds(4))
+                        location.pinForTest(road.sample(fraction: walked / road.length).0)
+                    }
                 }
             }
             return

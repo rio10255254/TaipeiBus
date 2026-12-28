@@ -135,12 +135,12 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     }
     /// Walking to a place said only 「走到…」 while the corner to take was known.
     func testTheNextCornerLeadsTheWalk() {
-        launch(["--preview-walking-guidance","--test-turns","60,60,60,260,260,640,640,640","--test-map-controls"])
+        launch(["--preview-walking-guidance","--test-turns","60,260,640","--test-map-controls"])
         let turn = app.staticTexts["walking-turn"]
         func shows(_ words: String) -> Bool { turn.exists && turn.label.contains(words) }
-        XCTAssertTrue(turn.waitForExistence(timeout:120))
+        let first = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in shows("140 m") }, object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[first],timeout:120), .completed, turn.exists ? turn.label : "no corner")
         XCTAssertTrue(shows("右轉到長春路"), turn.label)
-        XCTAssertTrue(shows("140 m"), turn.label)
         XCTAssertEqual(camera()["walkingAboveBuildings"] as? Bool, true)
         XCTAssertTrue(app.staticTexts["walking-live-status"].label.contains("640 m"), app.staticTexts["walking-live-status"].label)
         XCTAssertTrue(button("journey-arrive").isHittable)

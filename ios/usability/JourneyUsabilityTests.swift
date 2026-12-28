@@ -906,7 +906,7 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 90), .completed, description + String(describing: camera()))
     }
     func testRealWalkingRouteHasAccurateLocationAndVisibleOrangeOverlay() {
-        launch(["--test-language", "en", "--test-map-controls", "--preview-walking-guidance", "--test-walk-at", "20,20,20,20,20"])
+        launch(["--test-language", "en", "--test-map-controls", "--preview-walking-guidance", "--test-walk-at", "20"])
         wait("Verified pedestrian geometry and precise walking location are ready") {
             ($0["walkingActive"] as? Bool) == true && ($0["walkingAccuracyConfigured"] as? Bool) == true &&
             ($0["walkingPointCount"] as? Int ?? 0) > 4 && ($0["walkingAboveBuildings"] as? Bool) == true &&
