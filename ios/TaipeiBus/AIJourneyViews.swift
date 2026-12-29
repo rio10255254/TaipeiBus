@@ -732,7 +732,9 @@ struct AssistantInlineStatus: View {
             .accessibilityIdentifier("ai-inline-preparing")
         } else if speech.listening, !session.presented {
             HStack(spacing: 12) {
-                Image(systemName: "waveform").foregroundStyle(.tint).symbolEffect(.variableColor.iterative)
+                ContinuousMotion { running in
+                    Image(systemName: "waveform").foregroundStyle(.tint).symbolEffect(.pulse, options: .repeating, isActive: running)
+                }
                 Text(speech.transcript.isEmpty ? AppText.text("請說出要去哪裡…") : speech.transcript)
                     .font(.subheadline).lineLimit(3)
                 Spacer(minLength: 0)
@@ -1820,8 +1822,9 @@ struct VoiceOrb: View {
                 Image(systemName: symbol)
                     .font(.system(size: side * (compact ? 0.24 : 0.13), weight: .semibold))
                     .foregroundStyle(.white)
-                    .symbolEffect(.variableColor.iterative, options: .repeating, isActive: mood == .listening && !reduceMotion)
-                    .symbolEffect(.pulse, options: .repeating, isActive: mood == .thinking && !reduceMotion)
+                    // A pulse and not the variable colour: on iOS 26 that one kept the main thread at 5% for as
+                    // long as it ran. It rests with the discs when the phone saves power.
+                    .symbolEffect(.pulse, options: .repeating, isActive: turning && (mood == .listening || mood == .thinking))
                     .symbolEffect(.bounce, value: mood == .done)
                     .contentTransition(.symbolEffect(.replace))
             }

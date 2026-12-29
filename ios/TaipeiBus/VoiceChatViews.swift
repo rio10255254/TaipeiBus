@@ -203,10 +203,12 @@ struct VoiceChatPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: status.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
-                    .symbolEffect(.variableColor.iterative, isActive: chat.phase == .listening || chat.phase == .thinking)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 22)
+                ContinuousMotion { running in
+                    Image(systemName: status.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                        .symbolEffect(.pulse, options: .repeating, isActive: running && (chat.phase == .listening || chat.phase == .thinking))
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .frame(width: 22)
                 Text(status.text).font(.subheadline.weight(.semibold))
                     .contentTransition(.opacity)
                 Spacer(minLength: 4)

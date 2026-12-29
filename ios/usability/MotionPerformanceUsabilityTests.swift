@@ -75,6 +75,9 @@ final class MotionPerformanceUsabilityTests: JourneyUsabilityTestBase {
         // thread no more than holding still does, within measurement noise.
         for row in rows where ["pulse", "symbols", "orb", "orb-large", "glow", "preview"].contains(row["component"] as? String) {
             XCTAssertLessThanOrEqual(row["main_cpu_extra_pct"] as? Double ?? 99, 1.5, "\(row)")
+            // Held still, nothing goes on in the background: an effect that ignores the rest cost 5% in both
+            // runs, and only the noise of the difference ever showed it.
+            XCTAssertLessThanOrEqual((row["still"] as? [String: Any])?["main_cpu_pct"] as? Double ?? 99, 4, "\(row)")
         }
     }
 
