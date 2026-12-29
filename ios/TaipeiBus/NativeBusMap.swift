@@ -312,6 +312,12 @@ struct NativeBusMap: UIViewRepresentable {
 #endif
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installMetro(style)
+            places.travelling = { [weak self] in
+                guard let self else { return false }
+                let planner = self.model.planner
+                return (planner.selected != nil && !planner.arrived) || self.model.stationWalk.isActive
+                    || self.model.selectedRouteID != nil || self.model.selectedVehicleID != nil
+            }
             places.install(map: mapView, style: style)
 #if DEBUG
             // A fixed view for the usability pictures: 「--preview-camera 23.7,120.9,7」.
@@ -2614,6 +2620,9 @@ private final class ViewportPlaceRenderer {
     private var lastPitch = -1.0
     private var lastInset = UIEdgeInsets.zero
     private var unpublished = false
+    /// Whether a trip, a route or a bus is what the map is showing: shops then step aside, landmarks stay.
+    var travelling: () -> Bool = { false }
+    private var lastTravelling = false
     var interacting = false
     var flying = false
     var dataReady = false
@@ -2633,7 +2642,7 @@ private final class ViewportPlaceRenderer {
         ["bounded": source != nil, "count": count, "ringCount": ringCount, "candidateCount": candidates, "queries": queries,
          "cacheReuses": reuses, "queryMs": lastQueryMs, "maxQueryMs": maxQueryMs,
          "deferred": deferred, "interacting": interacting, "flying": flying, "ready": dataReady,
-         "band": cacheBand, "sourceCount": sourceCount, "budget": PlaceLabelBudget.maximum]
+         "travelling": lastTravelling, "band": cacheBand, "sourceCount": sourceCount, "budget": PlaceLabelBudget.maximum]
     }
     func install(map: MLNMapView, style: MLNStyle) {
         stop(); self.map = map; source = style.source(withIdentifier: "viewport-places") as? MLNShapeSource
@@ -2671,7 +2680,7 @@ private final class ViewportPlaceRenderer {
         let scale = 40_075_016.0 * cos(center.latitude * .pi / 180) / (512 * pow(2, map.zoomLevel))
         let distance = max(5, scale * 28)
         let needs = lastCenter.map { $0.distance(to: center) > distance } ?? true
-        let changed = needs || unpublished || band(map.zoomLevel) != cacheBand || abs(map.zoomLevel - lastZoom) > 0.25 ||
+        let changed = needs || unpublished || travelling() != lastTravelling || band(map.zoomLevel) != cacheBand || abs(map.zoomLevel - lastZoom) > 0.25 ||
             abs(map.direction - lastHeading) > 12 || abs(map.camera.pitch - lastPitch) > 8 || lastInset != map.contentInset
         let emptyRetry = records.isEmpty && emptyAttempts < 3 && now - cacheAt > 2
         guard changed || emptyRetry else { return }
@@ -2767,7 +2776,7 @@ private final class ViewportPlaceRenderer {
         }
         candidates = projected.count
         let ids = PlaceLabelBudget.select(projected, zoom: zoom, width: viewport.width, height: viewport.height,
-                                          previous: previous, overscan: Double(ring(for: map))).sorted()
+                                          previous: previous, overscan: Double(ring(for: map)), landmarksOnly: travelling()).sorted()
         // Identifiers already carry the class, name and position of each place.
         let stamp = ids.joined(separator: "|")
         if stamp != lastStamp {
@@ -2784,7 +2793,7 @@ private final class ViewportPlaceRenderer {
     private func remember(_ map: MLNMapView, at time: Double) {
         lastCenter = Coordinate(latitude: map.centerCoordinate.latitude, longitude: map.centerCoordinate.longitude)
         lastZoom = map.zoomLevel; lastHeading = map.direction; lastPitch = map.camera.pitch
-        lastInset = map.contentInset; lastPlacement = time
+        lastInset = map.contentInset; lastPlacement = time; lastTravelling = travelling()
     }
 }
 

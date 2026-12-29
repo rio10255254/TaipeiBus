@@ -22,7 +22,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(done, "The trip is planned")
         let card = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-preview-duration-")).firstMatch
         XCTAssertTrue(card.isHittable, "The travel time stays inside its card")
-        let page = app.descendants(matching: .any)["journey-preview-pages"].firstMatch
+        let page = button("journey-option-" + String(card.identifier.dropFirst("journey-preview-duration-".count)))
         if page.exists { XCTAssertGreaterThanOrEqual(card.frame.minY, page.frame.minY - 1, "The travel time is not pushed out at the top") }
     }
     private func modes(_ option: [String: Any]) -> [String] { option["modes"] as? [String] ?? [] }

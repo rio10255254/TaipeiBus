@@ -127,7 +127,7 @@ struct TrainFacts: View {
                     Link(destination: RailLinks.booking(run)) {
                         HStack(spacing: 4) { Text(AppText.text("官方訂票")); Image(systemName: "arrow.up.right") }
                             .liveFont(.subheadline, weight: .semibold).padding(.horizontal, 12).frame(minHeight: 34)
-                            .background(Color.accentColor.opacity(0.12), in: Capsule()).frame(minHeight: 44)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule()).frame(minHeight: 44)
                     }.accessibilityIdentifier("train-booking")
                 }
             }
@@ -169,7 +169,7 @@ struct RailStationBoard: View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let rows = (departures ?? []).filter { $0.departure > timeline.date.addingTimeInterval(-30) }
             VStack(alignment: .leading, spacing: 0) {
-                Label { Text(AppText.text("接下來的列車")) } icon: { Image(systemName: station.mode.symbol).foregroundStyle(Brand.ink) }
+                Label { Text(AppText.text("接下來的列車")) } icon: { Image(systemName: station.mode.symbol).foregroundStyle(MapChrome.secondaryText) }
                     .liveFont(.subheadline, weight: .semibold).padding(.bottom, 4)
                 Text(AppText.text("時刻表時間，未含誤點")).liveFont(.caption).foregroundStyle(.secondary).padding(.bottom, 6)
                 if departures == nil { LoadingRows(count: 3, label: live.text("查詢中")) }

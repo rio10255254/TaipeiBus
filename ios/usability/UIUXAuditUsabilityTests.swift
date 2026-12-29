@@ -239,10 +239,8 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap() }
             settle(1)
         }
-        let pages = app.descendants(matching: .any).matching(identifier: "journey-preview-pages").firstMatch
-        if pages.exists {
-            pages.swipeLeft(); settle(3); review("audit-02g-second-route-page")
-            pages.swipeRight(); settle(2)
+        if tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-compare-")).firstMatch, "open another route in the list", timeout: 4) {
+            settle(3); review("audit-02g-second-route-open")
         }
         if tap(button("journey-all-options"), "all route choices", timeout: 5) {
             settle(2); review("audit-02h-all-choices")

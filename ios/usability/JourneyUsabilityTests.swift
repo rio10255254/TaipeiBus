@@ -1659,15 +1659,15 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         capture("clear-compact-map-route-preview")
         if ids.count > 1 {
             let before = ready()["selected"] as? String
-            let pages = app.descendants(matching: .any).matching(identifier: "journey-preview-pages").firstMatch
-            pages.swipeLeft()
+            let other = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-compare-")).firstMatch
+            XCTAssertTrue(other.waitForExistence(timeout: 10)); other.tap()
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 (self.ready()["selected"] as? String) != before
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 15), .completed)
             XCTAssertEqual(ready()["started"] as? Bool, false, "Comparing a map preview must not start navigation")
             capture("clear-second-route-preview-on-map")
-            pages.swipeRight()
+            button("journey-compare-" + (before ?? "")).tap()
             let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 (self.ready()["selected"] as? String) == before
             }, object: nil)

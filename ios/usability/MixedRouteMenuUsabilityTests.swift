@@ -24,6 +24,11 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
               let value = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else { return [:] }
         return value
     }
+    /// Opens a route of the list in place; the one already open has no closed row to tap.
+    private func open(_ id: String) {
+        if button("journey-go-"+id).exists { return }
+        XCTAssertTrue(button("journey-compare-"+id).waitForExistence(timeout:10)); button("journey-compare-"+id).tap()
+    }
     private func waitFor(_ description: String, _ condition: @escaping () -> Bool) {
         let item = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in condition() }, object:nil)
         let result = XCTWaiter.wait(for:[item],timeout:30)
@@ -61,9 +66,9 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(options.contains { Set($0["modes"] as? [String] ?? []) == Set(["metro"]) })
         XCTAssertTrue(options.contains { Set($0["modes"] as? [String] ?? []) == Set(["bus"]) })
         for index in options.indices {
-            button("journey-page-\(index)").tap()
             let id = options[index]["id"] as? String ?? ""
-            waitFor("Map selection follows the route page") { self.state()["selected"] as? String == id }
+            open(id)
+            waitFor("Map selection follows the opened route") { self.state()["selected"] as? String == id }
             waitFor("The complete route fills the unobstructed map") {
                 guard let frame = self.camera()["routeFraming"] as? [String:Any] else { return false }
                 return self.camera()["cameraMoving"] as? Bool == false && frame["inside"] as? Bool == true &&
@@ -80,8 +85,8 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
                               "Go belongs to the visible route card, above the comparison footer")
             capture("mixed-menu-\(english ? "en" : "zh")-option-\(index)")
         }
-        button("journey-page-0").tap()
         let mixedID = options[0]["id"] as? String ?? ""
+        open(mixedID)
         waitFor("Mixed route remains selected") { self.state()["selected"] as? String == mixedID }
         button("journey-steps-"+mixedID).tap()
         XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10))
@@ -231,11 +236,11 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10))
         XCTAssertTrue(button("journey-better-route").waitForExistence(timeout:10), "Reading the steps does not turn the better route down")
         button("返回路線").tap()
-        XCTAssertTrue(button("journey-page-0").waitForExistence(timeout:10))
+        XCTAssertTrue(button("journey-compare-"+recommended).waitForExistence(timeout:10))
         XCTAssertEqual(state()["selected"] as? String,inspected)
         XCTAssertEqual(state()["better"] as? String,recommended)
-        button("journey-page-0").tap()
-        waitFor("First page selects the recommendation") { self.state()["selected"] as? String == recommended }
+        open(recommended)
+        waitFor("Its row opens the recommendation") { self.state()["selected"] as? String == recommended }
         XCTAssertEqual(state()["better"] as? String,"")
         XCTAssertTrue(button("journey-go-"+recommended).isHittable)
         XCTAssertEqual(state()["started"] as? Bool,false)
@@ -282,7 +287,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         guard requireRouteMenu() else { return }
         let options = state()["options"] as? [[String:Any]] ?? []
         XCTAssertGreaterThan(options.count,5)
-        XCTAssertFalse(button("journey-page-5").exists)
+        XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","journey-compare-")).count,2,"The card weighs a few; the rest are one tap away")
         capture("mixed-more-options-compact")
         button("journey-all-options").tap()
         let last = options.last?["id"] as? String ?? ""
@@ -296,7 +301,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-go-"+last).waitForExistence(timeout:10))
         XCTAssertEqual(state()["selected"] as? String,last)
         XCTAssertEqual(state()["started"] as? Bool,false)
-        XCTAssertFalse(button("journey-page-5").exists)
+        XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","journey-compare-")).count,2,"The card weighs a few; the rest are one tap away")
         capture("mixed-more-options-selected")
         button("journey-go-"+last).tap()
         waitFor("Go starts the explicitly shown route") { self.state()["started"] as? Bool == true }

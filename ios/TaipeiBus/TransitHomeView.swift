@@ -1419,7 +1419,7 @@ private struct TransitPanel: View {
                 Button { model.selectStation(station) } label: {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: model.favorites.contains(station.id) ? "star.fill" : model.recentStationIDs.contains(station.id) ? "clock" : station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill")
-                            .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : model.recentStationIDs.contains(station.id) || station.mode.isTrain ? Color(accentInk: live.appearance.accentColor) : Color(accentFill: live.appearance.accentColor))
+                            .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : MapChrome.secondaryText)
                             .liveFont(.title2).frame(width: 30)
                         VStack(alignment: .leading, spacing: 5) {
                             BilingualName(station).liveFont(.body, weight: .semibold)
@@ -1539,7 +1539,7 @@ private struct StationDetails: View {
     /// A vehicle at the platform stands out from the ones still minutes away.
     private func waitColor(_ row: StationArrival, label: String) -> Color {
         if [AppText.text("進站中"), AppText.text("即將進站")].contains(label) { return MapChrome.positive }
-        if let seconds = row.nextSeconds, seconds < Int(WaitClock.threshold) { return seconds <= 60 ? MapChrome.positive : Color(accentInk: live.appearance.accentColor) }
+        if let seconds = row.nextSeconds, seconds < Int(WaitClock.threshold) { return seconds <= 60 ? MapChrome.positive : Color.primary }
         return .secondary
     }
     /// Two metro services of one line toward the same terminus (頂埔 and 亞東醫院 trains both
@@ -1578,7 +1578,7 @@ private struct StationDetails: View {
                 if station.mode.isTrain { RailStationBoard(model: model, station: station) } else {
                 HStack {
                     Label { Text(timetabled ? AppText.text("依時刻表") : station.mode == .bus ? live.text("官方到站預估") : live.text("列車方向")) } icon: {
-                        Image(systemName: timetabled ? "calendar" : station.mode == .bus ? "clock.fill" : "tram.fill").foregroundStyle(Brand.ink)
+                        Image(systemName: timetabled ? "calendar" : station.mode == .bus ? "clock.fill" : "tram.fill").foregroundStyle(MapChrome.secondaryText)
                     }.liveFont(.subheadline, weight: .semibold)
                     Spacer()
                     // What the times mean is one tap away instead of a paragraph under every stop.
@@ -1637,7 +1637,7 @@ private struct StationDetails: View {
                 if station.mode != .bus {
                     let exits = model.metadata.exits(stationID: station.id)
                     if !exits.isEmpty {
-                        Label { Text(AppText.text("車站出口")) } icon: { Image(systemName: "door.left.hand.open").foregroundStyle(Brand.ink) }
+                        Label { Text(AppText.text("車站出口")) } icon: { Image(systemName: "door.left.hand.open").foregroundStyle(MapChrome.secondaryText) }
                             .liveFont(.subheadline, weight: .semibold).padding(.top, 20 * CGFloat(live.appearance.spacingScale)).padding(.bottom, 4)
                     }
                     // The signs themselves, in the order of their numbers, instead of a row of text for each.
@@ -1671,7 +1671,7 @@ private struct DepartureTimes: View {
             let now = Int(BusServiceWindow.secondsOfDay(at: date) / 60), next = service.departures.filter { $0 >= now }
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Label { Text(AppText.text("起站發車")) } icon: { Image(systemName: "calendar").foregroundStyle(Brand.ink) }
+                    Label { Text(AppText.text("起站發車")) } icon: { Image(systemName: "calendar").foregroundStyle(MapChrome.secondaryText) }
                         .liveFont(.subheadline, weight: .semibold)
                     Spacer(minLength: 8)
                     if service.departures.count > 6 {
@@ -1745,7 +1745,7 @@ private struct RouteDetails: View {
                     if group.approaching.isEmpty {
                         Text(AppText.text("往此站的車輛位置待確認")).liveFont(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        Label { Text(AppText.text("往此站的公車")) } icon: { Image(systemName: "bus.fill").foregroundStyle(Brand.ink) }
+                        Label { Text(AppText.text("往此站的公車")) } icon: { Image(systemName: "bus.fill").foregroundStyle(MapChrome.secondaryText) }
                             .liveFont(.subheadline, weight: .semibold).frame(maxWidth: .infinity, alignment: .leading)
                         ForEach(Array(group.approaching.prefix(3).enumerated()), id: \.element.id) { index, approach in
                             boardingVehicle(approach, stop: stop, nearest: index == 0, at: timeline.date)
@@ -1786,7 +1786,7 @@ private struct RouteDetails: View {
                 VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Label { Text(route.mode != .bus ? AppText.text("沿線車站") : AppText.text("沿線站牌")) } icon: {
-                        Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(Brand.ink)
+                        Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(MapChrome.secondaryText)
                     }.liveFont(.headline)
                     if let shared { Text(shared).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("route-shared-status") }
                     Spacer(minLength: 4)
@@ -1873,7 +1873,7 @@ private struct RouteDetails: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "mappin.circle.fill").liveFont(.title3).foregroundStyle(Color.accentColor)
+                    Image(systemName: "mappin.circle.fill").liveFont(.title3).foregroundStyle(MapChrome.secondaryText)
                     if let stop = model.routeBoardingStop {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AppText.text("上車站") + (model.location.usableCoordinate.map { " · " + distanceLabel($0.distance(to: stop.coordinate)) } ?? ""))
@@ -1906,12 +1906,12 @@ private struct RouteDetails: View {
         let display = model.arrivalDisplay(approach.vehicle, stopID: stop.id, at: date)
         return Button { model.selectVehicle(approach.vehicle) } label: {
             HStack(spacing: 12) {
-                Image(systemName: nearest ? "bus.fill" : "bus").foregroundStyle(Color.accentColor)
+                Image(systemName: nearest ? "bus.fill" : "bus").foregroundStyle(nearest ? Color.primary : MapChrome.secondaryText)
                 Text(approach.vehicle.plate).liveFont(.body, weight: .medium).monospaced()
                 Spacer(minLength: 4)
                 let arrival = display.prediction != nil ? display.label : AppText.text("時間待確認")
                 Text(arrival).liveFont(.subheadline, weight: .medium).monospacedDigit().liveNumericText(arrival, countsDown: true)
-                Image(systemName: "scope").foregroundStyle(Color.accentColor).accessibilityLabel(AppText.text("追蹤"))
+                Image(systemName: "scope").foregroundStyle(MapChrome.secondaryText).accessibilityLabel(AppText.text("追蹤"))
             }.frame(minHeight: 48).contentShape(Rectangle())
         }.buttonStyle(RowPressStyle()).accessibilityIdentifier("route-approaching-" + approach.vehicle.plate)
     }
@@ -1985,7 +1985,7 @@ private struct VehicleDetails: View {
             let later = model.planner.started ? Array(upcoming.prefix(3)) : Array(upcoming.dropFirst().prefix(3))
             if !later.isEmpty {
                 Divider()
-                Label { Text(live.text("官方到站預估")) } icon: { Image(systemName: "clock.fill").foregroundStyle(Brand.ink) }
+                Label { Text(live.text("官方到站預估")) } icon: { Image(systemName: "clock.fill").foregroundStyle(MapChrome.secondaryText) }
                     .liveFont(.subheadline, weight: .semibold)
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 VStack(spacing: 0) {
@@ -2169,7 +2169,7 @@ private struct AppInformationView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(AppText.text("一路")).font(.title2.bold())
-                    if model.language != .english { Text("OneRoad").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.ink) }
+                    if model.language != .english { Text("OneRoad").font(.subheadline.weight(.semibold)).foregroundStyle(MapChrome.secondaryText) }
                 }
                 Text(AppText.text("公車、捷運、YouBike 與步行，一路接到底。")).font(.footnote).foregroundStyle(.secondary)
                 if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {

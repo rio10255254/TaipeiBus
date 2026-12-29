@@ -192,7 +192,7 @@ private struct MapContextLabelContent: View, Equatable {
                                         Spacer(minLength: 4)
                                         let estimate = model.arrivalDisplay(approach.vehicle, stopID: row.stop.id, at: timeline.date)
                                         Text(estimate.prediction != nil ? estimate.label : AppText.text("時間待確認")).monospacedDigit()
-                                        Image(systemName: "scope").foregroundStyle(Color.accentColor)
+                                        Image(systemName: "scope").foregroundStyle(MapChrome.secondaryText)
                                     }.font(.caption).frame(minHeight: 30).padding(.horizontal, 10).mapLabelSurface()
                                 }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("map-station-bus-" + approach.vehicle.plate)
                             }
@@ -239,9 +239,9 @@ private struct MapContextLabelContent: View, Equatable {
                                 Haptics.toggle(model.followingTrain)
                             } label: {
                                 Image(systemName: "scope").font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(model.followingTrain ? Color.white : Color.accentColor)
+                                    .foregroundStyle(model.followingTrain ? Color.white : Color.primary)
                                     .frame(width: 32, height: 32)
-                                    .background(model.followingTrain ? Color.accentFill : Color.accentFill.opacity(0.12), in: Circle())
+                                    .background(model.followingTrain ? Color.accentFill : Color(uiColor: .tertiarySystemFill), in: Circle())
                                     .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.followingTrain)
                                     .frame(width: 44, height: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain)
@@ -311,9 +311,9 @@ private struct ScheduledTrainLabel: View {
                             Haptics.toggle(model.followingTrain)
                         } label: {
                             Image(systemName: "scope").font(.subheadline.weight(.semibold))
-                                .foregroundStyle(model.followingTrain ? Color.white : Color.accentColor)
+                                .foregroundStyle(model.followingTrain ? Color.white : Color.primary)
                                 .frame(width: 32, height: 32)
-                                .background(model.followingTrain ? Color.accentFill : Color.accentFill.opacity(0.12), in: Circle())
+                                .background(model.followingTrain ? Color.accentFill : Color(uiColor: .tertiarySystemFill), in: Circle())
                                 .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.followingTrain)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }.buttonStyle(.plain)
