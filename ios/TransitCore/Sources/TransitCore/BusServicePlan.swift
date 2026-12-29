@@ -148,6 +148,11 @@ public struct BoardingWait: Equatable, Sendable {
         }
         return remaining <= 30 ? AppText.text("即將到站") : AppText.text("約 %@ 分",max(1,Int(ceil(remaining/60))))
     }
+    /// One number, the one the trip's clocks are built on: 「候車約 2–69 分」 tells a rider nothing.
+    public var expectedLabel: String {
+        if evidence == .unknown { return AppText.text("候車待確認") }
+        return seconds < 30 ? AppText.text("即將可搭") : AppText.minutes(max(1, Int(ceil(seconds / 60))), in: "候車約 %@ 分")
+    }
     public var label: String {
         if evidence == .unknown { return AppText.text("候車待確認") }
         let lower = max(1, Int(ceil(lowerSeconds / 60))), upper = max(lower, Int(ceil(upperSeconds / 60)))

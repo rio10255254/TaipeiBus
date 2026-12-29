@@ -39,4 +39,10 @@ final class EstimateCountdownTests: XCTestCase {
         XCTAssertEqual(seen.arrivalLabel(readyAt: 0, at: now), "約 18:41")
         XCTAssertEqual(seen.label, "候車約 2 小時 42 分")
     }
+
+    func testAStepOfTheTripTellsOneWaitingTime() {
+        let wide = BoardingTime.wait(official: nil, readyAt: 0, buffer: 0, departures: [.init(seconds: 1_500, spread: 900)])
+        XCTAssertEqual(wide.label, "候車約 10–40 分")
+        XCTAssertEqual(wide.expectedLabel, "候車約 25 分")
+    }
 }

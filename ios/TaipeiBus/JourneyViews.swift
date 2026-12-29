@@ -935,6 +935,8 @@ private struct OnboardStopsView: View {
                         } else { Text(model.onboardPositionSource(ride,at:timeline.date)).foregroundStyle(MapChrome.secondaryText) }
                     } header: { Text(ride.route.localizedName + AppText.text(" · 往 ") + ride.route.localizedDestination(direction: ride.direction)) }
                     Section {
+                        // One row for the whole line: a list leaves space between rows, which cut the line at every stop.
+                        VStack(spacing: 0) {
                         ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -948,14 +950,14 @@ private struct OnboardStopsView: View {
                                     // The rows are the stops; only the one to get off at needs the count.
                                     if stop.id == ride.alighting.id { Text(AppText.remainingStops(index + 1)).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText) }
                                 }.frame(maxWidth: live.language == .english ? 115 : 110, alignment: .trailing)
-                            }.padding(.leading, TripRail.width).padding(.vertical, 6).frame(minHeight: 46)
+                            }.padding(.leading, TripRail.width + 10).padding(.vertical, 6).frame(minHeight: 48)
                                 .background(alignment: .leading) {
                                     StopRail(tint: RouteTint.accent(for: ride.route.name), first: index == 0, last: index == stops.count - 1,
                                              marked: stop.id == ride.alighting.id, bus: index == 0, symbol: ride.route.mode.symbol)
                                 }
-                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)).listRowSeparator(.hidden)
                                 .accessibilityIdentifier("onboard-stop-" + stop.id)
                         }
+                        }.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     } header: { Text(AppText.text("這輛車的沿途預估")) }
                 }.listStyle(.insetGrouped)
             }
@@ -2235,7 +2237,7 @@ private struct JourneyRideStep: View {
         if wait.evidence == .unknown || (wait.evidence == .official && !wait.missedNext) { return nil }
         let first = !planner.started ? index == 0 : planner.currentStep == .walk(index)
         if first, !wait.missedNext, let walk = option.walks[index].duration, walk <= 120 { return nil }
-        return wait.label
+        return wait.expectedLabel
     }
     var body: some View {
         let rail = TripRail.ride(ridden ? tint.opacity(0.45) : tint)
