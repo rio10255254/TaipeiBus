@@ -145,6 +145,7 @@ struct NativeBusMap: UIViewRepresentable {
         private let places = ViewportPlaceRenderer()
         /// Whether the map has been drawn whole once since its style was loaded.
         private var streetsArrived = false
+        private var streetCheck: Task<Void, Never>?
         private var displayLink: CADisplayLink?
         private var pacing = FramePacingWindow()
         private let previousBatteryMonitoring = UIDevice.current.isBatteryMonitoringEnabled
@@ -315,9 +316,25 @@ struct NativeBusMap: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installMetro(style)
             streetsArrived = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-                guard let self, !self.streetsArrived else { return }
-                self.model.mapSlow = true
+            let streets = Set(style.layers.compactMap { layer -> String? in
+                guard let drawn = layer as? MLNForegroundStyleLayer, drawn.sourceIdentifier == "openmaptiles",
+                      layer is MLNLineStyleLayer || layer.identifier.hasPrefix("water") else { return nil }
+                return layer.identifier
+            })
+            streetCheck?.cancel()
+            streetCheck = Task { @MainActor [weak self, weak mapView] in
+                // A moving map is never "fully rendered", so what counts is whether any street or water is on it.
+                try? await Task.sleep(for: .seconds(5))
+                while !Task.isCancelled {
+                    guard let self, let mapView else { return }
+                    if self.streetsArrived || !mapView.visibleFeatures(in: mapView.bounds, styleLayerIdentifiers: streets).isEmpty {
+                        self.streetsArrived = true
+                        if self.model.mapSlow { self.model.mapSlow = false }
+                        return
+                    }
+                    if !self.model.mapSlow { self.model.mapSlow = true }
+                    try? await Task.sleep(for: .seconds(2))
+                }
             }
             places.travelling = { [weak self] in
                 guard let self else { return false }
@@ -1436,10 +1453,7 @@ struct NativeBusMap: UIViewRepresentable {
         }
         func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
             places.dataReady = fullyRendered
-            if fullyRendered, !streetsArrived {
-                streetsArrived = true
-                DispatchQueue.main.async { [weak self] in if self?.model.mapSlow == true { self?.model.mapSlow = false } }
-            }
+            if fullyRendered { streetsArrived = true }
             places.request()
 #if DEBUG
             MotionCostProbe.shared.noteMapFrame()

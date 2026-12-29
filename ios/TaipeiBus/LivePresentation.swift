@@ -1014,6 +1014,8 @@ struct RideTrack: View {
                         Circle().fill(Double(index) / Double(stops) <= share ? tint : Color(uiColor: .systemBackground))
                             .overlay(Circle().strokeBorder(tint, lineWidth: 2)).frame(width: 9, height: 9)
                             .position(x: start + length * CGFloat(index) / CGFloat(stops), y: middle)
+                            // Never half a dot sticking out from under the vehicle.
+                            .opacity(abs(CGFloat(index) / CGFloat(stops) - CGFloat(share)) * length < 24 ? 0 : 1)
                     }
                 }
                 Image(systemName: "figure.walk").font(.system(size: 13, weight: .bold)).foregroundStyle(tint)

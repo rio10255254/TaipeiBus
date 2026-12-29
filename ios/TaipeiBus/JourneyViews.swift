@@ -1183,7 +1183,7 @@ private struct JourneyDockHeader: View {
                         Button { model.returnToWaiting() } label: { Label(live.text("返回等車"), systemImage: "arrow.uturn.backward") }
                             .accessibilityIdentifier("journey-return-to-waiting")
                     }
-                    Button(role: .destructive) { Haptics.ended(); model.finishJourney() } label: { Label(AppText.text("結束行程"), systemImage: "xmark.circle") }
+                    Button(role: .destructive) { Haptics.ended(); model.finishJourney() } label: { Label(AppText.text("結束行程"), systemImage: "xmark.circle") }.tint(.red)
                         .accessibilityIdentifier("journey-end")
                 } label: {
                     Image(systemName: "ellipsis").liveFont(.body, weight: .semibold).frame(width: 48, height: 48)
@@ -1279,7 +1279,8 @@ private struct JourneyWaitingActions: View {
                 if let issue = option.walkIssue { Text(live.text(issue)).liveFont(.caption).foregroundStyle(MapChrome.caution) }
                 if let bike = leg.bike {
                     JourneyBikeStations(model: model, bike: bike, index: index)
-                    if let instruction = planner.cyclingInstruction(at: index) {
+                    // Said here only when the banner is saying something else.
+                    if let instruction = planner.cyclingInstruction(at: index), instruction != planner.accessInstruction(at: index, date: Date()) {
                         Text(instruction).liveFont(.caption, weight: .semibold).accessibilityIdentifier("cycling-live-instruction")
                     }
                     BikeStationAlert(model: model, planner: planner)
@@ -2541,6 +2542,8 @@ struct JourneyGuideCard: View {
                     .foregroundStyle(plate == nil ? Color(accentInk: live.appearance.accentColor) : MapChrome.secondaryText)
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("journey-onboard-vehicle")
+                    // Small type under the line: the finger still gets 44 points, the card does not grow by them.
+                    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 0 : -9)
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if let next {
