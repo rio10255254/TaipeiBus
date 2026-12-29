@@ -29,7 +29,7 @@ struct RouteSign: Codable, Hashable, Sendable {
 /// between updates the system keeps counting down to `target` on its own.
 struct RideActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable, Sendable {
-        enum Phase: String, Codable, Hashable, Sendable { case waiting, riding, walking, cycling, transferring }
+        enum Phase: String, Codable, Hashable, Sendable { case waiting, riding, walking, cycling, transferring, driving }
         var phase: Phase
         var sign: RouteSign
         /// Waiting: "往 板橋"; riding: the alighting stop; walking: the destination.
@@ -103,6 +103,7 @@ struct RideActivityPresentation {
         switch state.phase {
         case .walking, .transferring: return "figure.walk"
         case .cycling: return "bicycle"
+        case .driving: return "car.fill"
         default: return "bus.fill"
         }
     }
@@ -113,6 +114,7 @@ struct RideActivityPresentation {
         case .walking: return AppText.text("步行前往", language: language)
         case .cycling: return AppText.text("騎車前往", language: language)
         case .transferring: return AppText.text("轉乘", language: language)
+        case .driving: return AppText.text("搭車前往", language: language)
         }
     }
     var metricCaption: String {
@@ -120,7 +122,7 @@ struct RideActivityPresentation {
         case .waiting: return AppText.text("距離到站", language: language)
         case .riding: return AppText.text("距離下車", language: language)
         case .cycling: return AppText.text("距離還車", language: language)
-        case .walking, .transferring: return AppText.text("預估抵達", language: language)
+        case .walking, .transferring, .driving: return AppText.text("預估抵達", language: language)
         }
     }
     var secondaryMetric: String? {

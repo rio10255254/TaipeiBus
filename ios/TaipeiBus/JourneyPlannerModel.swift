@@ -124,6 +124,7 @@ struct WalkingLeg: Sendable {
     /// Only the parts of this leg that are walked; a cycling leg keeps its ridden path apart.
     var footPaths: [[Coordinate]] {
         if let bike { return [bike.toPickup, bike.fromDropoff].filter { $0.count >= 2 } }
+        if drives { return [] }
         return coordinates.count >= 2 ? [coordinates] : []
     }
     /// On the road, without the wait for the taxi or the way to the platform.
@@ -518,6 +519,123 @@ final class JourneyPlannerModel: ObservableObject {
     private var walkingGeneration = UUID()
     private var lastWalkingRequestAt = Date.distantPast
 
+    // MARK: A ride in a taxi or an Uber
+
+    /// Where a ride by car stands. The rider says so, or the phone's own movement does.
+    enum CarRide: Equatable { case notCalled, called, aboard }
+    @Published private(set) var carRide = CarRide.notCalled
+    @Published private(set) var drivingProgress: DrivingProgress?
+    /// The leg the rider got out of at its station, with the train still to board.
+    @Published private(set) var leftCar: Int?
+    /// The leg as it was planned, for a step back.
+    private var plannedDrive: (index: Int, leg: WalkingLeg)?
+    private var lastDrivingRequestAt = Date.distantPast
+    /// Set by the app: whether a trip from this origin can be set out on now.
+    var startsElsewhere: @MainActor () -> Bool = { false }
+    /// The trip has just begun with the call for a car: the map takes over from the route list.
+    var onCarStarted: (@MainActor (Int) -> Void)?
+
+    /// The driven leg under way, from calling the car until getting out of it.
+    var carLeg: Int? {
+        guard started, case .walk(let index) = currentStep, leftCar != index, selected?.walks.indices.contains(index) == true,
+              selected?.walks[index].drives == true else { return nil }
+        return index
+    }
+    /// A car was asked for in another app: the trip is under way when the rider comes back.
+    func calledCar(_ option: JourneyOption, index: Int) {
+        if !started, index == 0, scheduledDeparture == nil, !startsElsewhere() {
+            select(option); begin()
+            if started { onCarStarted?(index) }
+        }
+        guard selectedID == option.id, carLeg == index, carRide == .notCalled else { return }
+        defer { onNavigationChange?() }
+        carRide = .called; mapRevision += 1
+    }
+    func boardCar() {
+        guard let index = carLeg, carRide != .aboard, let slot = options.firstIndex(where: { $0.id == selectedID }) else { return }
+        defer { onNavigationChange?() }
+        let leg = options[slot].walks[index]
+        plannedDrive = (index, leg)
+        // Nobody waits for it any longer.
+        options[slot].walks[index].duration = max(0, (leg.duration ?? 0) - leg.hailSeconds)
+        options[slot].walks[index].hailSeconds = 0
+        carRide = .aboard; mapRevision += 1
+        Haptics.stage()
+    }
+    /// Out of the car: at the destination, or at the station with the train still to board.
+    func leaveCar() {
+        guard let index = carLeg, let option = selected else { return }
+        guard option.rides.indices.contains(index) else { endDriving(); advance(); return }
+        guard let slot = options.firstIndex(where: { $0.id == option.id }) else { return }
+        defer { onNavigationChange?() }
+        let leg = options[slot].walks[index]
+        if plannedDrive?.index != index { plannedDrive = (index, leg) }
+        options[slot].walks[index].duration = leg.stationAllowance
+        options[slot].walks[index].streetDuration = 0; options[slot].walks[index].hailSeconds = 0; options[slot].walks[index].distance = 0
+        endDriving(); leftCar = index; mapRevision += 1
+        Haptics.stage()
+    }
+    /// 「已上車」 or 「已下車」 pressed too soon.
+    var canUndoCar: Bool { carLeg != nil && carRide == .aboard || leftCar != nil && currentStep == leftCar.map(JourneyStep.walk) }
+    func undoCar() {
+        guard canUndoCar, let planned = plannedDrive, let slot = options.firstIndex(where: { $0.id == selectedID }),
+              options[slot].walks.indices.contains(planned.index) else { return }
+        defer { onNavigationChange?() }
+        let left = leftCar != nil
+        options[slot].walks[planned.index] = planned.leg
+        leftCar = nil; drivingProgress = nil; carRide = .called; mapRevision += 1
+        if left { boardCar() } else { Haptics.selection() }
+    }
+    private func endDriving() {
+        if drivingProgress != nil { drivingProgress = nil }
+        if carRide != .notCalled { carRide = .notCalled }
+        // A new road still being asked for belongs to the ride that has ended.
+        if lastDrivingRequestAt != .distantPast {
+            walkingTask?.cancel(); walkingTask = nil; walkingRequest?.cancel(); walkingRequest = nil
+            walkingGeneration = UUID(); walkingRecalculating = false; lastDrivingRequestAt = .distantPast
+        }
+    }
+    private func forgetCar() { endDriving(); leftCar = nil; plannedDrive = nil }
+
+    private func updateDriving(index: Int, leg: WalkingLeg, coordinate: Coordinate, accuracy: Double, timestamp: Date, now: Date) {
+        guard carLeg == index else { return }
+        if walkingLegIndex != nil { endWalkingGuidance() }
+        var progress = drivingProgress ?? DrivingProgress(coordinates: leg.coordinates.isEmpty ? [leg.from, leg.to] : leg.coordinates,
+                                                          distance: leg.distance ?? leg.from.distance(to: leg.to) * 1.35, seconds: leg.drivingSeconds)
+        guard progress.update(coordinate: coordinate, accuracy: accuracy, timestamp: timestamp, now: now) else { return }
+        // Moving at a car's pace before 「已上車」 was pressed: the phone was in a pocket.
+        let gotIn = progress.travelling && carRide != .aboard
+        drivingProgress = progress; walkingRevision += 1
+        if gotIn { boardCar() }
+        guard carRide == .aboard else { return }
+        // At the station's door the next thing is the train. At the destination the rider ends the trip.
+        if progress.travelling, let straight = progress.straightDistance, straight <= 60, selected?.rides.indices.contains(index) == true { leaveCar(); return }
+        guard progress.needsReroute(at: now), !walkingRecalculating, now.timeIntervalSince(lastDrivingRequestAt) >= 45 else { return }
+        lastDrivingRequestAt = now; walkingRecalculating = true
+        let token = walkingGeneration, optionID = selectedID
+        walkingTask = Task { [weak self] in
+            guard let self else { return }
+            let road = try? await walk(WalkingLeg(from: coordinate, to: leg.to), guidance: true, transport: .automobile)
+            guard !Task.isCancelled, walkingGeneration == token else { return }
+            walkingRecalculating = false
+            guard let road, road.verified, selectedID == optionID, carLeg == index, carRide == .aboard,
+                  let slot = options.firstIndex(where: { $0.id == optionID }) else { return }
+            let allowance = options[slot].walks[index].stationAllowance
+            options[slot].walks[index].coordinates = road.coordinates; options[slot].walks[index].road = road.road
+            options[slot].walks[index].distance = road.distance; options[slot].walks[index].streetDuration = road.duration
+            options[slot].walks[index].duration = (road.duration ?? 0) + allowance
+            var renewed = DrivingProgress(coordinates: road.coordinates, distance: road.distance ?? 0, seconds: road.duration ?? 0)
+            if let fix = lastDrivingFix { renewed.update(coordinate: fix.coordinate, accuracy: fix.accuracy, timestamp: fix.timestamp, now: Date()) }
+            drivingProgress = renewed; walkingRevision += 1; walkingRouteRevision += 1
+        }
+    }
+    /// What is left of the drive under way, once the phone's position tells it.
+    func remainingDrive(at index: Int) -> Double? {
+        guard carLeg == index, carRide == .aboard, let drivingProgress, drivingProgress.hasPosition else { return nil }
+        return drivingProgress.remainingSeconds
+    }
+    private var lastDrivingFix: (coordinate: Coordinate, accuracy: Double, timestamp: Date)?
+
     func endWalkingGuidance() {
         walkingTask?.cancel(); walkingTask = nil; walkingRequest?.cancel(); walkingRequest = nil
         walkingGeneration = UUID(); walkingLegIndex = nil; walkingProgress = nil
@@ -528,7 +646,11 @@ final class JourneyPlannerModel: ObservableObject {
     func updateWalking(index: Int, coordinate: Coordinate, accuracy: Double, timestamp: Date, now: Date) {
         guard let option = selected, option.walks.indices.contains(index) else { return }
         let leg = option.walks[index]
-        guard !leg.internalTransfer, !leg.drives else { return }
+        guard !leg.internalTransfer else { return }
+        if leg.drives {
+            lastDrivingFix = (coordinate, accuracy, timestamp)
+            updateDriving(index: index, leg: leg, coordinate: coordinate, accuracy: accuracy, timestamp: timestamp, now: now); return
+        }
         let first = walkingLegIndex != index
         if first {
             endWalkingGuidance(); walkingLegIndex = index
@@ -603,6 +725,8 @@ final class JourneyPlannerModel: ObservableObject {
         }
     }
     func walkingCoordinates(at index: Int) -> [Coordinate] {
+        if leftCar == index, started { return [] }
+        if carLeg == index, carRide == .aboard, let drivingProgress { return drivingProgress.remainingCoordinates }
         if walkingLegIndex == index, let walkingProgress { return walkingProgress.remainingCoordinates }
         return selected?.walks.indices.contains(index) == true ? selected!.walks[index].coordinates : []
     }
@@ -634,6 +758,10 @@ final class JourneyPlannerModel: ObservableObject {
 
     /// `brief` leaves the minutes out, where the trip's own remaining time already stands above.
     func walkingStatus(at index: Int, brief: Bool = false) -> String? {
+        if carLeg == index {
+            guard carRide == .aboard, let drivingProgress, drivingProgress.hasPosition else { return nil }
+            return drivingProgress.arriving ? AppText.text("就在附近") : AppText.text("還有 %@", distanceLabel(drivingProgress.remainingDistance))
+        }
         guard walkingLegIndex == index else { return nil }
         if walkingRecalculating { return AppText.text("重新規劃步行中") }
         if walkingRouteUnavailable { return AppText.text("步行路線暫時無法更新") }
@@ -674,6 +802,7 @@ final class JourneyPlannerModel: ObservableObject {
               option.walks.indices.contains(index), option.rides.indices.contains(index) else { return nil }
         let leg = option.walks[index], ride = option.rides[index]
         if leg.bike != nil { return cyclingInstruction(at: index) }
+        if leftCar == index { return ride.route.mode == .bus ? nil : leg.stationInstruction ?? AppText.text("前往 %@ 月台", ride.route.localizedName) }
         if leg.internalTransfer { return leg.stationInstruction ?? AppText.text("前往 %@ 月台", ride.route.localizedName) }
         if (leg.distance ?? .infinity) <= 30, (leg.streetDuration ?? leg.duration ?? .infinity) <= 45 {
             return ride.route.mode == .bus ? nil : leg.stationInstruction
@@ -694,7 +823,7 @@ final class JourneyPlannerModel: ObservableObject {
     var selected: JourneyOption? { options.first { $0.id == selectedID } }
     /// The step under way is driven, not walked.
     var driving: Bool {
-        guard case .walk(let index) = currentStep, let walks = selected?.walks, walks.indices.contains(index) else { return false }
+        guard case .walk(let index) = currentStep, leftCar != index, let walks = selected?.walks, walks.indices.contains(index) else { return false }
         return walks[index].drives
     }
     func removeRecentPlace(_ id: String) {
@@ -726,6 +855,15 @@ final class JourneyPlannerModel: ObservableObject {
         else if started { legs = [] }
         else { legs = option.walks }
         return legs.compactMap { $0.bike }.map(\.ride).filter { $0.count >= 2 }
+    }
+    /// The driven roads on the map: a line of their own, not the dots of a walk.
+    var carCoordinates: [[Coordinate]] {
+        guard let option = selected else { return [] }
+        if started {
+            guard let index = carLeg else { return [] }
+            return [walkingCoordinates(at: index)].filter { $0.count >= 2 }
+        }
+        return option.walks.filter(\.drives).map(\.coordinates).filter { $0.count >= 2 }
     }
     func ridingEstimates(_ option: JourneyOption, at suppliedDate: Date) -> [RidingTimeEstimate] {
         let date = clock(suppliedDate)
@@ -1061,13 +1199,15 @@ final class JourneyPlannerModel: ObservableObject {
     var boardingRideIndex: Int? {
         guard let option = selected, !option.rides.isEmpty else { return nil }
         if !started { return 0 }
-        if case .walk(let index) = currentStep, option.rides.indices.contains(index) { return index }
+        // In the car the train is not waited for yet, and 「已上車」 would mean the car.
+        if case .walk(let index) = currentStep, option.rides.indices.contains(index), carLeg == nil { return index }
         return nil
     }
     var activeRide: TransitRide? {
         guard let option = selected else { return nil }
         if let index = boardingRideIndex { return option.rides[index] }
         if case .ride(let index) = currentStep { return option.rides[index] }
+        if let index = carLeg, option.rides.indices.contains(index) { return option.rides[index] }
         return nil
     }
     func updateSnapshot(_ snapshot: TransitSnapshot, forecast: VehicleArrivalForecast = .init()) {
@@ -1488,6 +1628,7 @@ final class JourneyPlannerModel: ObservableObject {
         switch currentStep {
         case .walk(let index):
             let leg = option.walks[index]
+            if leftCar == index { return option.rides.indices.contains(index) ? [leg.to, option.rides[index].boarding.coordinate] : [leg.to] }
             return leg.coordinates.isEmpty ? [leg.from, leg.to] : leg.coordinates
         case .ride(let index):
             let ride = option.rides[index]
@@ -2119,7 +2260,7 @@ final class JourneyPlannerModel: ObservableObject {
     func begin() {
         guard scheduledDeparture == nil, let option = selected, canUse(option) else { return }
         defer { onNavigationChange?() }
-        cancelRequests()
+        cancelRequests(); forgetCar()
         started = true; stepIndex = 0; mapRevision += 1
         Haptics.stage()
     }
@@ -2156,7 +2297,7 @@ final class JourneyPlannerModel: ObservableObject {
                   let fix = progress.lastFix, Date().timeIntervalSince(fix) < 20,
                   cyclingPhase(at: index) == .toPickup else { return false }
         }
-        cancelRequests(); origin = start; usingLocation = true
+        cancelRequests(); forgetCar(); origin = start; usingLocation = true
         verifiedPool = [option]; connectionBases = [:]; attemptedBikeConnections = []; stationRefinements = [:]
         options = [option]; selectedID = option.id; selectionConfirmed = true
         optionLabels = [:]; comparisonChanged = false; message = nil
@@ -2166,6 +2307,7 @@ final class JourneyPlannerModel: ObservableObject {
     func advance() {
         guard started, stepIndex < steps.count else { return }
         defer { onNavigationChange?() }
+        endDriving()
         stepIndex += 1; mapRevision += 1
         if arrived { Haptics.success() } else { Haptics.stage() }
     }
@@ -2186,7 +2328,7 @@ final class JourneyPlannerModel: ObservableObject {
     }
     func finish() {
         defer { onNavigationChange?() }
-        cancelRequests(); started = false; destination = nil; options = []; selectedID = nil; message = nil; stepIndex = 0; mapRevision += 1
+        cancelRequests(); forgetCar(); started = false; destination = nil; options = []; selectedID = nil; message = nil; stepIndex = 0; mapRevision += 1
         preferredMode = .any; scheduledDeparture = nil; arrivalDeadline = nil; constraints = TripConstraints(); constraintsUnmet = false
         verifiedPool = []; connectionBases = [:]; attemptedBikeConnections = []; searchedBikeGateways = false; comparisonChanged = false; optionLabels = [:]
         integratedSearchHasSupply = false; lastIntegratedBikeSearch = .distantPast; lastIntegratedSupplyAt = .distantPast; stationRefinements = [:]

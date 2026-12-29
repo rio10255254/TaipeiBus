@@ -272,8 +272,9 @@ final class TransitAppModel: ObservableObject {
             if state.phase == .walking, leg.bike == nil || cyclingPhase == (access?.entering == true ? .fromDropoff : .toPickup) {
                 state.exit = exitSign(access)
             }
-            if state.phase == .walking || state.phase == .transferring { state.next = ride.map(boarding) }
-            var meters = planner.walkingLegIndex == index ? planner.walkingProgress?.remainingDistance : nil
+            if [.walking, .transferring, .driving].contains(state.phase) { state.next = ride.map(boarding) }
+            if state.phase == .driving { state.stepIdentifier! += planner.carRide == .aboard ? ":aboard" : ":called" }
+            var meters = planner.walkingLegIndex == index ? planner.walkingProgress?.remainingDistance : planner.carLeg == index ? planner.drivingProgress?.remainingDistance : nil
             meters = meters ?? leg.distance
             if let bike = leg.bike {
                 let current = meters ?? bike.totalMeters
@@ -325,11 +326,19 @@ final class TransitAppModel: ObservableObject {
         if case .walk(let index) = step, option.walks.indices.contains(index) {
             let leg = option.walks[index]
             let ride = option.rides.indices.contains(index) ? option.rides[index] : nil
+            if planner.carLeg == index {
+                let aboard = planner.carRide == .aboard, name = ride?.boarding.localizedName ?? planner.destination?.localizedName ?? ""
+                let seconds = planner.remainingDrive(at: index) ?? leg.drivingSeconds + leg.hailSeconds
+                return .init(phase: .driving, sign: .driving, headline: name,
+                    detail: aboard ? AppText.text("搭車前往 %@", name) : AppText.text("等車來，前往 %@", name),
+                    target: seconds > 0 ? now.addingTimeInterval(seconds) : nil, status: AppText.text("預估時間"),
+                    stopsLeft: nil, totalStops: nil, updatedAt: now, symbol: "car.fill", freshUntil: now.addingTimeInterval(120))
+            }
             let progress = planner.walkingLegIndex == index ? planner.walkingProgress : nil
             let meters = progress?.hasConfirmedProgress == true ? progress!.remainingDistance : leg.distance ?? .infinity
             let walking = leg.streetDuration ?? leg.duration
             let seconds = progress?.hasConfirmedProgress == true ? progress!.remainingSeconds : walking
-            let atBoarding = (leg.bike == nil || planner.cyclingPhase(at: index) == .fromDropoff) && !leg.internalTransfer && meters <= 30
+            let atBoarding = planner.leftCar == index || (leg.bike == nil || planner.cyclingPhase(at: index) == .fromDropoff) && !leg.internalTransfer && meters <= 30
                 && (progress?.isFresh(at: now) == true || (walking ?? .infinity) <= 45)
             if ride == nil || !atBoarding {
                 var phase: RideActivityAttributes.ContentState.Phase = leg.internalTransfer ? .transferring : .walking
@@ -515,7 +524,9 @@ final class TransitAppModel: ObservableObject {
     }
     private var canConsiderJourneyAlternative: Bool {
         guard isActive, planner.started, !planner.arrived, case .walk(let index) = planner.currentStep,
-              let option = planner.selected, option.walks.indices.contains(index) else { return false }
+              let option = planner.selected, option.walks.indices.contains(index),
+              // A car that has been called, or is being ridden in, is not turned round for another route.
+              !option.walks[index].drives else { return false }
         // Still inside the station: a walk measured from the platform forgets the way out, so another
         // route looks quicker than it is.
         if let point = location.usableCoordinate, planner.insideStation(index: index, at: point) { return false }
@@ -1225,6 +1236,8 @@ final class TransitAppModel: ObservableObject {
         }
         commuteHabits.savedJourneys = { [weak self] in self?.commutes.journeys ?? [] }
         planner.onNavigationChange = { [weak self] in self?.synchronizeNavigationState() }
+        planner.onCarStarted = { [weak self] in self?.showWalkOnMap($0) }
+        planner.startsElsewhere = { [weak self] in self?.tripStartsElsewhere ?? false }
         purchases.onAccessChange = { [weak self] in self?.synchronizeNavigationState() }
         alightReminder.onPermissionChange = { [weak self] in self?.synchronizeNavigationState() }
         alightReminder.onOpenJourney = { [weak self] in self?.resumeCurrentJourney() }
@@ -1521,6 +1534,7 @@ final class TransitAppModel: ObservableObject {
         if let walkingMapIndex { return walkingMapIndex }
         if planner.started, case .walk(let index) = planner.currentStep {
             if planner.selected?.walks.indices.contains(index) == true, planner.selected?.walks[index].internalTransfer == true { return nil }
+            if planner.leftCar == index { return nil }
             return index
         }
         return nil
@@ -1560,7 +1574,9 @@ final class TransitAppModel: ObservableObject {
            planner.selected?.walks[current].internalTransfer != true {
             index = current
         } else { index = nil }
-        location.setWalkingNavigation(index != nil)
+        let inCar = planner.carLeg != nil
+        location.setWalkingNavigation(index != nil && !inCar)
+        if inCar { location.setRidingNavigation(true) }
         guard let index else {
             if planner.walkingLegIndex != nil { planner.endWalkingGuidance() }
             return
@@ -1804,7 +1820,7 @@ final class TransitAppModel: ObservableObject {
         var ready = 0.0
         if let option = planner.selected, let index = option.rides.firstIndex(where: { $0.id == ride.id }), option.walks.indices.contains(index) {
             let leg = option.walks[index]
-            ready = leg.duration ?? 0
+            ready = planner.remainingDrive(at: index).map { $0 + leg.stationAllowance } ?? leg.duration ?? 0
             if planner.walkingLegIndex == index, let progress = planner.walkingProgress,
                progress.hasConfirmedProgress {
                 let allowance = max(0, (leg.duration ?? 0) - (leg.streetDuration ?? leg.duration ?? 0))
@@ -1994,6 +2010,8 @@ final class TransitAppModel: ObservableObject {
                 handling += remaining.handling - bike.handlingSeconds
             } else { walking[0] = progress.remainingSeconds + stationAllowance }
         }
+        let driveLeft = onboard ? nil : planner.remainingDrive(at: index)
+        if let driveLeft, !walking.isEmpty { walking[0] = driveLeft + option.walks[index].stationAllowance }
         var arrivals = remainingRides.map { snapshot.estimates.value(routeID: $0.route.parentID, stopID: $0.boarding.id, at: date) }
         var positionUncertain = false
         var onboardSpread: Double?
@@ -2031,7 +2049,7 @@ final class TransitAppModel: ObservableObject {
             result + (item.offset < index || (onboard && item.offset == index) ? 0 : item.element.stationAllowance)
         }
         let ahead = option.walks.enumerated().filter { $0.offset > index || ($0.offset == index && !onboard) }.map(\.element)
-        duration.drivingSeconds = ahead.reduce(0) { $0 + $1.drivingSeconds }
+        duration.drivingSeconds = ahead.reduce(0) { $0 + $1.drivingSeconds } + (driveLeft.map { $0 - option.walks[index].drivingSeconds } ?? 0)
         duration.hailingSeconds = ahead.reduce(0) { $0 + $1.hailSeconds }
         duration.positionUncertain = positionUncertain
         duration.ridingEvidence = RidingTimeEstimate.weakest(rideEstimates)
@@ -2094,7 +2112,7 @@ final class TransitAppModel: ObservableObject {
         guard planner.started, case .ride = planner.currentStep, let ride = planner.activeRide, ride.route.mode == .bus else {
             riderAnchored = nil; boardedReport = nil; passedOnboardStops = nil
             if onboardProgress != nil { onboardProgress = nil }
-            location.setRidingNavigation(false); return
+            location.setRidingNavigation(planner.carLeg != nil); return
         }
         location.setRidingNavigation(true)
         let previouslyConfirmed = onboardProgress?.confirmedAt

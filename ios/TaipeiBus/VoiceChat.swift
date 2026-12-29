@@ -946,9 +946,11 @@ final class VoiceConversation: ObservableObject {
             if case .walk(let index) = planner.currentStep { model.showWalkOnMap(index) }
             panelRequest = .navigation
         case .boarded:
+            if planner.carLeg != nil { planner.boardCar(); return }
             guard planner.started, case .ride = planner.currentStep, model.boardedVehicle == nil else { return }
             model.boardCurrentRide()
         case .alighted:
+            if planner.carLeg != nil { planner.leaveCar(); return }
             guard planner.started, case .ride = planner.currentStep else { return }
             model.alight()
         case .endTrip:
@@ -1125,7 +1127,8 @@ struct VoiceStateBuilder {
             switch step {
             case .walk(let index):
                 let next = planner.activeRide.map { "，走到 \($0.boarding.localizedName) 上車" } ?? "，走到目的地"
-                screen = "導航中：步行\(next)"
+                screen = planner.carLeg == nil ? "導航中：步行\(next)"
+                    : "導航中：\(planner.carRide == .aboard ? "在計程車或 Uber 上" : "等計程車或 Uber")，前往\(planner.activeRide?.boarding.localizedName ?? "目的地")"
                 if let status = planner.walkingStatus(at: index) { items.append(("步行進度", status)) }
                 if let ride = planner.activeRide { names += [ride.route.localizedName, ride.boarding.localizedName] }
             case .ride:
@@ -1342,7 +1345,7 @@ final class NavigationVoice {
         case .ride?: waiting = ride.route.mode == .bus && model.boardedVehicle == nil
         case nil: waiting = false
         }
-        if waiting, model.boardedVehicle == nil { approaching(ride, route: route, now: now) }
+        if waiting, planner.carLeg == nil, model.boardedVehicle == nil { approaching(ride, route: route, now: now) }
         if case .ride = planner.currentStep, let seconds = model.onboardSecondsToAlight(ride, at: now), seconds <= AlightReminder.leadSeconds {
             say("alight-\(ride.id)", AppText.text("快到「%@」了，準備下車。", ride.alighting.localizedName))
         }

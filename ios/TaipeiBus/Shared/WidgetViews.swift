@@ -281,10 +281,10 @@ struct RideProgressLine: View {
 struct RideActivityBadge: View {
     let state: RideActivityAttributes.ContentState
     var body: some View {
-        if [.walking, .cycling, .transferring].contains(state.phase) {
-            Image(systemName: state.phase == .cycling ? "bicycle" : "figure.walk")
+        if [.walking, .cycling, .transferring, .driving].contains(state.phase) {
+            Image(systemName: state.phase == .cycling ? "bicycle" : state.phase == .driving ? "car.fill" : "figure.walk")
                 // A bicycle is much wider than a walker at the same size.
-                .font(.system(size: state.phase == .cycling ? 19 : 24, weight: .semibold)).frame(width: 36, height: 30)
+                .font(.system(size: [.cycling, .driving].contains(state.phase) ? 19 : 24, weight: .semibold)).frame(width: 36, height: 30)
         } else {
             // A short number takes only its own width, so the words beside it stay beside it.
             RouteSignView(sign: state.sign, size: 14).frame(maxWidth: 108, alignment: .leading)
@@ -299,7 +299,7 @@ struct RideIslandLeading: View {
         Group {
             if presentation.state.phase == .walking, !presentation.stale, let exit = presentation.state.exit, exit.number != nil {
                 RideExitSign(exit: exit, language: presentation.language, size: 12)
-            } else if [.walking, .cycling, .transferring].contains(presentation.state.phase) {
+            } else if [.walking, .cycling, .transferring, .driving].contains(presentation.state.phase) {
                 Image(systemName: presentation.symbol).font(.system(size: 16, weight: .semibold))
             } else if presentation.state.sign.text.count > 5 {
                 Image(systemName: presentation.symbol).font(.system(size: 16, weight: .semibold))
@@ -448,7 +448,7 @@ struct RideActivityDetails: View {
         let state = presentation.state
         switch state.phase {
         case .walking: return state.next?.symbol != "bicycle" && (state.exit != nil || presentation.secondaryMetric != nil)
-        case .cycling: return presentation.secondaryMetric != nil
+        case .cycling, .driving: return presentation.secondaryMetric != nil
         case .transferring: return state.next != nil
         default: return false
         }

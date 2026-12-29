@@ -189,6 +189,7 @@ struct NativeBusMap: UIViewRepresentable {
         private var nearbySource: MLNShapeSource?
         private var bikeSource: MLNShapeSource?
         private var cyclingSource: MLNShapeSource?
+        private var drivingSource: MLNShapeSource?
         private var lastBikeKey = ""
         private let overlay: MapSelectionOverlay
         private var lastMetadataCount = -1
@@ -435,6 +436,16 @@ struct NativeBusMap: UIViewRepresentable {
             cyclingLine.lineCap = NSExpression(forConstantValue: NSValue(mlnLineCap: .round))
             cyclingLine.lineJoin = NSExpression(forConstantValue: NSValue(mlnLineJoin: .round))
             style.addLayer(cyclingCasing); style.addLayer(cyclingLine)
+            // A car's road: solid and without a line's colour, so it is taken for neither a walk nor a metro line.
+            let driving = MLNShapeSource(identifier: "journey-driving", shape: nil, options: nil)
+            style.addSource(driving); drivingSource = driving
+            for (name, width) in [("journey-driving-casing", 9.0), ("journey-driving-line", 5.5)] {
+                let line = MLNLineStyleLayer(identifier: name, source: driving)
+                line.lineWidth = NSExpression(forConstantValue: width)
+                line.lineCap = NSExpression(forConstantValue: NSValue(mlnLineCap: .round))
+                line.lineJoin = NSExpression(forConstantValue: NSValue(mlnLineJoin: .round))
+                style.addLayer(line)
+            }
             let tripStops = MLNShapeSource(identifier: "journey-stops", shape: nil, options: nil)
             style.addSource(tripStops); tripStopsSource = tripStops
             installMarkerImages(style)
@@ -1243,7 +1254,7 @@ struct NativeBusMap: UIViewRepresentable {
                 if model.stationWalk.isActive { visibleWalks = [model.stationWalk.coordinates] }
                 else if let index = model.activeWalkingIndex {
                     let leg = model.planner.selected?.walks.indices.contains(index) == true ? model.planner.selected?.walks[index] : nil
-                    visibleWalks = leg?.bike != nil ? leg!.footPaths : [model.planner.walkingCoordinates(at: index)]
+                    visibleWalks = leg?.bike != nil || leg?.drives == true ? leg!.footPaths : [model.planner.walkingCoordinates(at: index)]
                 } else { visibleWalks = displayedWalks.flatMap(\.footPaths) }
                 let walks = visibleWalks.filter { $0.count >= 2 }.map { walk -> MLNPolylineFeature in
                     var coordinates = walk.map(\.locationCoordinate)
@@ -1255,6 +1266,15 @@ struct NativeBusMap: UIViewRepresentable {
                     return MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
                 }
                 cyclingSource?.shape = rides.isEmpty ? nil : MLNShapeCollectionFeature(shapes: rides)
+                let drives = model.planner.carCoordinates.map { path -> MLNPolylineFeature in
+                    var coordinates = path.map(\.locationCoordinate)
+                    return MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+                }
+                drivingSource?.shape = drives.isEmpty ? nil : MLNShapeCollectionFeature(shapes: drives)
+                (map.style?.layer(withIdentifier: "journey-driving-line") as? MLNLineStyleLayer)?.lineColor =
+                    NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#E3E7ED" : "#3A414B"))
+                (map.style?.layer(withIdentifier: "journey-driving-casing") as? MLNLineStyleLayer)?.lineColor =
+                    NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#1C1F24" : "#FFFFFF"))
                 (map.style?.layer(withIdentifier: "journey-cycling-line") as? MLNLineStyleLayer)?.lineColor =
                     NSExpression(forConstantValue: UIColor(liveHex: Self.bikeTint(.plenty, dark: darkMode)))
                 updateTripStops()

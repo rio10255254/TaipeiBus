@@ -181,13 +181,17 @@ public enum TaxiConnections {
 /// Hands a ride over to Uber with both ends filled in: https://developer.uber.com/docs/riders/ride-requests/tutorials/deep-links/introduction
 public enum UberLink {
     /// `app` opens the installed app; `web` is for a phone without it. Without `from`, Uber picks up where the phone is.
-    public static func ride(from: Coordinate?, to: Coordinate, name: String, address: String = "") -> (app: URL, web: URL)? {
+    public static func ride(from: Coordinate?, pickup: String = "", to: Coordinate, name: String, address: String = "") -> (app: URL, web: URL)? {
         var items = [URLQueryItem(name: "action", value: "setPickup")]
         func place(_ key: String, _ point: Coordinate) {
             items.append(URLQueryItem(name: key + "[latitude]", value: String(format: "%.6f", point.latitude)))
             items.append(URLQueryItem(name: key + "[longitude]", value: String(format: "%.6f", point.longitude)))
         }
-        if let from { place("pickup", from) } else { items.append(URLQueryItem(name: "pickup", value: "my_location")) }
+        if let from {
+            place("pickup", from)
+            // 「捷運市政府站 2 號出口」 finds a rider sooner than the house number nearest to it.
+            if !pickup.isEmpty { items.append(URLQueryItem(name: "pickup[nickname]", value: pickup)) }
+        } else { items.append(URLQueryItem(name: "pickup", value: "my_location")) }
         place("dropoff", to)
         // Uber shows no destination at all without a name for it.
         items.append(URLQueryItem(name: "dropoff[nickname]", value: name.isEmpty ? "目的地" : name))

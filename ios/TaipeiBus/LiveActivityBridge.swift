@@ -10,6 +10,7 @@ extension RouteSign {
         self.init(text: route.signName, color: RouteTint.hex(for: route.name), darkInk: RouteTint.darkInk(for: route.name))
     }
     static let walking = RouteSign(text: "🚶", color: "#5E6670", darkInk: false)
+    static let driving = RouteSign(text: "🚕", color: "#5E6670", darkInk: false)
     static let cycling = RouteSign(text: "🚲", color: "#248A3D", darkInk: false)
 }
 

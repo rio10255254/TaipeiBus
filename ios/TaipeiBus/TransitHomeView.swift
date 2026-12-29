@@ -588,7 +588,11 @@ struct TransitHomeView: View {
                 let sameTrain = model.metroTrain(model.selectedTrainID).map { report in
                     planner.activeRide.map { model.metadata.metro.canServe($0, patternID: report.patternID, direction: report.direction, destinationStationID: report.destinationStationID) } == true
                 } ?? (model.scheduledTrain(model.selectedTrainID) != nil)
-                if let index = model.walkingMapIndex, !userChangedJourney,
+                if let index = planner.leftCar, model.walkingMapIndex == index {
+                    // Out of the car: the station is what matters now, not the road that led to it.
+                    model.clearWalkingMap()
+                    if !model.mapWasMoved { model.focusMap(.journey(coordinates)) }
+                } else if let index = model.walkingMapIndex, !userChangedJourney,
                    planner.selected?.walks.indices.contains(index) == true {
                     if !model.mapWasMoved { model.showWalkOnMap(index) }
                 } else if model.walkingMapIndex != nil, case .ride = planner.currentStep, sameVehicle, let bus = model.selectedVehicle {

@@ -142,4 +142,56 @@ final class TaxiTests: XCTestCase {
         XCTAssertTrue(there.app.absoluteString.contains("24.950000")); XCTAssertFalse(there.app.absoluteString.contains("my_location"))
         XCTAssertFalse(there.app.absoluteString.contains("formatted_address"))
     }
+
+    // MARK: On the way
+
+    /// Four kilometres east along one road, driven at 10 m/s.
+    private var road: [Coordinate] { (0...40).map { Coordinate(latitude: 25.04, longitude: 121.50 + Double($0) * 0.001) } }
+    private func drive(_ progress: inout DrivingProgress, seconds: Range<Int>, latitude: Double = 25.04, from start: Date) {
+        for second in stride(from: seconds.lowerBound, to: seconds.upperBound, by: 5) {
+            let now = start.addingTimeInterval(Double(second))
+            progress.update(coordinate: Coordinate(latitude: latitude, longitude: 121.50 + Double(second) * 0.0001), accuracy: 15, timestamp: now, now: now)
+        }
+    }
+    func testADriveCountsDownAndKnowsItIsUnderWay() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var progress = DrivingProgress(coordinates: road, distance: 4_000, seconds: 400)
+        progress.update(coordinate: road[0], accuracy: 20, timestamp: start, now: start)
+        XCTAssertFalse(progress.travelling); XCTAssertEqual(progress.remainingSeconds, 400, accuracy: 5)
+        drive(&progress, seconds: 5..<205, from: start)
+        XCTAssertTrue(progress.travelling)
+        XCTAssertEqual(progress.remainingDistance, 2_000, accuracy: 60); XCTAssertEqual(progress.remainingSeconds, 200, accuracy: 8)
+        XCTAssertFalse(progress.arriving); XCTAssertLessThan(progress.remainingCoordinates.count, road.count)
+        drive(&progress, seconds: 205..<396, from: start)
+        XCTAssertTrue(progress.arriving)
+    }
+    func testWalkingToTheKerbIsNotADrive() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var progress = DrivingProgress(coordinates: road, distance: 4_000, seconds: 400)
+        for second in stride(from: 0, to: 300, by: 5) {
+            let now = start.addingTimeInterval(Double(second))
+            progress.update(coordinate: Coordinate(latitude: 25.04, longitude: 121.50 + Double(second) * 0.000015), accuracy: 15, timestamp: now, now: now)
+        }
+        XCTAssertFalse(progress.travelling)
+    }
+    func testADriverWhoTakesAnotherRoadGetsANewOne() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var progress = DrivingProgress(coordinates: road, distance: 4_000, seconds: 400)
+        drive(&progress, seconds: 0..<100, from: start)
+        XCTAssertFalse(progress.needsReroute(at: start.addingTimeInterval(95)))
+        drive(&progress, seconds: 100..<140, latitude: 25.0445, from: start)
+        XCTAssertTrue(progress.needsReroute(at: start.addingTimeInterval(135)))
+        // Reckoned from here meanwhile, and told again once back on the road.
+        XCTAssertGreaterThan(progress.remainingDistance, 2_600)
+        drive(&progress, seconds: 140..<160, from: start)
+        XCTAssertFalse(progress.needsReroute(at: start.addingTimeInterval(160)))
+        XCTAssertEqual(progress.remainingDistance, 2_450, accuracy: 80)
+    }
+    func testUberIsSentToTheExitByName() throws {
+        let link = try XCTUnwrap(UberLink.ride(from: Coordinate(latitude: 25.0411, longitude: 121.5654), pickup: "捷運市政府站 2 號出口",
+                                               to: Coordinate(latitude: 25.03, longitude: 121.58), name: "家"))
+        let items = try XCTUnwrap(URLComponents(url: link.app, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(items.first { $0.name == "pickup[nickname]" }?.value, "捷運市政府站 2 號出口")
+        XCTAssertNil(items.first { $0.name == "pickup" })
+    }
 }
