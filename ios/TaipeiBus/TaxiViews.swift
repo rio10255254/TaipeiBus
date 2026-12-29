@@ -17,6 +17,8 @@ struct TaxiCall {
     /// The same for the rider who has to go and stand there; nil when the car comes to where they are.
     let meetingPoint: String?
     private let planner: JourneyPlannerModel
+    /// The trip leaves at a time chosen for later. Uber opens on a ride for now: the rider sets the time there first.
+    @MainActor var later: Bool { planner.scheduledDeparture != nil && !planner.started }
     var leg: WalkingLeg { option.walks[index] }
 
     @MainActor init(_ planner: JourneyPlannerModel, option: JourneyOption, index: Int) {
@@ -88,7 +90,7 @@ struct TaxiCallButton<Content: View>: View {
     var ready: () -> Bool = { true }
     @ViewBuilder let label: Content
     @State private var calling = false
-    private var direct: Bool { !choices && TaxiCall.uberInstalled }
+    private var direct: Bool { !choices && !call.later && TaxiCall.uberInstalled }
     var body: some View {
         Button {
             guard ready() else { return }
@@ -126,11 +128,12 @@ private struct TaxiSheet: View {
                                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("taxi-facts")
                         }
                         Button { Haptics.selection(); call.openUber(); if installed { dismiss() } } label: {
-                            Label(installed ? AppText.text("用 Uber 叫車") : AppText.text("下載 Uber"), systemImage: installed ? "car.fill" : "arrow.down.app").liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 50)
+                            Label(!installed ? AppText.text("下載 Uber") : call.later ? AppText.text("到 Uber 預約") : AppText.text("用 Uber 叫車"), systemImage: installed ? "car.fill" : "arrow.down.app").liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 50)
                         }.buttonStyle(MapActionStyle(prominent: true)).accessibilityIdentifier("taxi-uber")
                     }.padding(.vertical, 6)
                 } footer: {
-                    Text(installed ? AppText.text("上車地點與目的地會帶進 Uber，價格以 Uber 顯示為準。") : AppText.text("裝好 Uber 後回到這裡，就能直接帶入上車地點與目的地。"))
+                    Text(installed ? call.later ? AppText.text("這趟是稍後出發。上車地點與目的地會帶進 Uber，請先在那裡選好時間再叫車。")
+                         : AppText.text("上車地點與目的地會帶進 Uber，價格以 Uber 顯示為準。") : AppText.text("裝好 Uber 後回到這裡，就能直接帶入上車地點與目的地。"))
                 }
                 Section {
                     row(AppText.text("給司機看"), AppText.text("目的地大字卡"), symbol: "text.magnifyingglass", id: "taxi-driver-card", leaves: false) { showingDriver = true }

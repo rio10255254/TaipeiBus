@@ -1820,8 +1820,9 @@ struct JourneyOptionsView: View {
     }
     @ViewBuilder private func goButton(_ option: JourneyOption) -> some View {
         if option.taxiOnly {
-            TaxiCallButton(call: TaxiCall(planner, option: option, index: 0), date: planner.clock(Date()), ready: { !planner.justMoved }) {
-                Text(taxiCallTitle).liveFont(.body, weight: .bold).minimumScaleFactor(0.8)
+            let call = TaxiCall(planner, option: option, index: 0)
+            TaxiCallButton(call: call, date: planner.clock(Date()), ready: { !planner.justMoved }) {
+                Text(call.later ? AppText.text("叫車") : taxiCallTitle).liveFont(.body, weight: .bold).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 56)
             }.buttonStyle(MapTileStyle(prominent: true, tint: MapChrome.go))
                 .disabled(!option.verified)

@@ -66,15 +66,25 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         plan("松山,25.0500,121.5700", "高雄文化中心,22.6303,120.3177", depart: 23, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"])
         capture("rail-night-card-large")
     }
-    /// Within the city before the first metro: a trip of the morning, not a night bus and hours at a stop.
+    /// Within the city before the first metro: a taxi now, and beside it a trip of the morning, not a night bus and
+    /// hours at a stop.
     func testBeforeTheFirstMetroNobodyWaitsOutside() {
-        plan("台北車站,25.0478,121.5170", "內湖站,25.0837,121.5944", depart: 1)
+        plan("台北車站,25.0478,121.5170", "內湖站,25.0837,121.5944", depart: 1, extra: ["--test-uber-installed"])
         capture("city-night-card")
-        let first = options.first ?? [:]
+        XCTAssertEqual(options.first?["label"] as? String, "計程車", "Nothing else runs for hours: \(options.first ?? [:])")
+        let first = options.first { $0["label"] as? String != "計程車" } ?? [:]
         XCTAssertEqual(first["stranded"] as? Double ?? -1, 0, "\(first)")
         XCTAssertLessThan(first["trip"] as? Double ?? .infinity, 2 * 3_600, "\(first)")
         XCTAssertEqual(first["unknown"] as? Int ?? -1, 0, "The first bus or metro of the morning has a time: \(first)")
         XCTAssertTrue(app.staticTexts["journey-morning-note"].exists, "It says that these are trips of the morning")
+        // A ride for one in the morning is not called at the time it is planned.
+        button("journey-call-taxi").tap()
+        XCTAssertTrue(button("taxi-uber").waitForExistence(timeout: 10), "The choices, not Uber itself")
+        XCTAssertTrue(button("taxi-uber").label.contains("預約"), button("taxi-uber").label)
+        capture("city-night-taxi")
+        button("taxi-close").tap()
+        XCTAssertEqual(state()["started"] as? Bool, false)
+        button("journey-compare-" + (first["id"] as? String ?? "")).tap()
         openSteps(); capture("city-night-steps")
         XCTAssertFalse(app.staticTexts["末班已過"].exists, "Tonight's last bus says nothing about the morning")
     }

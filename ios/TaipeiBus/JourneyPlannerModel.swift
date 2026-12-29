@@ -1154,7 +1154,8 @@ final class JourneyPlannerModel: ObservableObject {
             if let lead, choice.id != lead.id {
                 return JourneyChoiceRanking.tradeoff(for: choice, versus: lead).map { (choice.id, $0) }
             }
-            guard let other = comparisons.first(where: { $0.id != choice.id }),
+            // A taxi leads where nothing else runs for hours: 「少走 20 分」 is not why.
+            guard choice.group != "taxi", let other = comparisons.first(where: { $0.id != choice.id }),
                   let reason = JourneyChoiceRanking.reason(for: choice, comparedTo: other) else { return nil }
             return (choice.id, reason)
         })
