@@ -347,7 +347,8 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         capture("taxi-\(name)-call")
         // The simulator has no Uber: its store page opens in Safari instead, and the rider comes back from there.
         button("taxi-uber").tap()
-        XCTAssertTrue(app.wait(for:.runningBackground,timeout:20) || app.wait(for:.runningBackgroundSuspended,timeout:5), "Uber opens outside the app")
+        // Asked of the app that takes over: an app following a trip may go on being reported as in front behind it.
+        XCTAssertTrue(XCUIApplication(bundleIdentifier:"com.apple.mobilesafari").wait(for:.runningForeground,timeout:30), "Uber opens outside the app")
         app.activate()
         if english {
             // Without Uber nothing has been called yet, so nothing has started.
