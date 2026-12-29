@@ -178,6 +178,15 @@ class JourneyUsabilityTestBase: XCTestCase {
     func tapMiddle(_ id: String, shows next: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         tapMiddle(id) { next.waitForExistence(timeout: timeout) }
     }
+    /// What is seldom needed on a trip waits behind one button of the card: back to waiting, and ending it.
+    func chooseInTripMenu(_ item: String, file: StaticString = #filePath, line: UInt = #line) {
+        let choice = button(item)
+        button("journey-more").tap()
+        // A tap while the card is still settling can be dropped; the rider would press again.
+        if !choice.waitForExistence(timeout: 5) { capture("trip-menu-first-tap-missed"); button("journey-more").tap() }
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "The trip's menu offers " + item, file: file, line: line)
+        choice.tap()
+    }
     /// The same for a control that takes something away: `gone` waits for that.
     func tapMiddle(_ id: String, dismisses gone: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         tapMiddle(id) { gone.waitForNonExistence(timeout: timeout) }
@@ -419,7 +428,7 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         button("journey-board").tap()
         XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 5)); capture("on-board")
         XCTAssertTrue(button("journey-onboard-vehicle").label.contains("TEST-02"))
-        button("返回等車").tap()
+        chooseInTripMenu("返回等車")
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 5))
         button("journey-board").tap(); button("journey-alight").tap()
         XCTAssertTrue(button("journey-arrive").waitForExistence(timeout: 5)); capture("walk-last-leg")
@@ -960,7 +969,7 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(walk.isHittable); XCTAssertTrue(board.isHittable)
         XCTAssertGreaterThanOrEqual(board.frame.minX - walk.frame.maxX, 10)
         let arrivals = button("journey-all-vehicles"), first = button("boarding-vehicle-TEST-01")
-        XCTAssertGreaterThan(first.frame.minY - arrivals.frame.maxY, 4)
+        XCTAssertGreaterThanOrEqual(arrivals.frame.minY - first.frame.maxY, 0, "The buses on the line and the list under them are separate targets")
         capture("unobstructed-follow-with-separated-native-buttons")
         let adjustments = camera()["autoVisibilityAdjustments"] as? Int
         // Stay clear of the attribution control's expanded touch target on the
@@ -1270,7 +1279,7 @@ final class NavigationOptimizationUsabilityTests: JourneyUsabilityTestBase {
         capture("optimized-onboard-itinerary-remaining-time")
         button("返回地圖").tap()
         XCTAssertTrue(button("journey-onboard-vehicle").label.contains("TEST-01"))
-        button("返回等車").tap()
+        chooseInTripMenu("返回等車")
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
     }
 }
@@ -1712,7 +1721,7 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         waitForChoices()
         capture("clear-away-\(language)-planned-from-here")
         go.tap()
-        XCTAssertTrue(button("journey-end").waitForExistence(timeout: 15))
+        XCTAssertTrue(button("journey-more").waitForExistence(timeout: 15))
         XCTAssertEqual(ready()["started"] as? Bool, true)
     }
     func testTripAcrossTownIsPreviewedOrPlannedFromHere() { startsAcrossTown(english: false) }

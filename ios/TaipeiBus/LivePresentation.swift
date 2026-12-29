@@ -617,12 +617,13 @@ struct MapActionStyle: ButtonStyle {
     var prominent = false
     var tint: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
-        let color = tint ?? Color(accentInk: live.appearance.accentColor)
-        let fill = tint ?? Color(accentFill: live.appearance.accentColor)
+        // The accent marks the one thing to press now; everything else on the card stays neutral.
+        let color = tint ?? Color.primary
+        let fill = tint ?? (prominent ? Color(accentFill: live.appearance.accentColor) : Color.primary)
         let reduced = InterfaceMotion.reduced(systemReduceMotion)
         return configuration.label
             .foregroundStyle(prominent ? Color.white : color)
-            .background(prominent ? AnyShapeStyle(fill) : AnyShapeStyle(fill.opacity(0.13)), in: Capsule())
+            .background(prominent ? AnyShapeStyle(fill) : AnyShapeStyle(fill.opacity(tint == nil ? 0.08 : 0.13)), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.42)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
@@ -949,5 +950,78 @@ struct SectionHeader: View {
     var color: Color = .secondary
     var body: some View {
         Label { Text(title) } icon: { Image(systemName: symbol).foregroundStyle(color) }
+    }
+}
+
+/// Places the vehicles on their way along a line that ends at the rider's stop, its last subview.
+struct ApproachLayout: Layout {
+    /// How far each vehicle still has to come, nearest first.
+    var metres: [Double?]
+    var stopWidth: CGFloat = 52
+    private func slot(_ width: CGFloat) -> CGFloat { min(92, max(1, width - stopWidth) / CGFloat(max(1, metres.count))) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let width = proposal.width ?? 320
+        let heights = subviews.enumerated().map { index, view in
+            view.sizeThatFits(ProposedViewSize(width: index == subviews.count - 1 ? stopWidth : slot(width), height: nil)).height
+        }
+        return CGSize(width: width, height: heights.max() ?? 0)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        guard let stop = subviews.last else { return }
+        let centres = ApproachTrack.centres(metres: metres, width: Double(bounds.width - stopWidth), slot: Double(slot(bounds.width)))
+        for (view, centre) in zip(subviews.dropLast(), centres) {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(centre), y: bounds.minY), anchor: .top,
+                       proposal: ProposedViewSize(width: slot(bounds.width), height: nil))
+        }
+        stop.place(at: CGPoint(x: bounds.maxX - stopWidth / 2, y: bounds.minY), anchor: .top, proposal: ProposedViewSize(width: stopWidth, height: nil))
+    }
+}
+
+/// A vehicle as it stands on a trip's line. The one being followed on the map wears a halo.
+struct TripVehicle: View {
+    let symbol: String
+    let tint: Color
+    var leading = true
+    var followed = false
+    var body: some View {
+        let size: CGFloat = leading || followed ? 32 : 24
+        Image(systemName: symbol).font(.system(size: size * 0.44, weight: .bold)).foregroundStyle(.white)
+            .frame(width: size, height: size).background(tint, in: Circle())
+            .overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 2))
+            .background { Circle().fill(tint.opacity(0.28)).padding(-5).opacity(followed ? 1 : 0).scaleEffect(followed ? 1 : 0.7) }
+            .frame(width: 42, height: 42)
+            .smoothChanges(followed)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The way to the stop to get off at: what is behind in full colour, what is left pale, the vehicle between them.
+struct RideTrack: View {
+    let symbol: String
+    let tint: Color
+    let stops: Int
+    let remaining: Int
+    var body: some View {
+        let share = ApproachTrack.ridden(stops: stops, remaining: remaining)
+        GeometryReader { proxy in
+            let start: CGFloat = 16, length = max(1, proxy.size.width - 32), middle = proxy.size.height / 2
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(tint.opacity(0.26)).frame(width: length, height: 5).offset(x: start, y: middle - 2.5)
+                Capsule().fill(tint).frame(width: length * share, height: 5).offset(x: start, y: middle - 2.5)
+                // One dot for every stop, as long as they can still be counted.
+                if stops <= 16 {
+                    ForEach(0..<max(0, stops), id: \.self) { index in
+                        Circle().fill(Double(index) / Double(stops) <= share ? tint : Color(uiColor: .systemBackground))
+                            .overlay(Circle().strokeBorder(tint, lineWidth: 2)).frame(width: 9, height: 9)
+                            .position(x: start + length * CGFloat(index) / CGFloat(stops), y: middle)
+                    }
+                }
+                Image(systemName: "figure.walk").font(.system(size: 13, weight: .bold)).foregroundStyle(tint)
+                    .frame(width: 28, height: 28).background(Color(uiColor: .systemBackground), in: Circle())
+                    .overlay(Circle().strokeBorder(tint, lineWidth: 3)).position(x: start + length, y: middle)
+                TripVehicle(symbol: symbol, tint: tint).position(x: start + length * share, y: middle)
+            }
+        }
+        .frame(height: 42).smoothChanges(remaining).accessibilityHidden(true)
     }
 }

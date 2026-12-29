@@ -272,9 +272,9 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             settle(2); review("audit-02o-trip-during-navigation")
             tap(button("journey-back"), "back to the map", timeout: 5); settle(2)
         }
-        if tap(button("journey-end"), "end the trip", timeout: 8) {
-            settle(1.2); capture("audit-02p-end-confirmation")
-            dismissAlert(["結束行程"])
+        if tap(button("journey-more"), "more for this trip", timeout: 8) {
+            settle(1.2); capture("audit-02p-trip-menu")
+            tap(button("結束行程"), "end the trip", timeout: 5)
             settle(2.5); capture("audit-02q-after-ending")
         }
     }

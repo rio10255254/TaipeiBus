@@ -128,7 +128,7 @@ final class MotionPerformanceUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("返回地圖").waitForExistence(timeout: 10))
         capture("motion-trip-itinerary-riding")
         button("返回地圖").tap()
-        button("返回等車").tap()
+        chooseInTripMenu("返回等車")
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         board.tap()
         XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 10))

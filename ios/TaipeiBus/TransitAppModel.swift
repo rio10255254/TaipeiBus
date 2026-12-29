@@ -430,7 +430,7 @@ final class TransitAppModel: ObservableObject {
     @Published var resumeJourneyRequested = false
     func resumeCurrentJourney() {
         guard planner.started, !planner.arrived else { return }
-        showingProPlans = false; showingArrivingVehicles = false; selectedBikeStationID = nil
+        showingProPlans = false; showingArrivingVehicles = false; showingRideStops = false; selectedBikeStationID = nil
         clearWalkingMap(); resumeJourneyRequested = true
     }
 
@@ -1089,6 +1089,7 @@ final class TransitAppModel: ObservableObject {
     /// The arriving-bus list is presented from the root view, so rebuilding the
     /// waiting card while it settles cannot drop the request.
     @Published var showingArrivingVehicles = false
+    @Published var showingRideStops = false
     /// Set by the saved-trip list inside Settings: close Settings and show the trip's routes.
     @Published var showSavedJourneyRequested = false
     @Published var focus: MapFocus?

@@ -685,16 +685,26 @@ private struct JourneyBoardingContent: View {
     @ObservedObject var model: TransitAppModel
     let ride: TransitRide
     let date: Date
-    @State private var showTimingInfo = false
     private var guide: BoardingGuide { BoardingGuide(ride: ride, metadata: model.metadata, snapshot: model.snapshot, at: date) }
     var body: some View {
         if let run = ride.train {
             TrainBoardingRows(model: model, ride: ride, run: run, date: date)
         } else if ride.route.mode != .bus {
-            MetroBoardingRows(model: model, ride: ride, date: date, showsSource: false)
+            if dynamicTypeSize.isAccessibilitySize { MetroBoardingRows(model: model, ride: ride, date: date, showsSource: false) }
+            else { MetroApproachLine(model: model, ride: ride, date: date) }
         } else {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
+        VStack(alignment: .leading, spacing: 4) {
+            if !guide.approaches.isEmpty {
+                if dynamicTypeSize.isAccessibilitySize {
+                    // Three buses at these sizes pushed the card over the instruction banner.
+                    if let nearest = guide.approaches.first { BoardingVehicleRow(model: model, ride: ride, approach: nearest, date: date) }
+                } else {
+                    BusApproachLine(model: model, ride: ride, approaches: Array(guide.approaches.prefix(3)), date: date)
+                }
+            }
+            HStack(spacing: 8) {
+                detail
+                Spacer(minLength: 4)
                 Button {
 #if DEBUG
                     model.recordMapTap("show-arrivals")
@@ -708,47 +718,102 @@ private struct JourneyBoardingContent: View {
                         model.showingArrivingVehicles = true
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Text(AppText.text("到站車輛"))
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(MapChrome.secondaryText)
-                    }.liveFont(.subheadline, weight: .semibold).frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(.primary).accessibilityIdentifier("journey-all-vehicles")
-                Spacer(minLength: 8)
-                if guide.approaches.isEmpty {
-                    let next = guide.nextBusWithoutPosition ? live.text("下一班") + " " + guide.arrivalShortLabel : live.text(guide.emptyPositionLabel)
-                    Text(next).liveFont(.subheadline, weight: guide.nextBusWithoutPosition ? .semibold : .regular).monospacedDigit()
-                        .foregroundStyle(guide.nextBusWithoutPosition ? Color.primary : MapChrome.secondaryText)
-                        .multilineTextAlignment(.trailing).lineLimit(2).minimumScaleFactor(0.8).liveNumericText(next, countsDown: true)
-                        .accessibilityIdentifier("boarding-next-bus-without-position")
-                }
-                Button { showTimingInfo = true } label: { Image(systemName: "info.circle").liveFont(.subheadline).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .foregroundStyle(MapChrome.secondaryText)
-                    .accessibilityLabel(live.text("到站時間說明"))
-                    .popover(isPresented: $showTimingInfo) {
-                        Text(live.text("倒數以官方下一班到站時間為準。個別車輛的資料足夠時才顯示分鐘數，否則顯示位置與站數。點「到站車輛」可看每輛車的說明。"))
-                            .liveFont(.subheadline).padding(20).frame(maxWidth: 300).presentationCompactAdaptation(.popover)
-                    }
-            }
-            if !guide.approaches.isEmpty {
-                // At accessibility sizes three rows pushed the card over the instruction banner.
-                let shown = Array(guide.approaches.prefix(dynamicTypeSize.isAccessibilitySize ? 1 : 3))
-                VStack(spacing: 0) {
-                    ForEach(shown) { approach in
-                        BoardingVehicleRow(model: model, ride: ride, approach: approach, date: date)
-                        if approach.id != shown.last?.id { Divider().padding(.leading, 14) }
-                    }
-                }
-                .background(Color(uiColor: .systemBackground).opacity(0.72), in: live.shape(.row))
-            }
-            if let bus = model.selectedVehicle, model.metadata.canServe(ride, vehicle: bus),
-               !guide.approaches.contains(where: { $0.id == bus.id }) {
-                let passed = model.metadata.journey(routeID: bus.routeID, direction: bus.direction)?
-                    .progress(stopID: ride.boarding.id, vehicle: bus, at: date).map { $0.distance < -20 } ?? false
-                Text(bus.plate + (passed ? AppText.text(" · 已離開上車站") : AppText.text(" · 位置更新中")))
-                    .liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                    HStack(spacing: 3) {
+                        Text(AppText.text("到站車輛")).fixedSize()
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                    }.liveFont(.footnote, weight: .semibold).foregroundStyle(MapChrome.secondaryText).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("journey-all-vehicles")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+    /// One line about the bus the rider chose, or else the next one: its plate, and where it is now.
+    @ViewBuilder private var detail: some View {
+        if let bus = model.selectedVehicle, model.metadata.canServe(ride, vehicle: bus),
+           !guide.approaches.contains(where: { $0.id == bus.id }) {
+            let passed = model.metadata.journey(routeID: bus.routeID, direction: bus.direction)?
+                .progress(stopID: ride.boarding.id, vehicle: bus, at: date).map { $0.distance < -20 } ?? false
+            line(bus.plate + (passed ? AppText.text(" · 已離開上車站") : AppText.text(" · 位置更新中")))
+        } else if guide.approaches.isEmpty {
+            let next = guide.nextBusWithoutPosition ? live.text("下一班") + " " + guide.arrivalShortLabel : live.text(guide.emptyPositionLabel)
+            Text(next).liveFont(.subheadline, weight: guide.nextBusWithoutPosition ? .semibold : .regular).monospacedDigit()
+                .foregroundStyle(guide.nextBusWithoutPosition ? Color.primary : MapChrome.secondaryText)
+                .lineLimit(2).minimumScaleFactor(0.8).liveNumericText(next, countsDown: true)
+                .accessibilityIdentifier("boarding-next-bus-without-position")
+        } else if !dynamicTypeSize.isAccessibilitySize, let shown = guide.approaches.first(where: { $0.id == model.selectedVehicleID }) ?? guide.approaches.first {
+            let ahead = model.metadata.journey(routeID: shown.vehicle.routeID, direction: shown.vehicle.direction)?
+                .upcoming(vehicle: shown.vehicle, at: date).first { !$0.stop.isMarker }?.stop.localizedName
+            line(shown.vehicle.plate + (ahead.map { " · " + AppText.text("前方 · ") + $0 } ?? ""))
+        }
+    }
+    private func line(_ text: String) -> some View {
+        Text(text).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
+    }
+}
+
+/// The buses on their way, on one line that ends at the rider's stop. A tap on a bus follows it on the map.
+private struct BusApproachLine: View {
+    @ObservedObject var model: TransitAppModel
+    let ride: TransitRide
+    let approaches: [VehicleApproach]
+    let date: Date
+    var body: some View {
+        // Tens of metres: the line moves with each new reading, not with every second in between.
+        let metres = approaches.map { $0.alongDistance.map { ($0 / 25).rounded() * 25 } }
+        ApproachLine(tint: RouteTint.accent(for: ride.route.name), metres: metres, order: approaches.map(\.id)) {
+            ForEach(Array(approaches.enumerated()), id: \.element.id) { index, approach in
+                let selected = model.selectedVehicleID == approach.id, following = selected && model.following
+                let arrival = model.arrivalDisplay(approach.vehicle, stopID: ride.boarding.id, at: date).label
+                Button {
+                    if following { model.following = false; Haptics.toggle(false) } else { model.trackApproachingVehicle(approach.vehicle) }
+                } label: {
+                    ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), text: arrival, leading: index == 0, followed: following)
+                }.buttonStyle(PhonePressStyle())
+                    .accessibilityLabel(approach.vehicle.plate + "，" + arrival)
+                    .accessibilityHint(following ? AppText.text("停止追蹤") : AppText.text("點一下追蹤這輛公車"))
+                    .accessibilityValue(following ? AppText.text("追蹤中") : selected ? AppText.text("已選擇") : "")
+                    .accessibilityIdentifier("boarding-vehicle-" + approach.vehicle.plate)
+            }
+        }
+    }
+}
+/// One vehicle on the line, with its time underneath.
+private struct ApproachStop: View {
+    let symbol: String
+    let tint: Color
+    let text: String
+    let leading: Bool
+    var followed = false
+    var body: some View {
+        VStack(spacing: 1) {
+            TripVehicle(symbol: symbol, tint: tint, leading: leading, followed: followed)
+            Text(text).liveFont(.subheadline, weight: leading || followed ? .bold : .medium, design: .rounded).monospacedDigit()
+                .foregroundStyle(leading || followed ? Color.primary : MapChrome.secondaryText)
+                .lineLimit(1).minimumScaleFactor(0.7).liveNumericText(text, countsDown: true)
+        }.padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 62, alignment: .top).contentShape(Rectangle())
+    }
+}
+private struct ApproachLine<Vehicles: View>: View {
+    let tint: Color
+    let metres: [Double?]
+    let order: [String]
+    @ViewBuilder let vehicles: Vehicles
+    var body: some View {
+        ApproachLayout(metres: metres) {
+            vehicles
+            VStack(spacing: 1) {
+                Image(systemName: "figure.wave").font(.system(size: 13, weight: .bold)).foregroundStyle(tint)
+                    .frame(width: 30, height: 30).background(Color(uiColor: .systemBackground), in: Circle())
+                    .overlay(Circle().strokeBorder(tint, lineWidth: 3)).frame(height: 42)
+                Text(AppText.text("上車站")).liveFont(.caption, weight: .medium).foregroundStyle(MapChrome.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
+            }.accessibilityHidden(true)
+        }
+        // The road goes on behind the last bus, so the line fades out instead of ending there.
+        .background(alignment: .top) {
+            LinearGradient(colors: [tint.opacity(0), tint.opacity(0.55), tint], startPoint: .leading, endPoint: .trailing)
+                .frame(height: 5).clipShape(Capsule()).padding(.trailing, 26).padding(.top, 18.5).accessibilityHidden(true)
+        }
+        .smoothChanges(metres).smoothChanges(order)
     }
 }
 
@@ -804,7 +869,9 @@ struct VehicleArrivalsView: View {
                                 }
                             }
                         }
-                    } header: { Text(AppText.text("%@ · 已發車車輛", ride.route.localizedName)) }
+                    } header: { Text(AppText.text("%@ · 已發車車輛", ride.route.localizedName)) } footer: {
+                        Text(AppText.text("倒數以官方下一班到站時間為準。個別車輛的資料足夠時才顯示分鐘數，否則顯示位置與站數。"))
+                    }
                 }.listStyle(.insetGrouped)
             }
             .navigationTitle(AppText.text("到站車輛")).navigationBarTitleDisplayMode(.inline)
@@ -1058,17 +1125,11 @@ private struct JourneyDockHeader: View {
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     let showJourney: () -> Void
-    @State private var confirmingEnd = false
     private var layout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
     }
     var body: some View {
         layout { heading; actions }
-        .alert(AppText.text("結束這趟導航？"), isPresented: $confirmingEnd) {
-            Button(AppText.text("結束行程"), role: .destructive) { Haptics.ended(); model.finishJourney() }
-                .accessibilityIdentifier("journey-confirm-end")
-            Button(AppText.text("繼續導航"), role: .cancel) {}
-        } message: { Text(AppText.text("行程資訊與下車提醒會一起停止。")) }
     }
     /// The time left and the arrival on one line, or each on its own: wrapped as one text,
     /// 「抵達」 alone was left on the second line. The time zone is named where the trip is chosen.
@@ -1104,17 +1165,28 @@ private struct JourneyDockHeader: View {
             Button(action: showJourney) {
                 Image(systemName: "list.bullet").liveFont(.body, weight: .semibold).frame(width: 48, height: 48)
             }
-            .buttonStyle(MapActionStyle(tint: Color.primary))
+            .buttonStyle(MapActionStyle())
             .accessibilityLabel(live.text(planner.started ? "行程" : "路線"))
             .accessibilityIdentifier("journey-options")
-            Button {
-                if planner.arrived { Haptics.selection(); model.finishJourney() } else { Haptics.prompt(); confirmingEnd = true }
-            } label: {
-                Text(AppText.text("結束")).liveFont(.subheadline, weight: .bold).padding(.horizontal, 14).frame(minHeight: 48)
+            // What is seldom needed, and costly when pressed by mistake, waits one tap away behind one button.
+            if !planner.arrived {
+                Menu {
+                    if planner.boardingRideIndex == nil, case .ride = planner.currentStep {
+                        if let ride = planner.activeRide, let bus = model.onboardVehicle(for: ride) {
+                            Button { model.trackApproachingVehicle(bus) } label: { Label(AppText.text("在地圖跟著這輛車"), systemImage: "scope") }
+                        }
+                        Button { model.returnToWaiting() } label: { Label(live.text("返回等車"), systemImage: "arrow.uturn.backward") }
+                            .accessibilityIdentifier("journey-return-to-waiting")
+                    }
+                    Button(role: .destructive) { Haptics.ended(); model.finishJourney() } label: { Label(AppText.text("結束行程"), systemImage: "xmark.circle") }
+                        .accessibilityIdentifier("journey-end")
+                } label: {
+                    Image(systemName: "ellipsis").liveFont(.body, weight: .semibold).frame(width: 48, height: 48)
+                }
+                .menuStyle(.button).buttonStyle(MapActionStyle())
+                .accessibilityLabel(AppText.text("更多行程選項"))
+                .accessibilityIdentifier("journey-more")
             }
-            .buttonStyle(MapActionStyle(tint: MapChrome.destructive))
-            .accessibilityLabel(live.text("結束行程"))
-            .accessibilityIdentifier("journey-end")
         }.frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
     }
 }
@@ -2381,7 +2453,7 @@ struct JourneyAlternativePrompt: View {
             Button { model.acceptJourneySuggestion() } label: {
                 Text(AppText.text("改走")).liveFont(.subheadline, weight: .semibold)
                     .padding(.horizontal, 14).frame(minHeight: 44)
-            }.buttonStyle(MapActionStyle()).accessibilityIdentifier("journey-alternative-accept")
+            }.buttonStyle(MapActionStyle(tint: Color(accentInk: live.appearance.accentColor))).accessibilityIdentifier("journey-alternative-accept")
             Button { model.dismissJourneySuggestion() } label: {
                 CloseGlyph()
             }.buttonStyle(.plain)
@@ -2398,7 +2470,6 @@ struct JourneyGuideCard: View {
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     let showJourney: () -> Void
-    @State private var showRideStops = false
     @State private var chooseVehicle = false
     /// The step on screen before the latest change, so a step forward rises into place and
     /// a step back ("返回等車") settles from above.
@@ -2406,54 +2477,69 @@ struct JourneyGuideCard: View {
     @Namespace private var stageSpace
     /// The stops sheet grows out of the button that opens it.
     @Namespace private var sheetSpace
+    private var riding: Bool { if planner.boardingRideIndex == nil, case .ride = planner.currentStep { return true }; return false }
     /// Changes only when the card moves to another stage or another route.
     private var stageKey: String { (planner.selectedID ?? "") + ":" + String(planner.stepIndex) }
     private var stageTransition: AnyTransition {
         let rise: CGFloat = planner.stepIndex >= shownStepIndex ? 10 : -10
         return .asymmetric(insertion: .opacity.combined(with: .offset(y: rise)), removal: .opacity)
     }
-    private func onboardControls(_ ride: TransitRide, named: Bool) -> some View {
-        HStack(spacing: 6) {
+    /// The ride as a line to the stop to get off at: a tap opens every stop along it.
+    private func rideLine(_ ride: TransitRide) -> some View {
+        Button { model.showingRideStops = true } label: {
+            HStack(spacing: 6) {
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    let left = ride.route.mode == .bus ? model.onboardStops(for: ride, at: timeline.date).count : model.metroRemaining(ride, at: timeline.date).stops.count
+                    RideTrack(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), stops: ride.stopCount, remaining: left)
+                }
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(MapChrome.secondaryText)
+            }.frame(minHeight: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(PhonePressStyle())
+        .sheetSource("ride-stops", in: sheetSpace)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityLabel(ride.route.mode == .bus ? AppText.text("沿途站牌") : AppText.text("沿線車站"))
+        .accessibilityIdentifier("journey-ride-stops")
+    }
+    /// Which vehicle this is, in small type: right for most of the ride, and one tap from being corrected.
+    @ViewBuilder private func rideFacts(_ ride: TransitRide, next: TransitRide?) -> some View {
+        let plate = model.onboardPlate(for: ride)
+        (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))) {
             if ride.route.mode != .bus {
-                TimelineView(.periodic(from:.now,by:1)) { timeline in
-                    MetroOnboardSummary(model:model,ride:ride,date:timeline.date,compact:true)
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    MetroOnboardSummary(model: model, ride: ride, date: timeline.date, compact: true)
                 }
             } else {
-            Button { chooseVehicle = true } label: {
-                Label(model.onboardPlate(for: ride) ?? AppText.text("選擇搭乘車牌"), systemImage: "bus")
-                    .liveFont(.subheadline, weight: .semibold).monospaced(model.onboardPlate(for: ride) != nil)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-            }.buttonStyle(MapActionStyle()).accessibilityIdentifier("journey-onboard-vehicle")
-            if let bus = model.onboardVehicle(for: ride) {
-                Button { model.trackApproachingVehicle(bus) } label: {
-                    Image(systemName: "scope").liveFont(.body, weight: .semibold).frame(width: 44, height: 44)
-                }.buttonStyle(MapActionStyle()).accessibilityLabel(AppText.text("追蹤 ") + bus.plate)
+                Button { chooseVehicle = true } label: {
+                    HStack(spacing: 5) {
+                        Text(plate ?? AppText.text("選擇搭乘車牌")).monospaced(plate != nil).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        Image(systemName: plate == nil ? "chevron.right" : "chevron.up.chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .liveFont(.footnote, weight: .semibold)
+                    // Without it the times cannot follow this bus, so an unchosen plate asks to be chosen.
+                    .foregroundStyle(plate == nil ? Color(accentInk: live.appearance.accentColor) : MapChrome.secondaryText)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("journey-onboard-vehicle")
             }
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if let next {
+                Text(AppText.text("接著轉搭 %@ · %@", next.route.localizedName, next.boarding.localizedName)).liveFont(.footnote)
+                    .foregroundStyle(MapChrome.secondaryText).lineLimit(2).multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
             }
-            Spacer(minLength: 0)
-            // Alighting reminder (Pro): a filled bell while it will notify before the stop.
-            Button { model.toggleAlightReminder() } label: {
-                Image(systemName: model.alightReminderActive ? "bell.badge.fill" : model.purchases.hasPro ? "bell.slash" : "bell")
-                    .liveFont(.body, weight: .semibold).frame(width: 44, height: 44)
-                    .symbolSwap(model.alightReminderActive).symbolBounce(model.alightReminderActive)
-            }.buttonStyle(MapActionStyle())
-                .accessibilityLabel(model.alightReminderActive ? AppText.text("關閉下車提醒") : AppText.text("下車提醒"))
-                .accessibilityValue(model.alightReminderStatus)
-                .accessibilityIdentifier("journey-alight-reminder")
-            // Icon-sized like the bell beside it, so the plate never has to shrink.
-            Button { showRideStops = true } label: {
-                // Stops joined by a line, distinct from the itinerary list in the header.
-                HStack(spacing: 5) {
-                    Image(systemName: "point.3.filled.connected.trianglepath.dotted").liveFont(.body, weight: .semibold)
-                    if named { Text(ride.route.mode == .bus ? AppText.text("站牌") : AppText.text("車站")).liveFont(.subheadline, weight: .semibold).lineLimit(1).fixedSize() }
-                }.padding(.horizontal, named ? 12 : 0).frame(minWidth: 44, minHeight: 44)
-            }
-            .buttonStyle(MapActionStyle(tint: Color.primary))
-            .sheetSource("ride-stops", in: sheetSpace)
-            .accessibilityLabel(ride.route.mode == .bus ? AppText.text("沿途站牌") : AppText.text("沿線車站"))
-            .accessibilityIdentifier("journey-ride-stops")
         }
+    }
+    /// Alighting reminder (Pro), said in words: the one button that lets the rider stop watching the screen.
+    private var reminderButton: some View {
+        let asks = model.alightReminderState == .needsPermission, active = model.alightReminderActive
+        return Button { if asks { model.requestAlightReminderAccess() } else { model.toggleAlightReminder() } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: active ? "bell.badge.fill" : asks ? "bell.badge" : "bell").symbolSwap(active).symbolBounce(active)
+                Text(asks ? AppText.text("需要允許通知") : active ? AppText.text("會提醒你下車") : AppText.text("提醒我下車")).lineLimit(1).minimumScaleFactor(0.75)
+            }.padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(MapActionStyle(tint: asks ? MapChrome.caution : nil)).tripStageMatch("dock-secondary")
+        .accessibilityValue(model.alightReminderStatus)
+        .accessibilityIdentifier(asks ? "journey-reminder-permission" : "journey-alight-reminder")
     }
     var body: some View {
         if let option = planner.selected {
@@ -2461,7 +2547,7 @@ struct JourneyGuideCard: View {
             // and the actions shared by consecutive stages move instead of fading.
             VStack(alignment: .leading, spacing: planner.boardingRideIndex != nil ? 10 : 12) {
                 JourneyDockHeader(model: model, planner: planner, showJourney: showJourney)
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: riding ? 6 : 12) {
                     if planner.boardingRideIndex != nil {
                         JourneyWaitingStage(model: model, planner: planner)
                     } else if planner.arrived {
@@ -2470,26 +2556,10 @@ struct JourneyGuideCard: View {
                         }.buttonStyle(MapActionStyle(prominent: true)).tripStageMatch("dock-primary")
                     } else if case .ride(let index) = planner.currentStep {
                         let ride = option.rides[index]
-                        // The stops button says its name wherever the row has room for it.
-                        ViewThatFits(in: .horizontal) {
-                            onboardControls(ride, named: true)
-                            onboardControls(ride, named: false)
-                        }
-                        if model.alightReminderState == .needsPermission {
-                            Button { model.requestAlightReminderAccess() } label: {
-                                Label(model.alightReminderStatus, systemImage: "bell.badge")
-                                    .liveFont(.caption, weight: .semibold).frame(minHeight: 44)
-                            }.buttonStyle(MapActionStyle(tint: MapChrome.caution))
-                                .accessibilityIdentifier("journey-reminder-permission")
-                        }
-                        if option.rides.indices.contains(index + 1) {
-                            let next = option.rides[index + 1]
-                            Text(AppText.text("接著轉搭 %@ · %@", next.route.localizedName, next.boarding.localizedName)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(2)
-                        }
+                        rideLine(ride)
+                        rideFacts(ride, next: option.rides.indices.contains(index + 1) ? option.rides[index + 1] : nil)
                         (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))) {
-                            Button { model.returnToWaiting() } label: {
-                                Text(live.text("返回等車")).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 50)
-                            }.buttonStyle(MapActionStyle(tint: Color.primary)).tripStageMatch("dock-secondary")
+                            reminderButton
                             Button { model.alight() } label: {
                                 Text(live.text("已下車")).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 50)
                             }.buttonStyle(MapActionStyle(prominent: true)).tripStageMatch("dock-primary")
@@ -2537,7 +2607,7 @@ struct JourneyGuideCard: View {
             .smoothChanges(planner.currentStep)
             .smoothChanges(model.language)
             .onChange(of: planner.stepIndex, initial: true) { _, step in shownStepIndex = step }
-            .sheet(isPresented: $showRideStops) {
+            .sheet(isPresented: $model.showingRideStops) {
                 if let ride = planner.activeRide { OnboardStopsView(model: model, ride: ride).opensFromSource("ride-stops", in: sheetSpace) }
             }
             .sheet(isPresented: $chooseVehicle) {
@@ -2569,6 +2639,8 @@ struct JourneyInstructionBanner: View {
                     TimelineView(.periodic(from: .now, by: 1)) { timeline in
                         RidingBannerContent(model: model, ride: option.rides[index], date: timeline.date)
                     }
+                    // The whole sign leads to the stops ahead, like the line in the card below.
+                    .contentShape(Rectangle()).onTapGesture { Haptics.selection(); model.showingRideStops = true }
                 } else {
                     WalkingBannerContent(planner: planner)
                 }
@@ -2970,6 +3042,56 @@ struct MetroBoardingRows: View {
                 if showsSource { Text(AppText.text("官方到站時間")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
             }
         }.padding(.vertical, 6).accessibilityElement(children: .contain).accessibilityIdentifier("metro-boarding-arrivals")
+    }
+}
+
+/// The next trains on the same line as the buses. One with a live position can be followed on the map.
+private struct MetroApproachLine: View {
+    @ObservedObject var model: TransitAppModel
+    let ride: TransitRide
+    let date: Date
+    private struct Coming: Identifiable {
+        let id: String
+        let train: String?
+        let label: String
+        let seconds: Double?
+        let identifier: String
+    }
+    private var coming: [Coming] {
+        let arrivals = (model.metroRealtime?.arrivals ?? []).filter {
+            $0.stationID == ride.boarding.stationID && $0.remaining(at: date) != nil
+                && model.metadata.metro.canServe(ride, patternID: $0.patternID, direction: $0.direction, destinationStationID: $0.destinationStationID)
+        }.sorted { ($0.remaining(at: date) ?? .max) < ($1.remaining(at: date) ?? .max) }.prefix(3)
+        if arrivals.isEmpty {
+            guard let next = model.nextTrackedTrain(routeID: ride.route.id, direction: ride.direction, boardingStationID: ride.boarding.stationID,
+                                                    alightingStationID: ride.alighting.stationID, at: date) else { return [] }
+            return [Coming(id: next.train.id, train: next.train.id, label: model.metroWaitLabel(ride, at: date), seconds: nil, identifier: "metro-track-estimated")]
+        }
+        return arrivals.enumerated().map { index, arrival in
+            let train = arrival.trainID.flatMap { model.metroTrain($0) == nil ? nil : $0 }
+            return Coming(id: arrival.trainID ?? "arrival-\(index)", train: train, label: MetroCountdown.label(arrival.remaining(at: date)),
+                          seconds: arrival.remaining(at: date).map(Double.init), identifier: "metro-track-arrival-" + (arrival.trainID ?? String(index)))
+        }
+    }
+    var body: some View {
+        let trains = coming, tint = RouteTint.accent(for: ride.route.name)
+        if !trains.isEmpty {
+            // About as far as a train runs in that time.
+            ApproachLine(tint: tint, metres: trains.map { $0.seconds.map { ($0 / 5).rounded() * 5 * 12 } }, order: trains.map(\.id)) {
+                ForEach(Array(trains.enumerated()), id: \.element.id) { index, train in
+                    let followed = train.train.map(model.isFollowingTrain) ?? false
+                    Button {
+                        if let id = train.train { model.toggleTrainTracking(id); Haptics.toggle(model.isFollowingTrain(id)) }
+                    } label: {
+                        ApproachStop(symbol: ride.route.mode.symbol, tint: tint, text: train.label, leading: index == 0, followed: followed)
+                    }
+                    .buttonStyle(PhonePressStyle()).allowsHitTesting(train.train != nil)
+                    .accessibilityLabel((index == 0 ? AppText.text("下一班列車") : AppText.text("後續班次")) + "，" + train.label + (followed ? "，" + AppText.text("追蹤中") : ""))
+                    .accessibilityHint(train.train == nil ? "" : followed ? AppText.text("停止追蹤") : AppText.text("追蹤"))
+                    .accessibilityIdentifier(train.identifier)
+                }
+            }.accessibilityElement(children: .contain).accessibilityIdentifier("metro-boarding-arrivals")
+        }
     }
 }
 
