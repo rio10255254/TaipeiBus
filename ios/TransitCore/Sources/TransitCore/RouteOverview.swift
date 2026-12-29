@@ -56,7 +56,7 @@ public struct RouteOverview: Sendable {
             .map { (x: $0.place.mercator.x, y: $0.place.mercator.y, half: $0.halfWidth) }
         if !names.isEmpty {
             // Moving the view aside is usually enough; it backs off only when both sides are needed.
-            for _ in 0..<40 {
+            for _ in 0..<160 {
                 let scale = 512 * pow(2, zoom)
                 let left = names.reduce(west * scale - edge / 2) { min($0, $1.x * scale - $1.half) }
                 let right = names.reduce(east * scale + edge / 2) {
@@ -70,7 +70,7 @@ public struct RouteOverview: Sendable {
                     x = min(max(centre, right - half), max(left + half, right - half)) / scale
                     break
                 }
-                zoom = max(Self.minimumZoom, zoom - 0.05)
+                zoom = max(Self.minimumZoom, zoom - 0.0125)
             }
         }
         self.zoom = zoom

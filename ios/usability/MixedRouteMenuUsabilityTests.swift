@@ -27,7 +27,9 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     /// Opens a route of the list in place; the one already open has no closed row to tap.
     private func open(_ id: String) {
         if button("journey-go-"+id).exists { return }
-        XCTAssertTrue(button("journey-compare-"+id).waitForExistence(timeout:10)); button("journey-compare-"+id).tap()
+        XCTAssertTrue(button("journey-compare-"+id).waitForExistence(timeout:10))
+        // Often the first touch of a launch, which the simulator may take back; the log tells that from a deaf row.
+        XCTAssertTrue(tapMiddle("journey-compare-"+id, leadsTo:"journey-go-"+id), app.staticTexts["touch-log"].label)
     }
     private func waitFor(_ description: String, _ condition: @escaping () -> Bool) {
         let item = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in condition() }, object:nil)
