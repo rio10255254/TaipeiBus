@@ -1779,6 +1779,7 @@ struct VoiceOrb: View {
     /// Light with no outline, for the orb that sits on the map itself: the colour is blurred further and
     /// thins out to nothing at the edge of its frame, and the core loses its rim.
     var diffuse = false
+    @Environment(\.colorScheme) private var colorScheme
 
     static func colors(_ mood: Mood) -> [Color] {
         switch mood {
@@ -1828,7 +1829,8 @@ struct VoiceOrb: View {
                     .blur(radius: diffuse ? side * 0.05 : 0)
                 Image(systemName: symbol)
                     .font(.system(size: side * (compact ? 0.24 : 0.13), weight: .semibold))
-                    .foregroundStyle(.white)
+                    // On a light screen the core is as good as white, and a white symbol could not be seen on it.
+                    .foregroundStyle(colorScheme == .dark ? .white : Color(red: 0.2, green: 0.15, blue: 0.48))
                     // Still, inside colour that turns, breathes and swells with the voice. A repeating symbol effect
                     // here kept iOS 26's main thread at 3 to 6% for as long as it listened, pulse or variable colour.
                     .symbolEffect(.bounce, value: mood == .done)
