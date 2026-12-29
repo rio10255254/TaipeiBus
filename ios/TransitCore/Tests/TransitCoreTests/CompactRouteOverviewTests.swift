@@ -23,6 +23,23 @@ final class CompactRouteOverviewTests: XCTestCase {
         let low = try view(end, start), plain = try XCTUnwrap(RouteOverview(coordinates: [end, start], viewportWidth: width, viewportHeight: height, pitch: 0))
         XCTAssertEqual(low.zoom, plain.zoom, accuracy: 0.001)
     }
+    /// While routes are compared the location button is low at the right, and the corner above it is the route's to fill.
+    func testARouteFillsTheMapBesideTheButtonThatIsReallyThere() throws {
+        let width = 378.0, height = 282.0
+        let points = [Coordinate(latitude: 25.0837, longitude: 121.5945), Coordinate(latitude: 25.0462, longitude: 121.5175)]
+        func view(_ boarding: Coordinate, low: Bool) throws -> (usage: Double, x: Double, y: Double) {
+            let shown = try XCTUnwrap(RouteOverview(coordinates: points, viewportWidth: width, viewportHeight: height, pitch: 0,
+                padding: RouteOverview.previewPadding(width: width, height: height),
+                signs: [.init(place: points[1], halfWidth: 45), .init(place: boarding, halfWidth: 38)], corner: (68, low ? 72 : 130), cornerIsLow: low))
+            let scale = 512 * pow(2, shown.zoom)
+            return (abs(points[0].mercator.x - points[1].mercator.x) * scale / width,
+                    (boarding.mercator.x - shown.center.mercator.x) * scale + width / 2, (boarding.mercator.y - shown.center.mercator.y) * scale + height / 2)
+        }
+        XCTAssertGreaterThan(try view(points[0], low: true).usage, 0.74)
+        XCTAssertLessThan(try view(points[0], low: false).usage, 0.72)
+        let corner = try view(.init(latitude: points[1].latitude, longitude: points[0].longitude), low: true)
+        if corner.y > height - 72 { XCTAssertLessThanOrEqual(corner.x, width - 68 + 0.5) }
+    }
     /// The destination stood at the left side of the screen and lost the first character of its name.
     func testTheDestinationsNameIsWholeOnScreen() throws {
         for (points, width, height) in [

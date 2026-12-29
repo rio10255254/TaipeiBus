@@ -33,9 +33,10 @@ public struct RouteOverview: Sendable {
     public let center: Coordinate
     public let zoom: Double
 
-    /// `corner` is the top right of the viewport under the map's own buttons: no signed place ends up below them.
+    /// `corner` is the part at the right of the viewport under the map's own buttons, at the top or, with
+    /// `cornerIsLow`, at the bottom: no signed place ends up below them.
     public init?(coordinates: [Coordinate], viewportWidth: Double, viewportHeight: Double, pitch: Double = 35, padding: Double = 16,
-                 signs: [Sign] = [], corner: (width: Double, height: Double) = (0, 0)) {
+                 signs: [Sign] = [], corner: (width: Double, height: Double) = (0, 0), cornerIsLow: Bool = false) {
         let points = coordinates.filter { $0.latitude.isFinite && $0.longitude.isFinite &&
             (21...26).contains($0.latitude) && (119...123).contains($0.longitude) }
         guard !points.isEmpty, viewportWidth.isFinite, viewportHeight.isFinite,
@@ -59,7 +60,9 @@ public struct RouteOverview: Sendable {
                 let scale = 512 * pow(2, zoom)
                 let left = names.reduce(west * scale - edge / 2) { min($0, $1.x * scale - $1.half) }
                 let right = names.reduce(east * scale + edge / 2) {
-                    let covered = corner.width * 2 < viewportWidth && ($1.y - y) * scale + viewportHeight / 2 < corner.height
+                    let below = ($1.y - y) * scale + viewportHeight / 2
+                    let covered = corner.width * 2 < viewportWidth &&
+                        (cornerIsLow ? viewportHeight - below : below) < corner.height
                     return max($0, $1.x * scale + (covered ? max($1.half, corner.width) : $1.half))
                 }
                 if right - left <= viewportWidth || zoom <= Self.minimumZoom {
