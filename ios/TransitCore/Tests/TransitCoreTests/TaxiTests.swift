@@ -131,16 +131,16 @@ final class TaxiTests: XCTestCase {
     func testUberIsGivenBothEnds() throws {
         let town = Coordinate(latitude: 25.05, longitude: 121.545)
         let here = try XCTUnwrap(UberLink.ride(from: nil, to: town, name: "A&B 咖啡+茶", address: "臺北市 1 號"))
-        XCTAssertEqual(here.app.scheme, "uber"); XCTAssertEqual(here.web.host, "m.uber.com"); XCTAssertEqual(here.web.path.hasPrefix("/ul"), true)
-        let items = try XCTUnwrap(URLComponents(url: here.web, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(here.scheme, "uber"); XCTAssertEqual(UberLink.store.path, "/tw/app/id368677368")
+        let items = try XCTUnwrap(URLComponents(url: here, resolvingAgainstBaseURL: false)?.queryItems)
         let values = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
         XCTAssertEqual(values["action"], "setPickup"); XCTAssertEqual(values["pickup"], "my_location")
         XCTAssertEqual(values["dropoff[latitude]"], "25.050000"); XCTAssertEqual(values["dropoff[longitude]"], "121.545000")
         XCTAssertEqual(values["dropoff[nickname]"], "A&B 咖啡+茶"); XCTAssertEqual(values["dropoff[formatted_address]"], "臺北市 1 號")
-        XCTAssertTrue(here.web.absoluteString.contains("%2B")); XCTAssertFalse(here.web.absoluteString.contains("["))
+        XCTAssertTrue(here.absoluteString.contains("%2B")); XCTAssertFalse(here.absoluteString.contains("["))
         let there = try XCTUnwrap(UberLink.ride(from: home, to: town, name: ""))
-        XCTAssertTrue(there.app.absoluteString.contains("24.950000")); XCTAssertFalse(there.app.absoluteString.contains("my_location"))
-        XCTAssertFalse(there.app.absoluteString.contains("formatted_address"))
+        XCTAssertTrue(there.absoluteString.contains("24.950000")); XCTAssertFalse(there.absoluteString.contains("my_location"))
+        XCTAssertFalse(there.absoluteString.contains("formatted_address"))
     }
 
     // MARK: On the way
