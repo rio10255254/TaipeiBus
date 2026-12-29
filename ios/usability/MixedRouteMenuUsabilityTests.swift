@@ -216,6 +216,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         guard requireRouteMenu() else { return }
         let inspected=state()["selected"] as? String ?? ""
         XCTAssertFalse(inspected.isEmpty)
+        let place=button("journey-go-"+inspected).frame.minY
         waitFor("Later recommendation belongs first in the comparison") {
             let choices=self.state()["options"] as? [[String:Any]] ?? []
             return choices.count > 1 && choices.first?["label"] as? String == "推薦"
@@ -226,6 +227,9 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(state()["selected"] as? String,inspected)
         XCTAssertEqual(state()["started"] as? Bool,false)
         XCTAssertTrue(button("journey-go-"+inspected).isHittable,"Reordering cannot switch the visible card under the reader")
+        RunLoop.current.run(until:Date().addingTimeInterval(1))
+        XCTAssertEqual(button("journey-go-"+inspected).frame.minY,place,accuracy:2,
+                       "Nothing slides under the finger of a rider who has picked a route: Go would stand where Steps was")
         waitFor("The better route lights up without taking the card") { self.state()["better"] as? String == recommended }
         let totals = Dictionary(uniqueKeysWithValues:choices.map { ($0["id"] as? String ?? "",$0["total"] as? Double ?? 0) })
         let saved = Int(ceil((totals[inspected] ?? 0)/60)) - Int(ceil((totals[recommended] ?? 0)/60))

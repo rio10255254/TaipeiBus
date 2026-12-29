@@ -1137,6 +1137,9 @@ private struct JourneyCarStage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             DockLine(symbol: planner.carRide == .called ? "hourglass" : "car.fill", text: state).accessibilityIdentifier("car-live-status")
+            if planner.carRide == .called, let place = call.meetingPoint {
+                DockLine(symbol: "mappin.and.ellipse", text: AppText.text("在 %@ 上車", place)).foregroundStyle(MapChrome.secondaryText)
+            }
             if let next = planner.activeRide {
                 DockLine(symbol: next.route.mode.symbol, text: AppText.text("接著搭 %@ · %@", next.route.localizedName, next.route.towardLabel(direction: next.direction)))
                     .foregroundStyle(MapChrome.secondaryText)
@@ -1424,6 +1427,13 @@ private struct JourneyRouteChain: View {
                             Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                             time(bike.fromDropoffSeconds, symbol: "figure.walk")
                         }
+                    } else if option.taxiOnly {
+                        // One figure alone only repeated the total: first the wait for the car, then the ride.
+                        if option.walks[index].hailSeconds >= 30 {
+                            time(option.walks[index].hailSeconds, symbol: "hourglass").accessibilityLabel(AppText.text("等車來"))
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                        time(option.walks[index].drivingSeconds, symbol: "car.fill").accessibilityLabel(option.walks[index].timeLabel)
                     } else {
                         time(duration, symbol: option.walks[index].drives ? "car.fill" : "figure.walk")
                     }
@@ -1810,14 +1820,14 @@ struct JourneyOptionsView: View {
     }
     @ViewBuilder private func goButton(_ option: JourneyOption) -> some View {
         if option.taxiOnly {
-            TaxiCallButton(call: TaxiCall(planner, option: option, index: 0), date: planner.clock(Date())) {
+            TaxiCallButton(call: TaxiCall(planner, option: option, index: 0), date: planner.clock(Date()), ready: { !planner.justMoved }) {
                 Text(taxiCallTitle).liveFont(.body, weight: .bold).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 56)
             }.buttonStyle(MapTileStyle(prominent: true, tint: MapChrome.go))
                 .disabled(!option.verified)
                 .accessibilityIdentifier("journey-call-taxi")
         } else {
-        Button { if !planner.justPromoted { go(option) } } label: {
+        Button { if !planner.justMoved { go(option) } } label: {
             Text(AppText.text("出發")).liveFont(.body, weight: .bold)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 56)
         }.buttonStyle(MapTileStyle(prominent: true, tint: MapChrome.go))
@@ -3281,23 +3291,29 @@ private struct CarBannerContent: View {
         if let option = planner.selected, option.walks.indices.contains(index) {
             let leg = option.walks[index], stop = option.rides.indices.contains(index) ? option.rides[index].boarding : nil
             let minutes = max(1, Int(ceil((planner.remainingDrive(at: index) ?? leg.drivingSeconds) / 60)))
+            let place = stop?.localizedName ?? planner.destination?.localizedName ?? AppText.text("目的地")
+            let waiting = planner.carRide == .called
             HStack(spacing: 14) {
-                Image(systemName: planner.carRide == .called ? "hourglass" : "car.fill").font(.system(size: 28, weight: .semibold)).foregroundStyle(Color.white)
-                    .symbolSwap(planner.carRide == .called).frame(width: 40).tripStageMatch("banner-lead")
+                Image(systemName: waiting ? "hourglass" : "car.fill").font(.system(size: 28, weight: .semibold)).foregroundStyle(Color.white)
+                    .symbolSwap(waiting).frame(width: 40).tripStageMatch("banner-lead")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(planner.carRide == .aboard ? AppText.text("搭車前往") : planner.carRide == .called ? AppText.text("等車來") : AppText.text("先叫車前往"))
+                    Text(planner.carRide == .aboard ? AppText.text("搭車前往") : waiting ? AppText.text("前往「%@」", place) : AppText.text("先叫車前往"))
                         .liveFont(.caption).foregroundStyle(Color.white.opacity(0.72))
                     HStack(spacing: 7) {
-                        Text(stop?.localizedName ?? planner.destination?.localizedName ?? AppText.text("目的地"))
+                        Text(waiting ? AppText.text("等車來") : place)
                             .liveFont(.title3, weight: .bold).lineLimit(2).minimumScaleFactor(0.8)
-                        if stop != nil, let access = leg.stationAccess, access.named { ExitSign(access: access) }
+                        if !waiting, stop != nil, let access = leg.stationAccess, access.named { ExitSign(access: access) }
                     }
                     if live.language == .english, let name = stop?.name ?? planner.destination?.name {
                         Text(name).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
-                Text(AppText.about(minutes)).liveFont(.title3, weight: .bold).monospacedDigit().lineLimit(1).fixedSize()
-                    .liveNumericText(minutes, countsDown: true).tripStageMatch("banner-figure")
+                VStack(alignment: .trailing, spacing: 2) {
+                    // Before the ride begins the figure would read as how long until the car comes.
+                    if planner.carRide != .aboard { Text(AppText.text("車程")).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)) }
+                    Text(AppText.about(minutes)).liveFont(.title3, weight: .bold).monospacedDigit().lineLimit(1).fixedSize()
+                        .liveNumericText(minutes, countsDown: true).tripStageMatch("banner-figure")
+                }
             }.padding(.horizontal, 16).padding(.vertical, 15)
                 .accessibilityElement(children: .combine).accessibilityIdentifier("car-banner")
         }

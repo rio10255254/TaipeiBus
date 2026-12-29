@@ -55,14 +55,22 @@ struct TransitHomeView: View {
     }
     /// Once everything has been compared, a trip with one or two ways to go leaves the rest of the panel to the map.
     private var previewHeight: CGFloat {
-        let missing = routesCompared ? max(0, 3 - planner.options.count) : 0
-        return Self.fullPreviewHeight + (live.language == .english ? 22 : 0) - CGFloat(missing) * 46
+        Self.fullPreviewHeight + (live.language == .english ? 22 : 0) - CGFloat(3 - panelRoutes) * 46
     }
     /// The conditions, three routes with one of them open, and 「全部路線」 clear of the home indicator. English adds a line
     /// to the open route.
     private static let fullPreviewHeight: CGFloat = 408
-    /// Stays true through the later refreshes of the same trip, or the panel would breathe with each of them.
-    @State private var routesCompared = false
+    /// The routes the panel has room for. Set once they have been compared, not while they come in, or the panel
+    /// would breathe with each of them.
+    @State private var panelRoutes = 3
+    /// A panel growing shorter takes 「出發」 to where 「步驟」 was. Under a rider who has picked a route it only ever
+    /// grows, for a route that would not fit.
+    private func fitPanel(_ count: Int, settled: Bool) {
+        guard count > 0 else { panelRoutes = 3; return }
+        let routes = min(3, count)
+        guard settled, routes > panelRoutes || routes < panelRoutes && !planner.selectionChosen else { return }
+        planner.panelMoved(); panelRoutes = routes
+    }
     @State private var viewportHeight: CGFloat = 0
     @State private var showSearch = false
     @State private var showDetails = false
@@ -548,10 +556,10 @@ struct TransitHomeView: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        .onChange(of: planner.options.isEmpty || planner.planning || planner.checkingWalks, initial: true) { _, unsettled in
-            if !unsettled { routesCompared = true }
+        .onChange(of: planner.planning || planner.checkingWalks, initial: true) { _, comparing in
+            fitPanel(planner.options.count, settled: !comparing)
         }
-        .onChange(of: planner.options.isEmpty) { _, none in if none { routesCompared = false } }
+        .onChange(of: planner.options.count) { _, count in fitPanel(count, settled: !planner.planning && !planner.checkingWalks) }
         .onChange(of: journeyPreviewDetent) { before, after in
             if journeyDetent == before { journeyDetent = after }
         }

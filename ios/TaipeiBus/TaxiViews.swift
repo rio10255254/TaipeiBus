@@ -14,6 +14,8 @@ struct TaxiCall {
     /// Where the car should come, when that is not simply where the phone is.
     let pickup: String
     let fromHere: Bool
+    /// The same for the rider who has to go and stand there; nil when the car comes to where they are.
+    let meetingPoint: String?
     private let planner: JourneyPlannerModel
     var leg: WalkingLeg { option.walks[index] }
 
@@ -31,6 +33,8 @@ struct TaxiCall {
         // Coming up from a station the phone does not know its place yet: the car is sent to the exit instead.
         pickup = index > 0 && option.rides.indices.contains(index - 1)
             ? Self.station(option.rides[index - 1].alighting, exit: access?.entering == false ? access?.exit : nil) : planner.origin?.name ?? ""
+        meetingPoint = fromHere ? nil : index > 0 && option.rides.indices.contains(index - 1)
+            ? option.rides[index - 1].alighting.localizedName : planner.origin?.localizedName
     }
     /// 「捷運市政府站 2 號出口」, as it would be said to a driver.
     private static func station(_ stop: BusStop, exit: String?) -> String {
@@ -80,11 +84,14 @@ struct TaxiCallButton<Content: View>: View {
     let date: Date
     /// Opens the choices even where Uber is installed.
     var choices = false
+    /// False while the button is on the move: the tap was meant for what stood here before.
+    var ready: () -> Bool = { true }
     @ViewBuilder let label: Content
     @State private var calling = false
     private var direct: Bool { !choices && TaxiCall.uberInstalled }
     var body: some View {
         Button {
+            guard ready() else { return }
             Haptics.selection()
             if direct { call.openUber() } else { calling = true }
         } label: { label }
@@ -135,7 +142,7 @@ private struct TaxiSheet: View {
                         openDriving(call.leg, to: call.localizedName); dismiss()
                     }
                 } footer: { Text(AppText.text("車資依當地跳表費率估算，塞車會更高。")) }
-            }.navigationTitle(AppText.text("叫車")).navigationBarTitleDisplayMode(.inline)
+            }.contentMargins(.top, 6, for: .scrollContent).navigationTitle(AppText.text("叫車")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppText.text("取消")) { dismiss() }.accessibilityIdentifier("taxi-close") } }
         }.presentationDetents([.medium, .large])
             .modifier(OpaqueSheet())

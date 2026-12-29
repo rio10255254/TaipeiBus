@@ -265,6 +265,8 @@ final class JourneyPlannerModel: ObservableObject {
     var readingAll = false
     /// A row has just come to stand where another one was: the tap was meant for that one.
     var justMoved: Bool { justPromoted || Date().timeIntervalSince(lastMove) < 0.5 }
+    /// The whole panel changes its height, and every button in it its place.
+    func panelMoved() { lastMove = Date() }
     private func arrangeShown() {
         let ranked = options.map { option in
             SteadyOrder.Entry(id: option.id, kind: option.rides.map(\.route.id).joined(separator: ">") + (option.cycles ? "#bike" : ""))
@@ -376,7 +378,7 @@ final class JourneyPlannerModel: ObservableObject {
     private var selectionConfirmed = false
     /// The rider tapped this route. A card only retained because it appeared first may still
     /// give way to a clearly better route found later.
-    private var selectionChosen = false
+    private(set) var selectionChosen = false
     /// A way of travelling the rider asked for in 用一句話規劃 (e.g. 騎單車): routes made only of
     /// it are listed first. Cleared when the trip is finished.
     var preferredMode = AssistantTravelMode.any

@@ -1302,10 +1302,15 @@ struct ChipFlow: Layout {
     /// Measuring and placing share one line-breaking pass, so they can never disagree. They did:
     /// the measured width came back as the placing width and a rounding difference wrapped the
     /// last chip onto a line nobody had made room for, over the route card.
+    /// A text wider than the whole row wraps inside it instead of being cut off.
+    private func fitted(_ view: LayoutSubview, width: CGFloat) -> CGSize {
+        let natural = view.sizeThatFits(.unspecified)
+        return natural.width <= width + 0.5 ? natural : view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
     private func rows(_ subviews: Subviews, width: CGFloat) -> (origins: [CGPoint], size: CGSize) {
         var origins: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = fitted(view, width: width)
             if x > 0, x + size.width > width + 0.5 { x = 0; y += line + spacing; line = 0 }
             origins.append(CGPoint(x: x, y: y))
             x += size.width + spacing; line = max(line, size.height); widest = max(widest, x - spacing)
@@ -1320,7 +1325,7 @@ struct ChipFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let laid = rows(subviews, width: proposal.width ?? bounds.width)
         for (view, origin) in zip(subviews, laid.origins) {
-            let size = view.sizeThatFits(.unspecified)
+            let size = fitted(view, width: bounds.width)
             view.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
                        proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
         }
