@@ -732,9 +732,10 @@ struct AssistantInlineStatus: View {
             .accessibilityIdentifier("ai-inline-preparing")
         } else if speech.listening, !session.presented {
             HStack(spacing: 12) {
-                ContinuousMotion { running in
-                    Image(systemName: "waveform").foregroundStyle(.tint).symbolEffect(.pulse, options: .repeating, isActive: running)
-                }
+                // Nothing else moves here while it listens: the ring of a bus about to arrive says it is live.
+                Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                    .frame(width: 28, height: 28).background(Color.accentFill, in: Circle())
+                    .attentionPulse(true, color: .accentFill)
                 Text(speech.transcript.isEmpty ? AppText.text("請說出要去哪裡…") : speech.transcript)
                     .font(.subheadline).lineLimit(3)
                 Spacer(minLength: 0)

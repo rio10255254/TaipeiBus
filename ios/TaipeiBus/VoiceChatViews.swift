@@ -203,12 +203,11 @@ struct VoiceChatPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                ContinuousMotion { running in
-                    Image(systemName: status.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
-                        .symbolEffect(.pulse, options: .repeating, isActive: running && (chat.phase == .listening || chat.phase == .thinking))
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .frame(width: 22)
+                // The light round the screen moves with the voice; the symbol only changes. Pulsing without end it
+                // cost iOS 26 6% of the main thread.
+                Image(systemName: status.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 22)
                 Text(status.text).font(.subheadline.weight(.semibold))
                     .contentTransition(.opacity)
                 Spacer(minLength: 4)
