@@ -226,7 +226,31 @@ final class JourneyPlannerModel: ObservableObject {
     @Published private(set) var origin: TravelPlace?
     @Published private(set) var destination: TravelPlace?
     @Published private(set) var usingLocation = true
-    @Published private(set) var options: [JourneyOption] = []
+    @Published private(set) var options: [JourneyOption] = [] { didSet { arrangeShown() } }
+    /// The same routes in the order on the screen. `options` leads with the recommendation at every moment; what
+    /// the rider is reading or choosing from stays where it is.
+    var shownOptions: [JourneyOption] {
+        let known = Dictionary(options.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return shownOrder.compactMap { known[$0.id] }
+    }
+    private var shownOrder: [SteadyOrder.Entry] = []
+    private var lastMove = Date.distantPast
+    /// The next list may take the order of the ranking.
+    private var ranksNext = true
+    /// Every route is laid out and being read, so not even a new recommendation moves them.
+    var readingAll = false
+    /// A row has just come to stand where another one was: the tap was meant for that one.
+    var justMoved: Bool { justPromoted || Date().timeIntervalSince(lastMove) < 0.5 }
+    private func arrangeShown() {
+        let ranked = options.map { option in
+            SteadyOrder.Entry(id: option.id, kind: option.rides.map(\.route.id).joined(separator: ">") + (option.cycles ? "#bike" : ""))
+        }
+        let next = ranksNext ? ranked : SteadyOrder.arrange(ranked, after: shownOrder)
+        ranksNext = next.isEmpty
+        guard next != shownOrder else { return }
+        if SteadyOrder.moved(from: shownOrder, to: next) { lastMove = Date() }
+        shownOrder = next
+    }
     @Published private(set) var selectedID: String?
     @Published private(set) var planning = false
     @Published private(set) var checkingWalks = false { didSet { if checkingWalks { awaitingVerdict = true } } }
@@ -952,6 +976,7 @@ final class JourneyPlannerModel: ObservableObject {
             result.append(inspected)
         }
         let previousSelection = selectedID
+        if !readingAll, !selectionConfirmed || settled && !selectionChosen { ranksNext = true }
         options = result; optionLabels = labels(for: result, recommendedOption: ranked.first, at: date)
         let comparisons = result.compactMap { measured($0, at: date) }
         // The recommendation says why it leads; every other route says what it gains and what it
@@ -975,7 +1000,7 @@ final class JourneyPlannerModel: ObservableObject {
     func refreshRecommendations() {
         guard !started else { return }
         if !checkingWalks, !verifiedPool.isEmpty {
-            selectionConfirmed = false; selectionChosen = false; publishRecommendations()
+            selectionConfirmed = false; selectionChosen = false; ranksNext = true; publishRecommendations()
             // Asking for the recommendation is choosing it: later updates do not swap it again.
             if let selected { select(selected) }
         } else if let metadata = lastMetadata { plan(metadata: metadata) }

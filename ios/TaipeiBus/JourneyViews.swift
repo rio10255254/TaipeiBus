@@ -1486,7 +1486,9 @@ struct JourneyOptionsView: View {
     /// A choice whose time is known is worth more than one still to be confirmed.
     private var comparisons: [JourneyOption] {
         let shown = planner.selectedID ?? planner.featuredOptions.first?.id, now = Date()
-        let others = planner.options.filter { $0.id != shown }
+        // The recommendation is always among them; the others in the order they already stand in.
+        let lead = planner.options.first
+        let others = ([lead].compactMap { $0 } + planner.shownOptions.filter { $0.id != lead?.id }).filter { $0.id != shown }
         let known = others.filter { model.journeyDuration($0, at: now)?.uncertainWaits == 0 }
         return Array((known + others.filter { other in !known.contains { $0.id == other.id } }).prefix(2))
     }
@@ -1495,7 +1497,7 @@ struct JourneyOptionsView: View {
     private var listed: [JourneyOption] {
         guard let shown = planner.selected ?? planner.featuredOptions.first else { return [] }
         let ids = Set([shown.id] + comparisons.map(\.id))
-        return planner.options.filter { ids.contains($0.id) }
+        return planner.shownOptions.filter { ids.contains($0.id) }
     }
     /// When the current search began, so a long wait can be explained instead of only spinning.
     @State private var searchStarted = Date()
@@ -1515,6 +1517,8 @@ struct JourneyOptionsView: View {
         }
         .onChange(of: planner.planning, initial: true) { _, planning in if planning { searchStarted = Date() } }
         .onChange(of: planner.selectedID, initial: true) { _, _ in planner.retainVisiblePreview() }
+        .onChange(of: compact, initial: true) { _, compact in planner.readingAll = !compact }
+        .onDisappear { planner.readingAll = false }
         // Notices that name a route on these options are marked on them.
         .task(id: planner.options.count) { if !planner.options.isEmpty { await model.refreshNotices() } }
     }
@@ -1631,10 +1635,11 @@ struct JourneyOptionsView: View {
                            value: planner.comparisonChanged && !planner.checkingWalks && planner.better == nil)
             } else {
                 LazyVStack(spacing: 0) {
-                    ForEach(planner.options) { option in
+                    let shown = planner.shownOptions
+                    ForEach(shown) { option in
                         VStack(spacing: 0) {
                             optionRow(option, at: date)
-                            if option.id != planner.options.last?.id { Divider() }
+                            if option.id != shown.last?.id { Divider() }
                         }
                         // A row often gives way to the same route from a nearer stop, in the same place: the old one
                         // is gone before the new one comes, so their words never lie over each other.
@@ -1642,7 +1647,7 @@ struct JourneyOptionsView: View {
                                                 removal: .opacity.animation(.easeOut(duration: 0.1))))
                     }
                 }
-                .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome, value: planner.options.map(\.id))
+                .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome, value: planner.shownOptions.map(\.id))
             }
             if planner.checkingWalks, !compact || planner.options.isEmpty { comparing.padding(.vertical, 8) }
             if planner.comparisonChanged, !planner.checkingWalks, !compact {
@@ -1769,7 +1774,7 @@ struct JourneyOptionsView: View {
         let name = routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes
         let better = planner.better.flatMap { $0.id == option.id ? $0 : nil }, later = leavesLater(option, timing, at: date)
         let remark = later ?? trait(option), fare = model.fareLabel(option)
-        return Button { if !planner.justPromoted { planner.select(option) } } label: {
+        return Button { if !planner.justMoved { planner.select(option) } } label: {
             HStack(spacing: 8) {
                 Text(headline(timing)).liveFont(.subheadline, weight: .semibold).monospacedDigit().lineLimit(1).fixedSize()
                     .frame(minWidth: 82, alignment: .leading)
@@ -1845,7 +1850,7 @@ struct JourneyOptionsView: View {
             .accessibilityIdentifier("journey-compare-" + option.id)
     }
     private func optionRow(_ option: JourneyOption, at date: Date) -> some View {
-        Button { planner.select(option); collapse() } label: {
+        Button { if !planner.justMoved { planner.select(option); collapse() } } label: {
             HStack(spacing: 12) {
                 summary(option, at: date, compact: false).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: option.id == planner.selectedID ? "checkmark.circle.fill" : "chevron.right")

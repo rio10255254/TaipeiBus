@@ -935,8 +935,9 @@ final class VoiceConversation: ObservableObject {
             legRequest = number - 1; planning = true
             panelRequest = .routes
         case .chooseOption(let index):
-            guard planner.options.indices.contains(index - 1), !planner.started else { return }
-            planner.select(planner.options[index - 1])
+            guard planner.shownOptions.indices.contains(index - 1), !planner.started else { return }
+            // 「第一個」 is the first one on the screen.
+            planner.select(planner.shownOptions[index - 1])
             panelRequest = .routes
         case .startNavigation:
             guard planner.selected != nil, !planner.started else { return }
@@ -1144,7 +1145,7 @@ struct VoiceStateBuilder {
             screen = "路線方案：到 \(destination.localizedName)"
             names.append(destination.localizedName)
             facts += tripFacts(now: now)
-            for (index, option) in planner.options.prefix(3).enumerated() {
+            for (index, option) in planner.shownOptions.prefix(3).enumerated() {
                 let label = option.walkingOnly ? "全程步行" : option.bikeOnly ? "全程 YouBike" : option.rides.map(\.route.localizedName).joined(separator: "→")
                 names += option.rides.map(\.route.localizedName)
                 facts.append("第 \(index + 1) 個方案：\(label)")
