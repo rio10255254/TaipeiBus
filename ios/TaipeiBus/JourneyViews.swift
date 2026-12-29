@@ -697,7 +697,8 @@ private struct JourneyBoardingContent: View {
             if dynamicTypeSize.isAccessibilitySize { MetroBoardingRows(model: model, ride: ride, date: date, showsSource: false) }
             else { MetroApproachLine(model: model, ride: ride, date: date) }
         } else {
-        VStack(alignment: .leading, spacing: 4) {
+        // Nine points: what the button under the line borrows upwards for the finger, so it never covers a bus.
+        VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 4 : 9) {
             if !guide.approaches.isEmpty {
                 if dynamicTypeSize.isAccessibilitySize {
                     // Three buses at these sizes pushed the card over the instruction banner.
@@ -2554,8 +2555,9 @@ struct JourneyGuideCard: View {
                     .foregroundStyle(plate == nil ? Color(accentInk: live.appearance.accentColor) : MapChrome.secondaryText)
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("journey-onboard-vehicle")
-                    // Small type under the line: the finger still gets 44 points, the card does not grow by them.
-                    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 0 : -9)
+                    // Small type under the line: the finger still gets 44 points, half of the difference borrowed from
+                    // the gaps above and below and no more, so it covers neither the line nor the buttons.
+                    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 0 : -6)
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if let next {

@@ -428,6 +428,10 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         button("journey-board").tap()
         XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 5)); capture("on-board")
         XCTAssertTrue(button("journey-onboard-vehicle").label.contains("TEST-02"))
+        // Each is its own target: the line, the plate under it and the buttons below never share a point.
+        let line = button("journey-ride-stops").frame, plate = button("journey-onboard-vehicle").frame
+        XCTAssertGreaterThanOrEqual(plate.minY - line.maxY, -0.5, "The plate covers the line above it")
+        XCTAssertGreaterThanOrEqual(button("journey-alight").frame.minY - plate.maxY, -0.5, "The plate covers the buttons below it")
         chooseInTripMenu("返回等車")
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 5))
         button("journey-board").tap(); button("journey-alight").tap()
