@@ -77,6 +77,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertLessThan(first["trip"] as? Double ?? .infinity, 2 * 3_600, "\(first)")
         XCTAssertEqual(first["unknown"] as? Int ?? -1, 0, "The first bus or metro of the morning has a time: \(first)")
         XCTAssertTrue(app.staticTexts["journey-morning-note"].exists, "It says that these are trips of the morning")
+        XCTAssertLessThan(button("journey-all-options").frame.maxY, app.frame.maxY - 8, "Its line does not push the last button off the panel")
         // A ride for one in the morning is not called at the time it is planned.
         button("journey-call-taxi").tap()
         XCTAssertTrue(button("taxi-uber").waitForExistence(timeout: 10), "The choices, not Uber itself")

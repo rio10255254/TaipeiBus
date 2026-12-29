@@ -56,6 +56,7 @@ struct TransitHomeView: View {
     /// Once everything has been compared, a trip with one or two ways to go leaves the rest of the panel to the map.
     private var previewHeight: CGFloat {
         Self.fullPreviewHeight + (live.language == .english ? 22 : 0) - CGFloat(3 - panelRoutes) * 46
+            + (planner.morningOnly ? live.language == .english ? 38 : 22 : 0)
     }
     /// The conditions, three routes with one of them open, and 「全部路線」 clear of the home indicator. English adds a line
     /// to the open route.
@@ -69,7 +70,7 @@ struct TransitHomeView: View {
         guard count > 0 else { panelRoutes = 3; return }
         let routes = min(3, count)
         guard settled, routes > panelRoutes || routes < panelRoutes && !planner.selectionChosen else { return }
-        planner.panelMoved(); panelRoutes = routes
+        panelRoutes = routes
     }
     @State private var viewportHeight: CGFloat = 0
     @State private var showSearch = false
@@ -561,6 +562,7 @@ struct TransitHomeView: View {
         }
         .onChange(of: planner.options.count) { _, count in fitPanel(count, settled: !planner.planning && !planner.checkingWalks) }
         .onChange(of: journeyPreviewDetent) { before, after in
+            planner.panelMoved()
             if journeyDetent == before { journeyDetent = after }
         }
         .onChange(of: location.revision, initial: true) { before, after in

@@ -1227,7 +1227,7 @@ struct TripConditionsBar: View {
         // A taxi may lead at night: what runs, and when, is said of the first trip by transit.
         let taxiLeads = planner.options.first?.taxiOnly == true
         let leading = (planner.options.first { !$0.taxiOnly } ?? planner.options.first).flatMap { planner.duration($0, at: Date()) }
-        if let leading, leading.morningSeconds > 0 {
+        if planner.morningOnly {
             Text(taxiLeads ? AppText.text("捷運與公車已收班，早上的班次列在計程車下面。") : AppText.text("捷運與公車已收班，先列出早上的班次。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("journey-morning-note")

@@ -265,6 +265,9 @@ final class JourneyPlannerModel: ObservableObject {
     var readingAll = false
     /// A row has just come to stand where another one was: the tap was meant for that one.
     var justMoved: Bool { justPromoted || Date().timeIntervalSince(lastMove) < 0.5 }
+    /// Metro and buses have stopped for the night, and the panel says so in a line of its own.
+    var morningOnly: Bool { morningLeads && !options.isEmpty }
+    private var morningLeads = false
     /// The whole panel changes its height, and every button in it its place.
     func panelMoved() { lastMove = Date() }
     private func arrangeShown() {
@@ -1145,6 +1148,8 @@ final class JourneyPlannerModel: ObservableObject {
         }
         let previousSelection = selectedID
         if !readingAll, !selectionConfirmed || settled && !selectionChosen { ranksNext = true }
+        // By transit only: a taxi that leads at night says nothing about the metro.
+        morningLeads = (result.first { !$0.taxiOnly } ?? result.first).flatMap { duration($0, at: date) }.map { $0.morningSeconds > 0 } ?? false
         options = result; optionLabels = labels(for: result, recommendedOption: ranked.first, at: date)
         let comparisons = result.compactMap { measured($0, at: date) }
         // The recommendation says why it leads; every other route says what it gains and what it
