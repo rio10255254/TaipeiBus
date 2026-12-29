@@ -1793,24 +1793,36 @@ private struct RouteDetails: View {
                     // Beside the stops it changes, instead of ahead of everything else on the page.
                     if model.routeVariants.count > 1 { variantMenu }
                 }.padding(.top, 8 * CGFloat(live.appearance.spacingScale))
-                ForEach(model.routeStops) { stop in
-                    let chosen = model.routeBoardingStopID == stop.id, wait = stopLabel(stop, at: timeline.date)
+                let stops = model.routeStops, buses = approachedStops(stops, at: timeline.date), tint = RouteTint.accent(for: route.name)
+                VStack(spacing: 0) {
+                ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                    let chosen = model.routeBoardingStopID == stop.id, wait = stopLabel(stop, at: timeline.date), bus = buses.contains(stop.id)
                     Button {
                         model.chooseRouteBoardingStop(stop)
                     } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: chosen ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen ? Color.accentColor : .secondary).frame(width: 26)
-                                .symbolSwap(chosen)
-                            BilingualName(stop).liveFont(.subheadline, weight: chosen ? .semibold : .regular)
+                        HStack(spacing: 8) {
+                            BilingualName(stop).liveFont(.subheadline, weight: chosen ? .bold : .medium)
                             Spacer(minLength: 8)
                             if shared == nil { Text(wait).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit() }
-                        }.frame(minHeight: 50).contentShape(Rectangle())
+                        }.padding(.leading, TripRail.width + 10).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 46)
+                            .background(alignment: .leading) {
+                                StopRail(tint: tint, first: index == 0, last: index == stops.count - 1, marked: chosen, bus: bus)
+                            }.contentShape(Rectangle())
                     }.buttonStyle(RowPressStyle()).accessibilityIdentifier("route-boarding-stop-" + stop.id)
-                    Divider()
+                        .accessibilityValue(([chosen ? AppText.text("上車站") : nil, bus ? AppText.text("有公車正開往這站") : nil] as [String?]).compactMap { $0 }.joined(separator: ", "))
+                }
                 }
                 }
             }
         }
+    }
+    /// The stops a bus is on its way to right now.
+    private func approachedStops(_ stops: [BusStop], at date: Date) -> Set<String> {
+        guard route.mode == .bus, !model.metadata.isTimetabled(route) else { return [] }
+        let shown = Set(stops.map(\.id))
+        return Set(model.routeVehicles().compactMap { bus in
+            model.metadata.journey(routeID: bus.routeID, direction: bus.direction)?.upcoming(vehicle: bus, at: date).first { shown.contains($0.stop.id) }?.stop.id
+        })
     }
     private func stopLabel(_ stop: BusStop, at date: Date) -> String {
         guard route.mode == .bus else { return model.metadata.metro.station(stop.stationID)?.code ?? "" }
@@ -1952,13 +1964,6 @@ private struct VehicleDetails: View {
                         .symbolSwap(fresh)
                 }.liveFont(.subheadline, weight: .semibold).foregroundStyle(fresh ? Color.primary : MapChrome.caution)
             }
-            if vehicle.localizedProvider != nil || vehicle.lowFloor {
-                HStack(spacing: 14) {
-                    if let provider = vehicle.localizedProvider { Label(provider, systemImage: "building.2") }
-                    if vehicle.lowFloor { Label(live.text("低底盤"), systemImage: "figure.roll") }
-                }.liveFont(.subheadline).foregroundStyle(.secondary)
-            }
-            Toggle(AppText.text("淡化建築、凸顯這輛車"), isOn: $model.highlightVehicle).accentSwitch().liveFont(.subheadline)
             HStack(spacing: 10) {
                 // One button follows and stops following, as the follow circle on the map does.
                 Button {
@@ -1983,6 +1988,7 @@ private struct VehicleDetails: View {
                 Label { Text(live.text("官方到站預估")) } icon: { Image(systemName: "clock.fill").foregroundStyle(Brand.ink) }
                     .liveFont(.subheadline, weight: .semibold)
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                VStack(spacing: 0) {
                 ForEach(later, id: \.stop.id) { progress in
                     Button {
                         if let station = model.metadata.stations[progress.stop.stationID] { model.selectStation(station) }
@@ -1993,8 +1999,10 @@ private struct VehicleDetails: View {
                             let arrival = EstimateFeed.label(model.snapshot.estimates.value(routeID: vehicle.parentRouteID, stopID: progress.stop.id, at: timeline.date))
                             Text(arrival)
                                 .foregroundStyle(.secondary).monospacedDigit().liveNumericText(arrival, countsDown: true).accessibilityIdentifier("browse-official-arrival-" + progress.stop.id)
-                        }.liveFont(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+                        }.liveFont(.subheadline).padding(.leading, TripRail.width + 10).padding(.vertical, 6).frame(minHeight: 46)
+                            .background(alignment: .leading) { StopRail(tint: RouteTint.accent(for: vehicle.routeName)) }.contentShape(Rectangle())
                     }.buttonStyle(RowPressStyle())
+                }
                 }
                 }
             }
@@ -2010,6 +2018,15 @@ private struct VehicleDetails: View {
                 } label: { Label(live.text("查看此站到站預估"), systemImage: "mappin.and.ellipse").frame(minHeight: 44) }
                     .secondaryAction()
             }
+            // How the bus is drawn and what kind it is: after what the page was opened for.
+            Divider()
+            if vehicle.localizedProvider != nil || vehicle.lowFloor {
+                HStack(spacing: 14) {
+                    if let provider = vehicle.localizedProvider { Label(provider, systemImage: "building.2") }
+                    if vehicle.lowFloor { Label(live.text("低底盤"), systemImage: "figure.roll") }
+                }.liveFont(.subheadline).foregroundStyle(.secondary)
+            }
+            Toggle(AppText.text("淡化建築、凸顯這輛車"), isOn: $model.highlightVehicle).accentSwitch().liveFont(.subheadline)
         }
     }
 }

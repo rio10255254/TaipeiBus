@@ -775,6 +775,64 @@ struct LoadingRows: View {
     }
 }
 
+/// The line down the side of a trip or a route: dotted where the rider walks or rides a bike, the route's own colour on board.
+enum TripRail: Equatable {
+    case none, walk, ride(Color)
+    @ViewBuilder var line: some View {
+        switch self {
+        case .none: Color.clear.frame(width: 4)
+        case .walk: DottedRail().stroke(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [0.1, 8])).frame(width: 4)
+        case .ride(let tint): Rectangle().fill(tint).frame(width: 4)
+        }
+    }
+    static let width: CGFloat = 26, gap: CGFloat = 14
+}
+private struct DottedRail: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY + 4)); path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        }
+    }
+}
+extension View {
+    /// What happens between two places, beside its stretch of the line.
+    func alongRail(_ rail: TripRail) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).padding(.leading, TripRail.width + TripRail.gap)
+            .background(alignment: .leading) { rail.line.frame(width: TripRail.width).frame(maxHeight: .infinity).accessibilityHidden(true) }
+    }
+}
+/// A stop on a route's line: a ring it passes, a filled dot where the rider gets on or off. A bus on its way
+/// to the stop stands on the stretch before it, as it does on the map.
+struct StopRail: View {
+    let tint: Color
+    var first = false
+    var last = false
+    var marked = false
+    var bus = false
+    var symbol = "bus.fill"
+    var body: some View {
+        VStack(spacing: 0) {
+            (first ? TripRail.none : .ride(tint)).line.frame(maxHeight: .infinity)
+            if marked {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(width: 20, height: 20).background(tint, in: Circle())
+            } else if bus, first { vehicle }
+            else { Circle().strokeBorder(tint, lineWidth: 3).frame(width: 13, height: 13) }
+            (last ? TripRail.none : .ride(tint)).line.frame(maxHeight: .infinity)
+        }
+        .frame(width: TripRail.width)
+        .overlay(alignment: .top) {
+            if bus, !first || marked { vehicle.offset(y: first ? -4 : -12).transition(.opacity.combined(with: .scale(scale: 0.6))) }
+        }
+        .accessibilityHidden(true)
+    }
+    private var vehicle: some View {
+        Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 24, height: 24).background(tint, in: Circle())
+            .overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 2))
+    }
+}
+
 /// A row icon as in iOS Settings: a white symbol on a rounded colour tile, so rows read at a glance.
 struct SettingsIcon: View {
     let symbol: String

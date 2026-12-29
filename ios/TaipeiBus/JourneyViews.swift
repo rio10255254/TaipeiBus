@@ -935,9 +935,6 @@ private struct OnboardStopsView: View {
                     Section {
                         ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
                             HStack(spacing: 12) {
-                                Image(systemName: stop.id == ride.alighting.id ? "arrow.down.circle.fill" : "circle.fill")
-                                    .font(.system(size: stop.id == ride.alighting.id ? 20 : 8))
-                                    .foregroundStyle(stop.id == ride.alighting.id ? MapChrome.caution : Color.secondary).frame(width: 24)
                                 VStack(alignment: .leading, spacing: 3) {
                                     BilingualName(stop).liveFont(.subheadline, weight: stop.id == ride.alighting.id ? .bold : .regular)
                                     if stop.id == ride.alighting.id { Text(AppText.text("在這裡下車")).liveFont(.caption).foregroundStyle(MapChrome.caution) }
@@ -949,7 +946,13 @@ private struct OnboardStopsView: View {
                                     // The rows are the stops; only the one to get off at needs the count.
                                     if stop.id == ride.alighting.id { Text(AppText.remainingStops(index + 1)).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText) }
                                 }.frame(maxWidth: live.language == .english ? 115 : 110, alignment: .trailing)
-                            }.frame(minHeight: 40).accessibilityIdentifier("onboard-stop-" + stop.id)
+                            }.padding(.leading, TripRail.width).padding(.vertical, 6).frame(minHeight: 46)
+                                .background(alignment: .leading) {
+                                    StopRail(tint: RouteTint.accent(for: ride.route.name), first: index == 0, last: index == stops.count - 1,
+                                             marked: stop.id == ride.alighting.id, bus: index == 0, symbol: ride.route.mode.symbol)
+                                }
+                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)).listRowSeparator(.hidden)
+                                .accessibilityIdentifier("onboard-stop-" + stop.id)
                         }
                     } header: { Text(AppText.text("這輛車的沿途預估")) }
                 }.listStyle(.insetGrouped)
@@ -1992,32 +1995,6 @@ struct JourneyItineraryView: View {
     }
 }
 
-/// The line down the side of the trip: dotted where the rider walks or rides a bike, the route's own colour on board.
-private enum TripRail: Equatable {
-    case none, walk, ride(Color)
-    @ViewBuilder var line: some View {
-        switch self {
-        case .none: Color.clear.frame(width: 4)
-        case .walk: DottedRail().stroke(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [0.1, 8])).frame(width: 4)
-        case .ride(let tint): Rectangle().fill(tint).frame(width: 4)
-        }
-    }
-    static let width: CGFloat = 26, gap: CGFloat = 14
-}
-private struct DottedRail: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY + 4)); path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        }
-    }
-}
-private extension View {
-    /// What happens between two places, beside its stretch of the line.
-    func alongRail(_ rail: TripRail) -> some View {
-        frame(maxWidth: .infinity, alignment: .leading).padding(.leading, TripRail.width + TripRail.gap)
-            .background(alignment: .leading) { rail.line.frame(width: TripRail.width).frame(maxHeight: .infinity).accessibilityHidden(true) }
-    }
-}
 /// A place on the line, once: where one stretch ends and the next begins, with its time on the right.
 private struct TripStop: View {
     @Environment(\.liveSettings) private var live
