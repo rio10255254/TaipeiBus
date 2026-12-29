@@ -50,12 +50,11 @@ struct TransitHomeView: View {
     private var reduceMotion: Bool { InterfaceMotion.reduced(systemReduceMotion) }
     private var journeyPreviewDetent: PresentationDetent {
         if dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 { return .fraction(0.82) }
-        // On a short screen (iPhone SE) the preview leaves 470 points so the alternatives fit beside the first route.
-        // English adds a line to the route card (JourneyPlanningView adds 22 points for it); without the same room
-        // here the page dots and 「全部路線」 slid into the home indicator, where taps belong to the system.
-        let base: CGFloat = viewportHeight > 0 && viewportHeight < 760 ? 470 : 510
-        return .height(base + (live.language == .english ? 22 : 0))
+        return .height(Self.previewHeight + (live.language == .english ? 22 : 0))
     }
+    /// The conditions, three routes with one of them open, and 「全部路線」 clear of the home indicator. English adds a line
+    /// to the open route.
+    private static let previewHeight: CGFloat = 408
     @State private var viewportHeight: CGFloat = 0
     @State private var showSearch = false
     @State private var showDetails = false
@@ -63,7 +62,7 @@ struct TransitHomeView: View {
     @State private var showJourney = false
     @State private var showJourneyItinerary = false
     @State private var journeyDetent: PresentationDetent = .large
-    @State private var journeyPanelHeight: CGFloat = 510
+    @State private var journeyPanelHeight: CGFloat = 408
     @State private var pendingJourneyDetail = false
     @State private var stationWalkReturnDetails = false
     @State private var sunDown = false
@@ -113,8 +112,8 @@ struct TransitHomeView: View {
         if showJourney {
             // A page update can briefly report the hosting content's ideal height.
             // Fixed detents already tell us which part of the map the sheet covers.
-            if journeyDetent == .height(470) { panel = 470 }
-            else if journeyDetent == .height(510) { panel = 510 }
+            if journeyDetent == .height(Self.previewHeight) { panel = Self.previewHeight }
+            else if journeyDetent == .height(Self.previewHeight + 22) { panel = Self.previewHeight + 22 }
             else if journeyDetent == .height(560) { panel = 560 }
             else { panel = min(journeyPanelHeight, geometry.size.height) }
         }
@@ -456,8 +455,7 @@ struct TransitHomeView: View {
                                 showingItinerary: $showJourneyItinerary,
                                 compact: journeyDetent == journeyPreviewDetent,
                                 expand: { withAnimation(reduceMotion ? nil : InterfaceMotion.panel) { journeyDetent = .large } },
-                                collapse: { withAnimation(reduceMotion ? nil : InterfaceMotion.panel) { journeyDetent = journeyPreviewDetent } },
-                                shortScreen: viewportHeight > 0 && viewportHeight < 760)
+                                collapse: { withAnimation(reduceMotion ? nil : InterfaceMotion.panel) { journeyDetent = journeyPreviewDetent } })
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
                 .sheet(isPresented: $model.showingProPlans) { ProPurchaseView(purchases: model.purchases) }
                 .modifier(JourneySheetHeights(preview: planner.destination == nil || planner.started ? nil : journeyPreviewDetent, detent: $journeyDetent))

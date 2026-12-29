@@ -39,13 +39,14 @@ struct JourneyPlanningView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { InterfaceMotion.reduced(systemReduceMotion) }
 
-    /// iPhone SE and other short screens: the route preview needs the height for the routes themselves.
-    let shortScreen: Bool
+    /// The width of the panel, which its title bar has to share with the buttons at both ends.
+    @State private var barWidth: CGFloat = 375
+    private var spacious: Bool { dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 }
     init(model: TransitAppModel, planner: JourneyPlannerModel, location: LocationService, showingItinerary: Binding<Bool>,
-         compact: Bool, expand: @escaping () -> Void, collapse: @escaping () -> Void, shortScreen: Bool = false) {
+         compact: Bool, expand: @escaping () -> Void, collapse: @escaping () -> Void) {
         self.model = model; self.planner = planner; self.location = location; assistant = model.assistant
         _showingItinerary = showingItinerary
-        self.compact = compact; self.expand = expand; self.collapse = collapse; self.shortScreen = shortScreen
+        self.compact = compact; self.expand = expand; self.collapse = collapse
         // Start on the page the sheet will actually show. Starting on place search and flipping
         // in onAppear animated a squeezed search page into every itinerary opening.
         _editingDestination = State(initialValue: planner.destination == nil)
@@ -109,7 +110,7 @@ struct JourneyPlanningView: View {
                 VStack(alignment: .leading, spacing: (searchingPlaces || compact ? Metrics.gap : Metrics.margin) * scale) {
                     if searchingPlaces { searchCard }
                     else if !planner.started && !showingItinerary {
-                        if compact && shortScreen { compactEndpoints } else { routeEndpoints }
+                        if spacious { routeEndpoints }
                     }
                     AssistantInlineStatus(session: assistant)
                     if searchingPlaces { placeSearch }
@@ -120,7 +121,7 @@ struct JourneyPlanningView: View {
                                 else { showingItinerary = false; collapse() }
                             })
                         } else {
-                            if planner.destination != nil { TripConditionsBar(model: model, planner: planner, session: assistant) }
+                            if planner.destination != nil { TripConditionsBar(model: model, planner: planner, session: assistant) { showingTripPreference = true } }
                             JourneyOptionsView(model: model, planner: planner, collapse: {
                                 showingItinerary = false; collapse()
                             }, compact: compact, expand: expand, showSteps: {
@@ -152,6 +153,7 @@ struct JourneyPlanningView: View {
             }
             }
             .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { barWidth = $0 } }
             .modifier(BetterRouteAlerts(planner: planner))
             .bottomActionBar(!searchingPlaces && showingItinerary && !planner.started && planner.selected != nil && planner.scheduledDeparture == nil) {
                 VStack(spacing: 10) {
@@ -178,18 +180,8 @@ struct JourneyPlanningView: View {
             .navigationTitle(editingOrigin ? AppText.text("出發地") : searchingPlaces ? AppText.text("目的地") : planner.started || showingItinerary ? AppText.text("行程") : AppText.text("路線"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !searchingPlaces, !showingItinerary, !planner.started, model.activeRoutePreference != .balanced {
-                    ToolbarItem(placement: .principal) {
-                        Button { showingTripPreference = true } label: {
-                            VStack(spacing: 1) {
-                                Text(AppText.text("路線")).font(.headline).foregroundStyle(.primary)
-                                HStack(spacing: 3) {
-                                    Text(model.activeRoutePreference.title)
-                                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                                }.font(.caption2.weight(.semibold)).foregroundStyle(MapChrome.secondaryText)
-                            }.frame(minWidth: 80, minHeight: 44)
-                        }.buttonStyle(.plain).accessibilityIdentifier("journey-active-preference")
-                    }
+                if !searchingPlaces, !showingItinerary, !planner.started, !spacious {
+                    ToolbarItem(placement: .principal) { titleEnds }
                 }
                 // The same corners on every page: what leads back on the left, the cross that leaves on the right.
                 if planner.started, !searchingPlaces {
@@ -339,26 +331,38 @@ struct JourneyPlanningView: View {
             .padding(.horizontal, Metrics.inset).padding(.vertical, 2)
             .background(Color(uiColor: .tertiarySystemFill), in: fieldShape)
     }
-    /// Start and destination side by side in one row, for the route preview on a short screen.
-    private var compactEndpoints: some View {
-        HStack(spacing: 6) {
-            endpointChip(symbol: planner.usingLocation ? "location.circle.fill" : "mappin.circle.fill", color: .blue,
-                         name: planner.origin?.localizedName ?? AppText.text("選擇出發地"), id: "journey-edit-origin") { edit(origin: true) }
-            Image(systemName: "arrow.right").liveFont(.caption, weight: .semibold).foregroundStyle(MapChrome.secondaryText).accessibilityHidden(true)
-            endpointChip(symbol: "mappin.circle.fill", color: .red,
-                         name: planner.destination?.localizedName ?? AppText.text("目的地"), id: "journey-edit-destination") { edit(origin: false) }
-        }
-    }
-    private func endpointChip(symbol: String, color: Color, name: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).foregroundStyle(color)
-                Text(name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+    /// Both ends of the trip in the title bar: they say more than the word 「路線」 did, and take no height of their own.
+    private var titleEnds: some View {
+        HStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                endsRow(origin: true, whole: true)
+                // A long destination is worth more than the words 「目前位置」 beside their own symbol.
+                if planner.usingLocation { endsRow(origin: false, whole: true) }
+                endsRow(origin: !planner.usingLocation, whole: false)
             }
-            .liveFont(.subheadline, weight: .medium).foregroundStyle(.primary)
-            .padding(.horizontal, 10).frame(minHeight: 44)
-            .background(Color(uiColor: .tertiarySystemFill), in: fieldShape).contentShape(Rectangle())
-        }.buttonStyle(PhonePressStyle()).accessibilityIdentifier(id)
+        }
+        .liveFont(.subheadline, weight: .semibold).foregroundStyle(.primary).buttonStyle(PhonePressStyle())
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        // Between the round buttons at both ends of the bar.
+        .frame(width: max(170, barWidth - 148))
+    }
+    private func endsRow(origin named: Bool, whole: Bool) -> some View {
+        let from = planner.origin?.localizedName ?? AppText.text("選擇出發地"), to = planner.destination?.localizedName ?? AppText.text("目的地")
+        return HStack(spacing: 0) {
+            Button { edit(origin: true) } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: planner.usingLocation ? "location.circle.fill" : "mappin.circle.fill").foregroundStyle(.blue)
+                    if named { Text(from).lineLimit(1).fixedSize(horizontal: whole, vertical: false) }
+                }.padding(.leading, 12).padding(.trailing, 6).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }.accessibilityLabel(from).accessibilityHint(AppText.text("出發地")).accessibilityIdentifier("journey-edit-origin")
+            Image(systemName: "arrow.right").liveFont(.caption2, weight: .bold).foregroundStyle(MapChrome.secondaryText).accessibilityHidden(true)
+            Button { edit(origin: false) } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "mappin.circle.fill").foregroundStyle(.red)
+                    Text(to).lineLimit(1).minimumScaleFactor(whole ? 1 : 0.8).fixedSize(horizontal: whole, vertical: false)
+                }.padding(.leading, 6).padding(.trailing, 12).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }.accessibilityLabel(to).accessibilityHint(AppText.text("目的地")).accessibilityIdentifier("journey-edit-destination")
+        }
     }
     /// Both ends of the trip in one card, as on the route page: the end being chosen is the field, the other
     /// keeps its place above or below it.
@@ -723,6 +727,8 @@ private struct JourneyBoardingContent: View {
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                     }.liveFont(.footnote, weight: .semibold).foregroundStyle(MapChrome.secondaryText).frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("journey-all-vehicles")
+                    // The finger gets 44 points; the card is only as tall as the words.
+                    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 0 : -9)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
         }

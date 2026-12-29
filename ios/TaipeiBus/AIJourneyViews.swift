@@ -926,6 +926,7 @@ struct TripConditionsBar: View {
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     @ObservedObject var session: JourneyAssistantSession
+    let changePreference: () -> Void
     @State private var choosingTime = false
     @State private var arriving = false
     @State private var chosen = Date()
@@ -990,6 +991,11 @@ struct TripConditionsBar: View {
             ChipFlow(spacing: Metrics.tight) {
                 timeMenu
                 modeMenu(trip?.mode ?? planner.preferredMode)
+                // A preference of the rider's own bends every route below, so it is named among what they follow.
+                if model.activeRoutePreference != .balanced {
+                    Button(action: changePreference) { chip(model.activeRoutePreference.title, "slider.horizontal.3") }
+                        .buttonStyle(.plain).accessibilityIdentifier("journey-active-preference")
+                }
                 if let trip, !trip.alternatives.isEmpty { placeMenu(trip) }
                 if let trip { constraintChips(trip) }
                 if OnlineJourneyReader.enabled, planner.options.count >= 2, !planner.planning { compareChip(trip) }
