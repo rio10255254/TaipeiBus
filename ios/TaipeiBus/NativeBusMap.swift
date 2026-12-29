@@ -327,7 +327,9 @@ struct NativeBusMap: UIViewRepresentable {
                 try? await Task.sleep(for: .seconds(5))
                 while !Task.isCancelled {
                     guard let self, let mapView else { return }
-                    if self.streetsArrived || !mapView.visibleFeatures(in: mapView.bounds, styleLayerIdentifiers: streets).isEmpty {
+                    // A band across the middle: a whole city of streets is slow to read out, and one is enough.
+                    let band = mapView.bounds.insetBy(dx: 0, dy: mapView.bounds.height * 0.42)
+                    if self.streetsArrived || !mapView.visibleFeatures(in: band, styleLayerIdentifiers: streets).isEmpty {
                         self.streetsArrived = true
                         if self.model.mapSlow { self.model.mapSlow = false }
                         return
