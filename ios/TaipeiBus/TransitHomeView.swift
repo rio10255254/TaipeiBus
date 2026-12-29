@@ -29,7 +29,8 @@ private struct JourneySheetHeights: ViewModifier {
     @Binding var detent: PresentationDetent
     private var heights: Set<PresentationDetent> {
         guard let preview else { return [.large] }
-        return [preview, .height(560), .large]
+        // The one it stands at stays allowed while the preview's own height is changing.
+        return [preview, detent, .height(560), .large]
     }
     func body(content: Content) -> some View {
         content.presentationDetents(heights, selection: $detent)
@@ -50,11 +51,18 @@ struct TransitHomeView: View {
     private var reduceMotion: Bool { InterfaceMotion.reduced(systemReduceMotion) }
     private var journeyPreviewDetent: PresentationDetent {
         if dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 { return .fraction(0.82) }
-        return .height(Self.previewHeight + (live.language == .english ? 22 : 0))
+        return .height(previewHeight)
+    }
+    /// Once everything has been compared, a trip with one or two ways to go leaves the rest of the panel to the map.
+    private var previewHeight: CGFloat {
+        let missing = routesCompared ? max(0, 3 - planner.options.count) : 0
+        return Self.fullPreviewHeight + (live.language == .english ? 22 : 0) - CGFloat(missing) * 46
     }
     /// The conditions, three routes with one of them open, and 「全部路線」 clear of the home indicator. English adds a line
     /// to the open route.
-    private static let previewHeight: CGFloat = 408
+    private static let fullPreviewHeight: CGFloat = 408
+    /// Stays true through the later refreshes of the same trip, or the panel would breathe with each of them.
+    @State private var routesCompared = false
     @State private var viewportHeight: CGFloat = 0
     @State private var showSearch = false
     @State private var showDetails = false
@@ -112,8 +120,7 @@ struct TransitHomeView: View {
         if showJourney {
             // A page update can briefly report the hosting content's ideal height.
             // Fixed detents already tell us which part of the map the sheet covers.
-            if journeyDetent == .height(Self.previewHeight) { panel = Self.previewHeight }
-            else if journeyDetent == .height(Self.previewHeight + 22) { panel = Self.previewHeight + 22 }
+            if journeyDetent == .height(previewHeight) { panel = previewHeight }
             else if journeyDetent == .height(560) { panel = 560 }
             else { panel = min(journeyPanelHeight, geometry.size.height) }
         }
@@ -454,7 +461,7 @@ struct TransitHomeView: View {
         }) {
             JourneyPlanningView(model: model, planner: planner, location: location,
                                 showingItinerary: $showJourneyItinerary,
-                                compact: journeyDetent == journeyPreviewDetent,
+                                compact: journeyDetent != .large && journeyDetent != .height(560),
                                 expand: { withAnimation(reduceMotion ? nil : InterfaceMotion.panel) { journeyDetent = .large } },
                                 collapse: { withAnimation(reduceMotion ? nil : InterfaceMotion.panel) { journeyDetent = journeyPreviewDetent } })
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
@@ -541,6 +548,10 @@ struct TransitHomeView: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        .onChange(of: planner.options.isEmpty || planner.planning || planner.checkingWalks, initial: true) { _, unsettled in
+            if !unsettled { routesCompared = true }
+        }
+        .onChange(of: planner.options.isEmpty) { _, none in if none { routesCompared = false } }
         .onChange(of: journeyPreviewDetent) { before, after in
             if journeyDetent == before { journeyDetent = after }
         }
