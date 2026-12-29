@@ -759,22 +759,26 @@ private struct BusApproachLine: View {
     let date: Date
     var body: some View {
         // Tens of metres: the line moves with each new reading, not with every second in between.
-        let metres = approaches.map { $0.alongDistance.map { ($0 / 25).rounded() * 25 } }
-        ApproachLine(tint: RouteTint.accent(for: ride.route.name), metres: metres, order: approaches.map(\.id)) {
-            ForEach(Array(approaches.enumerated()), id: \.element.id) { index, approach in
-                let selected = model.selectedVehicleID == approach.id, following = selected && model.following
-                let arrival = model.arrivalDisplay(approach.vehicle, stopID: ride.boarding.id, at: date).label
-                Button {
-                    if following { model.following = false; Haptics.toggle(false) } else { model.trackApproachingVehicle(approach.vehicle) }
-                } label: {
-                    ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), text: arrival, leading: index == 0, followed: following)
-                }.buttonStyle(PhonePressStyle())
-                    .accessibilityLabel(approach.vehicle.plate + "，" + arrival)
-                    .accessibilityHint(following ? AppText.text("停止追蹤") : AppText.text("點一下追蹤這輛公車"))
-                    .accessibilityValue(following ? AppText.text("追蹤中") : selected ? AppText.text("已選擇") : "")
-                    .accessibilityIdentifier("boarding-vehicle-" + approach.vehicle.plate)
-            }
+        let metres: [Double?] = approaches.map { approach in
+            guard let distance = approach.alongDistance else { return nil }
+            return (distance / 25).rounded() * 25
         }
+        ApproachLine(tint: RouteTint.accent(for: ride.route.name), metres: metres, order: approaches.map(\.id)) {
+            ForEach(approaches) { approach in button(approach, leading: approach.id == approaches.first?.id) }
+        }
+    }
+    private func button(_ approach: VehicleApproach, leading: Bool) -> some View {
+        let selected = model.selectedVehicleID == approach.id, following = selected && model.following
+        let arrival: String = model.arrivalDisplay(approach.vehicle, stopID: ride.boarding.id, at: date).label
+        let state: String = following ? AppText.text("追蹤中") : selected ? AppText.text("已選擇") : ""
+        let hint: String = following ? AppText.text("停止追蹤") : AppText.text("點一下追蹤這輛公車")
+        return Button {
+            if following { model.following = false; Haptics.toggle(false) } else { model.trackApproachingVehicle(approach.vehicle) }
+        } label: {
+            ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), text: arrival, leading: leading, followed: following)
+        }.buttonStyle(PhonePressStyle())
+            .accessibilityLabel(approach.vehicle.plate + "，" + arrival).accessibilityHint(hint).accessibilityValue(state)
+            .accessibilityIdentifier("boarding-vehicle-" + approach.vehicle.plate)
     }
 }
 /// One vehicle on the line, with its time underneath.
@@ -3075,40 +3079,52 @@ private struct MetroApproachLine: View {
         let identifier: String
     }
     private var coming: [Coming] {
-        let arrivals = (model.metroRealtime?.arrivals ?? []).filter {
-            $0.stationID == ride.boarding.stationID && $0.remaining(at: date) != nil
-                && model.metadata.metro.canServe(ride, patternID: $0.patternID, direction: $0.direction, destinationStationID: $0.destinationStationID)
-        }.sorted { ($0.remaining(at: date) ?? .max) < ($1.remaining(at: date) ?? .max) }.prefix(3)
+        let network = model.metadata.metro
+        let due: [(arrival: MetroArrival, seconds: Int)] = (model.metroRealtime?.arrivals ?? []).compactMap { arrival in
+            guard arrival.stationID == ride.boarding.stationID, let seconds = arrival.remaining(at: date),
+                  network.canServe(ride, patternID: arrival.patternID, direction: arrival.direction, destinationStationID: arrival.destinationStationID) else { return nil }
+            return (arrival, seconds)
+        }
+        let arrivals = due.sorted { $0.seconds < $1.seconds }.prefix(3)
         if arrivals.isEmpty {
             guard let next = model.nextTrackedTrain(routeID: ride.route.id, direction: ride.direction, boardingStationID: ride.boarding.stationID,
                                                     alightingStationID: ride.alighting.stationID, at: date) else { return [] }
             return [Coming(id: next.train.id, train: next.train.id, label: model.metroWaitLabel(ride, at: date), seconds: nil, identifier: "metro-track-estimated")]
         }
-        return arrivals.enumerated().map { index, arrival in
-            let train = arrival.trainID.flatMap { model.metroTrain($0) == nil ? nil : $0 }
-            return Coming(id: arrival.trainID ?? "arrival-\(index)", train: train, label: MetroCountdown.label(arrival.remaining(at: date)),
-                          seconds: arrival.remaining(at: date).map(Double.init), identifier: "metro-track-arrival-" + (arrival.trainID ?? String(index)))
+        return arrivals.enumerated().map { index, item in
+            let known: String? = item.arrival.trainID
+            let shown: String? = known.flatMap { model.metroTrain($0) == nil ? nil : $0 }
+            let name: String = known ?? String(index)
+            return Coming(id: name, train: shown, label: MetroCountdown.label(item.seconds), seconds: Double(item.seconds),
+                          identifier: "metro-track-arrival-" + name)
         }
     }
     var body: some View {
-        let trains = coming, tint = RouteTint.accent(for: ride.route.name)
+        let trains = coming
         if !trains.isEmpty {
             // About as far as a train runs in that time.
-            ApproachLine(tint: tint, metres: trains.map { $0.seconds.map { ($0 / 5).rounded() * 5 * 12 } }, order: trains.map(\.id)) {
-                ForEach(Array(trains.enumerated()), id: \.element.id) { index, train in
-                    let followed = train.train.map(model.isFollowingTrain) ?? false
-                    Button {
-                        if let id = train.train { model.toggleTrainTracking(id); Haptics.toggle(model.isFollowingTrain(id)) }
-                    } label: {
-                        ApproachStop(symbol: ride.route.mode.symbol, tint: tint, text: train.label, leading: index == 0, followed: followed)
-                    }
-                    .buttonStyle(PhonePressStyle()).allowsHitTesting(train.train != nil)
-                    .accessibilityLabel((index == 0 ? AppText.text("下一班列車") : AppText.text("後續班次")) + "，" + train.label + (followed ? "，" + AppText.text("追蹤中") : ""))
-                    .accessibilityHint(train.train == nil ? "" : followed ? AppText.text("停止追蹤") : AppText.text("追蹤"))
-                    .accessibilityIdentifier(train.identifier)
-                }
+            let metres: [Double?] = trains.map { train in
+                guard let seconds = train.seconds else { return nil }
+                return (seconds / 5).rounded() * 60
+            }
+            ApproachLine(tint: RouteTint.accent(for: ride.route.name), metres: metres, order: trains.map { $0.id }) {
+                ForEach(trains) { train in button(train, leading: train.id == trains.first?.id) }
             }.accessibilityElement(children: .contain).accessibilityIdentifier("metro-boarding-arrivals")
         }
+    }
+    private func button(_ train: Coming, leading: Bool) -> some View {
+        let followed: Bool = train.train.map { model.isFollowingTrain($0) } ?? false
+        let hint: String = train.train == nil ? "" : followed ? AppText.text("停止追蹤") : AppText.text("追蹤")
+        var spoken: String = leading ? AppText.text("下一班列車") : AppText.text("後續班次")
+        spoken += "，" + train.label
+        if followed { spoken += "，" + AppText.text("追蹤中") }
+        return Button {
+            if let id = train.train { model.toggleTrainTracking(id); Haptics.toggle(model.isFollowingTrain(id)) }
+        } label: {
+            ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), text: train.label, leading: leading, followed: followed)
+        }
+        .buttonStyle(PhonePressStyle()).allowsHitTesting(train.train != nil)
+        .accessibilityLabel(spoken).accessibilityHint(hint).accessibilityIdentifier(train.identifier)
     }
 }
 
