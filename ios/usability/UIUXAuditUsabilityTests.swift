@@ -326,7 +326,8 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         for key in ["3", "0", "7"] { tap(button("route-key-" + key), "key " + key, timeout: 5) }
         settle(1.5); review("audit-04b-route-results")
         let route = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "route-result-", "307")).firstMatch
-        guard tap(route, "route 307") else { return }
+        // The unoptimized build takes its time over two cities' routes; the tour is here to see the pages.
+        guard tap(route, "route 307", timeout: 60) else { return }
         settle(4.5); review("audit-04c-route-details")
         if tap(button("route-boarding-selector"), "choose the boarding stop", timeout: 5) {
             settle(1.2); capture("audit-04d-boarding-stop-menu")

@@ -17,6 +17,25 @@ final class TwoCityFeedTests: XCTestCase {
         ]
     }
 
+    /// The app builds the indexes once, after the metro has joined the buses, and finds all it found before.
+    func testIndexesBuiltOnceFindTheSame() throws {
+        let sources = [(source: "tpe", feeds: try city(route: 100, path: 10, name: "307", stops: [(101, 5000, "西門", 121.508), (102, 5001, "台北車站", 121.517)])),
+                       (source: "ntpc", feeds: try city(route: 200, path: 20, name: "藍39", stops: [(201, 5001, "臺北車站", 121.5171), (202, 6000, "板橋", 121.46)]))]
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let metro = try MetroNetwork(data: Data(contentsOf: root.appendingPathComponent("TaipeiBus/MetroNetwork.json")))
+        var twice = try FeedDecoder.metadata(sources: sources), once = try FeedDecoder.metadata(sources: sources, indexed: false)
+        XCTAssertTrue(once.routeCatalog.groups.isEmpty)
+        XCTAssertEqual(once.journeys.count, twice.journeys.count)
+        metro.attach(to: &twice); metro.attach(to: &once)
+        XCTAssertEqual(once.routeCatalog.groups.map(\.id), twice.routeCatalog.groups.map(\.id))
+        XCTAssertEqual(Set(once.parents.keys), Set(twice.parents.keys))
+        XCTAssertEqual(once.routeCatalog.search("藍39").first?.name, "藍39")
+        let here = Coordinate(latitude: 25.04, longitude: 121.51)
+        for text in ["西門", "板橋", "台北車站"] {
+            let found = once.stationSearch.search(text, near: here).map(\.id)
+            XCTAssertFalse(found.isEmpty); XCTAssertEqual(found, twice.stationSearch.search(text, near: here).map(\.id))
+        }
+    }
     func testAStopLocationBothCitiesServeIsOneStationWithBothRoutes() throws {
         let taipei = try city(route: 100, path: 10, name: "307", stops: [(101, 5000, "西門", 121.508), (102, 5001, "台北車站", 121.517)])
         let newTaipei = try city(route: 200, path: 20, name: "99", stops: [(201, 5001, "臺北車站", 121.5171), (202, 6000, "板橋", 121.46)])

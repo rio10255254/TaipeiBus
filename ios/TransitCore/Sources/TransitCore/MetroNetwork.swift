@@ -424,7 +424,6 @@ public struct MetroNetwork: Codable, Sendable {
                 }
             }
         }
-        metadata.rebuildRouteCatalog()
-        metadata.stationSearch = StationSearchIndex(stations: Array(metadata.stations.values))
+        metadata.buildIndexes()
     }
 }

@@ -79,8 +79,9 @@ public enum FeedDecoder {
         try metadata(sources: sources.map { (source: "", feeds: $0) })
     }
 
-    /// The same, with each source's id kept on its routes (`BusRoute.source`).
-    public static func metadata(sources: [(source: String, feeds: [String: Data])]) throws -> TransitMetadata {
+    /// The same, with each source's id kept on its routes (`BusRoute.source`). Without `indexed` neither search index is
+    /// built: attaching the metro builds both anew, over everything.
+    public static func metadata(sources: [(source: String, feeds: [String: Data])], indexed: Bool = true) throws -> TransitMetadata {
         var metadata = TransitMetadata()
         // Each city's files are read on a core of their own, then merged in the order given.
         let parts = concurrently(sources.count) { index in try source(feeds: sources[index].feeds) }
@@ -92,6 +93,7 @@ public enum FeedDecoder {
             } catch { if index == 0 { throw error } }
         }
         guard !metadata.routes.isEmpty, !metadata.stations.isEmpty else { throw FeedError.invalid("路線／站牌") }
+        guard indexed else { metadata.rebuildJourneys(); return metadata }
         // The search index needs only the stations, so it is built while the routes' journeys are.
         let stations = Array(metadata.stations.values)
         let search = SideWork { StationSearchIndex(stations: stations) }

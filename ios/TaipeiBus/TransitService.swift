@@ -246,7 +246,7 @@ actor TransitService {
     }
     func offlineMetroMetadata() -> TransitMetadata? {
         if let bundledMetadata { return bundledMetadata }
-        var result = (try? FeedDecoder.metadata(sources: busSources.map { (source: $0.id, feeds: bundledFeeds($0)) })) ?? TransitMetadata()
+        var result = (try? FeedDecoder.metadata(sources: busSources.map { (source: $0.id, feeds: bundledFeeds($0)) }, indexed: false)) ?? TransitMetadata()
         result.officialTravelTimes = (bundledOfficialTravelTimes() ?? .init()).matching(result)
         result.applySchedules()
         installMetro(in:&result)
@@ -277,7 +277,7 @@ actor TransitService {
         guard let first = busSources.first, let primary = recent(first) else { return nil }
         let feeds = [withTimetables(primary, first)] + busSources.dropFirst().map { source in recent(source).map { withTimetables($0, source) } ?? bundledFeeds(source) }
         let sources = zip(busSources, feeds).map { (source: $0.id, feeds: $1) }
-        guard let value = try? FeedDecoder.metadata(sources: sources), !value.stations.isEmpty, !value.routes.isEmpty else { return nil }
+        guard let value = try? FeedDecoder.metadata(sources: sources, indexed: false), !value.stations.isEmpty, !value.routes.isEmpty else { return nil }
         var loaded = value
         let cached = (try? Data(contentsOf: cacheDirectory.appendingPathComponent("OfficialTravelTimes.json")))
             .flatMap { try? OfficialTravelTimes(data: $0) }
@@ -317,7 +317,7 @@ actor TransitService {
             }
             // Another source that cannot be read in full uses the copy inside the app.
             let sources = busSources.map { (source: $0.id, feeds: complete($0) ? withTimetables(feeds[$0.id]!, $0) : bundledFeeds($0)) }
-            let candidate = try FeedDecoder.metadata(sources: sources)
+            let candidate = try FeedDecoder.metadata(sources: sources, indexed: false)
             guard !candidate.paths.isEmpty else { throw FeedError.invalid("Missing bus stop order") }
             decodedBus = candidate
         }
@@ -341,7 +341,7 @@ actor TransitService {
 
     private func installMetro(in metadata: inout TransitMetadata) {
         guard let url = Bundle.main.url(forResource: "MetroNetwork", withExtension: "json"),
-              let data = try? Data(contentsOf: url), var metro = try? MetroNetwork(data: data) else { return }
+              let data = try? Data(contentsOf: url), var metro = try? MetroNetwork(data: data) else { metadata.buildIndexes(); return }
         // Underground / at-grade / viaduct heights; without them trains stay on the street plane.
         if let url = Bundle.main.url(forResource: "MetroLevels", withExtension: "json"),
            let bytes = try? Data(contentsOf: url), let levels = try? MetroLevels(data: bytes) {

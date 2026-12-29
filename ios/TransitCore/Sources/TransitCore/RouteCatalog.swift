@@ -120,6 +120,13 @@ public struct RouteVehicleCounts: Sendable {
 }
 
 public extension TransitMetadata {
+    /// The routes' catalog and the stations' search index, each on a core of its own: the app waits for both as it opens.
+    mutating func buildIndexes() {
+        let stations = Array(stations.values)
+        let search = SideWork { StationSearchIndex(stations: stations) }
+        rebuildRouteCatalog()
+        stationSearch = search.value()
+    }
     mutating func rebuildRouteCatalog() {
         routeCatalog = RouteCatalog(routes: Array(routes.values))
         parents = Dictionary(uniqueKeysWithValues: routeCatalog.groups.map { ($0.id, $0.route) })
