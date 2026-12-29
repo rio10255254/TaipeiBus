@@ -239,7 +239,13 @@ private struct MotionLabView: View {
                 LoadingRows(count: 5, label: "loading").padding(.horizontal, 18)
             case "symbols":
                 ContinuousMotion { running in
-                    Image(systemName: "figure.walk").font(.title).symbolEffect(.pulse, options: .repeating, isActive: running)
+                    VStack(spacing: 28) {
+                        Image(systemName: "figure.walk").font(.title).symbolEffect(.pulse, options: .repeating, isActive: running)
+                        // As the voice chat's status line has it, ready to change into another symbol.
+                        Image(systemName: "waveform").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+                            .symbolEffect(.pulse, options: .repeating, isActive: running)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
                 }
             default:
                 EmptyView()

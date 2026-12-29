@@ -1822,9 +1822,8 @@ struct VoiceOrb: View {
                 Image(systemName: symbol)
                     .font(.system(size: side * (compact ? 0.24 : 0.13), weight: .semibold))
                     .foregroundStyle(.white)
-                    // A pulse and not the variable colour: on iOS 26 that one kept the main thread at 5% for as
-                    // long as it ran. It rests with the discs when the phone saves power.
-                    .symbolEffect(.pulse, options: .repeating, isActive: turning && (mood == .listening || mood == .thinking))
+                    // Still, inside colour that turns, breathes and swells with the voice. A repeating symbol effect
+                    // here kept iOS 26's main thread at 3 to 6% for as long as it listened, pulse or variable colour.
                     .symbolEffect(.bounce, value: mood == .done)
                     .contentTransition(.symbolEffect(.replace))
             }
