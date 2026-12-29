@@ -180,8 +180,10 @@ public enum TaxiConnections {
 
 /// Hands a ride over to Uber with both ends filled in: https://developer.uber.com/docs/riders/ride-requests/tutorials/deep-links/introduction
 public enum UberLink {
-    /// `app` opens the installed app; `web` is for a phone without it. Without `from`, Uber picks up where the phone is.
-    public static func ride(from: Coordinate?, pickup: String = "", to: Coordinate, name: String, address: String = "") -> (app: URL, web: URL)? {
+    /// For a phone without Uber. Uber's own page for that leads to the American store and forgets the destination.
+    public static let store = URL(string: "https://apps.apple.com/tw/app/id368677368")!
+    /// Opens the installed app with both ends filled in. Without `from`, Uber picks up where the phone is.
+    public static func ride(from: Coordinate?, pickup: String = "", to: Coordinate, name: String, address: String = "") -> URL? {
         var items = [URLQueryItem(name: "action", value: "setPickup")]
         func place(_ key: String, _ point: Coordinate) {
             items.append(URLQueryItem(name: key + "[latitude]", value: String(format: "%.6f", point.latitude)))
@@ -196,14 +198,10 @@ public enum UberLink {
         // Uber shows no destination at all without a name for it.
         items.append(URLQueryItem(name: "dropoff[nickname]", value: name.isEmpty ? "目的地" : name))
         if !address.isEmpty { items.append(URLQueryItem(name: "dropoff[formatted_address]", value: address)) }
-        func url(_ base: String) -> URL? {
-            var parts = URLComponents(string: base); parts?.queryItems = items
-            // A plus stays a plus in a query unless it is written out.
-            let query = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-            parts?.percentEncodedQuery = query
-            return parts?.url
-        }
-        guard let app = url("uber://"), let web = url("https://m.uber.com/ul/") else { return nil }
-        return (app, web)
+        var parts = URLComponents(string: "uber://"); parts?.queryItems = items
+        // A plus stays a plus in a query unless it is written out.
+        let query = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        parts?.percentEncodedQuery = query
+        return parts?.url
     }
 }

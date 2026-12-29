@@ -314,7 +314,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     /// Chosen beside the routes, asked for in Uber, and followed until the rider is there.
     private func verifyRide(english: Bool) {
         let name = english ? "en" : "zh"
-        launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection"] + (english ? ["--test-language","en"] : []))
+        launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection"] + (english ? ["--test-language","en"] : ["--test-uber-installed"]))
         guard requireRouteMenu() else { return }
         XCTAssertEqual((state()["options"] as? [[String:Any]] ?? []).count,5)
         // The car waits below the routes; it is not one of them until it is chosen.
@@ -341,10 +341,17 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("taxi-uber").waitForExistence(timeout:10))
         XCTAssertTrue(button("taxi-driver-card").exists)
         capture("taxi-\(name)-call")
-        // The simulator has no Uber: its page opens in Safari, and the rider comes back from there.
+        // The simulator has no Uber: its store page opens in Safari instead, and the rider comes back from there.
         button("taxi-uber").tap()
         XCTAssertTrue(app.wait(for:.runningBackground,timeout:20) || app.wait(for:.runningBackgroundSuspended,timeout:5), "Uber opens outside the app")
         app.activate()
+        if english {
+            // Without Uber nothing has been called yet, so nothing has started.
+            XCTAssertTrue(button("taxi-close").waitForExistence(timeout:10))
+            XCTAssertEqual(state()["started"] as? Bool,false)
+            button("taxi-close").tap()
+            XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10)); button("journey-start-navigation").tap()
+        }
         waitFor("The trip is under way on return") { self.state()["started"] as? Bool == true }
         XCTAssertTrue(button("car-boarded").waitForExistence(timeout:10))
         capture("taxi-\(name)-waiting")

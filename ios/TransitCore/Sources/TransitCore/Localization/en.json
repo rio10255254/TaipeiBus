@@ -1226,6 +1226,8 @@
   "車資依當地跳表費率估算，塞車會更高。": "The fare is an estimate from the local taxi meter and is higher in traffic.",
   "搭車前往 %@": "By car to %@",
   "等車來，前往 %@": "Waiting for the car to %@",
+  "下載 Uber": "Get Uber",
+  "裝好 Uber 後回到這裡，就能直接帶入上車地點與目的地。": "Come back here once Uber is installed, and the pickup point and destination will be filled in.",
   "叫車": "Get a ride",
   "約 %@ 元": "~NT$%@",
   "計程車": "Taxi",

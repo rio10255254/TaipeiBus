@@ -61,13 +61,14 @@ struct TaxiCall {
         return installed
     }
     @MainActor private static var uberKnown: (installed: Bool, date: Date)?
-    /// The app when it is installed, otherwise Uber's own page. The trip starts first, so it is under way,
-    /// with its place followed, while the rider is in Uber.
+    /// The trip starts first, so it is under way, with its place followed, while the rider is in Uber.
+    /// Without Uber there is no car on its way yet, only an app to get.
     @MainActor func openUber() {
+        guard Self.uberInstalled else { Self.uberKnown = nil; UIApplication.shared.open(UberLink.store); return }
         guard let link = UberLink.ride(from: fromHere ? nil : leg.from, pickup: pickup, to: leg.to, name: name, address: address) else { return }
         called()
-        UIApplication.shared.open(link.app) { opened in
-            if !opened { Task { @MainActor in UIApplication.shared.open(link.web) } }
+        UIApplication.shared.open(link) { opened in
+            if !opened { Task { @MainActor in UIApplication.shared.open(UberLink.store) } }
         }
     }
     @MainActor func called() { planner.calledCar(option, index: index) }
@@ -104,6 +105,9 @@ private struct TaxiSheet: View {
     let call: TaxiCall
     let date: Date
     @State private var showingDriver = false
+    /// Looked up again on return from the App Store.
+    @State private var installed = TaxiCall.uberInstalled
+    @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         NavigationStack {
             List {
@@ -114,16 +118,18 @@ private struct TaxiSheet: View {
                             Text(call.facts(at: date)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
                                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("taxi-facts")
                         }
-                        Button { Haptics.selection(); call.openUber(); dismiss() } label: {
-                            Label(AppText.text("用 Uber 叫車"), systemImage: "car.fill").liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 50)
+                        Button { Haptics.selection(); call.openUber(); if installed { dismiss() } } label: {
+                            Label(installed ? AppText.text("用 Uber 叫車") : AppText.text("下載 Uber"), systemImage: installed ? "car.fill" : "arrow.down.app").liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 50)
                         }.buttonStyle(MapActionStyle(prominent: true)).accessibilityIdentifier("taxi-uber")
                     }.padding(.vertical, 6)
-                } footer: { Text(AppText.text("上車地點與目的地會帶進 Uber，價格以 Uber 顯示為準。")) }
+                } footer: {
+                    Text(installed ? AppText.text("上車地點與目的地會帶進 Uber，價格以 Uber 顯示為準。") : AppText.text("裝好 Uber 後回到這裡，就能直接帶入上車地點與目的地。"))
+                }
                 Section {
                     row(AppText.text("給司機看"), AppText.text("目的地大字卡"), symbol: "text.magnifyingglass", id: "taxi-driver-card", leaves: false) { showingDriver = true }
                     row(AppText.text("台灣大車隊"), AppText.text("手機直撥 55688"), symbol: "phone.fill", id: "taxi-phone") {
                         guard let url = URL(string: "tel:55688") else { return }
-                        call.called(); UIApplication.shared.open(url); dismiss()
+                        UIApplication.shared.open(url) { opened in if opened { Task { @MainActor in call.called(); dismiss() } } }
                     }
                     row(AppText.text("自己開車"), AppText.text("用 Apple 地圖導航"), symbol: "arrow.triangle.turn.up.right.diamond.fill", id: "taxi-drive") {
                         openDriving(call.leg, to: call.localizedName); dismiss()
@@ -133,6 +139,7 @@ private struct TaxiSheet: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppText.text("取消")) { dismiss() }.accessibilityIdentifier("taxi-close") } }
         }.presentationDetents([.medium, .large])
             .modifier(OpaqueSheet())
+            .onChange(of: scenePhase) { _, phase in if phase == .active { installed = TaxiCall.uberInstalled } }
             .fullScreenCover(isPresented: $showingDriver) { DriverCard(call: call) }
     }
     private func row(_ title: String, _ detail: String, symbol: String, id: String, leaves: Bool = true, action: @escaping () -> Void) -> some View {

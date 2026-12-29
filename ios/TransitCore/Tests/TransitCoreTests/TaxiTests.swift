@@ -190,7 +190,7 @@ final class TaxiTests: XCTestCase {
     func testUberIsSentToTheExitByName() throws {
         let link = try XCTUnwrap(UberLink.ride(from: Coordinate(latitude: 25.0411, longitude: 121.5654), pickup: "捷運市政府站 2 號出口",
                                                to: Coordinate(latitude: 25.03, longitude: 121.58), name: "家"))
-        let items = try XCTUnwrap(URLComponents(url: link.app, resolvingAgainstBaseURL: false)?.queryItems)
+        let items = try XCTUnwrap(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems)
         XCTAssertEqual(items.first { $0.name == "pickup[nickname]" }?.value, "捷運市政府站 2 號出口")
         XCTAssertNil(items.first { $0.name == "pickup" })
     }
