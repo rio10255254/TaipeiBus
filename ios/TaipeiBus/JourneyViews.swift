@@ -815,7 +815,8 @@ private struct ApproachLine<Vehicles: View>: View {
                 Image(systemName: "figure.wave").font(.system(size: 13, weight: .bold)).foregroundStyle(tint)
                     .frame(width: 30, height: 30).background(Color(uiColor: .systemBackground), in: Circle())
                     .overlay(Circle().strokeBorder(tint, lineWidth: 3)).frame(height: 42)
-                Text(AppText.text("上車站")).liveFont(.caption, weight: .medium).foregroundStyle(MapChrome.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
+                // 「Boarding stop」 is cut to 「Boarding…」 in the width of one symbol.
+                Text(AppText.text(AppLanguage.current == .english ? "上車" : "上車站")).liveFont(.caption, weight: .medium).foregroundStyle(MapChrome.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
             }.accessibilityHidden(true)
         }
         // The road goes on behind the last bus, so the line fades out instead of ending there.

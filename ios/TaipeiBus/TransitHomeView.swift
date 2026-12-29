@@ -348,6 +348,7 @@ struct TransitHomeView: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(.bottom)
                 .frame(maxHeight: max(220, viewportHeight - bannerOffset - 72 * CGFloat(live.appearance.spacingScale)))
+                .clipShape(live.shape(.card))
             } else {
                 JourneyGuideCard(model: model, planner: planner) { showJourneyItinerary = true; journeyDetent = .large; showJourney = true }
             }
