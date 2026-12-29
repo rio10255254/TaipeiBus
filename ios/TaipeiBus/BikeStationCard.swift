@@ -157,60 +157,82 @@ extension View {
     }
 }
 
+/// The two stations of a ride beside the trip controls.
 struct JourneyBikeStations: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var model: TransitAppModel
     let bike: BikeLeg
     let index: Int
+    var body: some View {
+        (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))) {
+            BikeStationStop(model: model, station: bike.pickup, returning: false, index: index, compact: true)
+            BikeStationStop(model: model, station: bike.dropoff, returning: true, index: index, compact: true)
+        }
+    }
+}
+/// Where the bike is picked up or returned, with what is there now: a stop on the itinerary's line, or
+/// (`compact`) a button beside the trip controls.
+struct BikeStationStop: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject var model: TransitAppModel
+    let station: BikeStation
+    let returning: Bool
+    let index: Int
     var compact = false
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { timeline in
-            if compact, !dynamicTypeSize.isAccessibilitySize {
-                HStack(spacing: 8) {
-                    station(bike.pickup, returning: false, at: timeline.date)
-                    station(bike.dropoff, returning: true, at: timeline.date)
-                }
-            } else {
-                VStack(spacing: 6) {
-                    station(bike.pickup, returning: false, at: timeline.date)
-                    station(bike.dropoff, returning: true, at: timeline.date)
+            let dock = model.bikeDock(station.id)
+            let count = dock?.availableCount(returning: returning, at: timeline.date)
+            // The counts carry the only colour: enough, few or none.
+            let tint = Color(liveHex: NativeBusMap.Coordinator.bikeTint(BikeSupply.level(dock, at: timeline.date, returning: returning), dark: colorScheme == .dark))
+            let status = count.map { AppText.text(returning ? "可還 %@ 格" : "可借 %@ 輛", $0) }
+                ?? AppText.text(dock?.active == false ? "暫停服務" : returning ? "空位待確認" : "車輛待確認")
+            Group {
+                if compact {
+                    Button(action: open) { chip(status, count: count, tint: tint) }.buttonStyle(MapActionStyle(tint: Color.primary))
+                } else {
+                    Button(action: open) { stop(status, count: count, tint: tint) }.buttonStyle(PhonePressStyle())
                 }
             }
-        }
-    }
-    @ViewBuilder private func station(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
-        // Two lines of station name wrap inside a capsule; in the itinerary each station is a full row.
-        if compact { stationButton(station, returning: returning, at: date).buttonStyle(MapActionStyle(tint: Color.primary)) }
-        else { stationButton(station, returning: returning, at: date).buttonStyle(PhonePressStyle()) }
-    }
-    private func stationButton(_ station: BikeStation, returning: Bool, at date: Date) -> some View {
-        let dock = model.bikeDock(station.id)
-        let count = dock?.availableCount(returning: returning, at: date)
-        let tint = Color(liveHex: NativeBusMap.Coordinator.bikeTint(BikeSupply.level(dock, at: date, returning: returning), dark: colorScheme == .dark))
-        let status = count.map { AppText.text(returning ? "可還 %@ 格" : "可借 %@ 輛", $0) }
-            ?? AppText.text(dock?.active == false ? "暫停服務" : returning ? "空位待確認" : "車輛待確認")
-        return Button { model.selectBikeStation(station.id, returning: returning) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: returning ? "parkingsign.circle" : "bicycle")
-                    .liveFont(.subheadline).frame(width: 22)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Text(AppText.text(returning ? "還車" : "借車")).liveFont(.caption).foregroundStyle(.secondary)
-                        // Above the name rather than beside it, which cut long station names short.
-                        if !compact { Spacer(minLength: 4) }
-                        Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint).liveNumericText(count)
-                    }
-                    Text(station.localizedName).liveFont(compact ? .caption : .subheadline, weight: .medium)
-                        .lineLimit(compact ? 1 : 2).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(.secondary)
-            }.padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(Color.primary)
-                // Neutral, so the counts carry the only colour: enough, few or none.
-                .background(compact ? Color.clear : Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(Rectangle())
-        }
             .accessibilityIdentifier("journey-bike-\(returning ? "dropoff" : "pickup")-\(index)")
             .accessibilityLabel(AppText.text(returning ? "還車站 %@，%@" : "借車站 %@，%@", station.localizedName, status))
+        }
+    }
+    private func open() { model.selectBikeStation(station.id, returning: returning) }
+    private func chip(_ status: String, count: Int?, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: returning ? "parkingsign.circle" : "bicycle").liveFont(.subheadline).frame(minWidth: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(AppText.text(returning ? "還車" : "借車")).liveFont(.caption).foregroundStyle(.secondary)
+                    Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint).liveNumericText(count)
+                }
+                Text(station.localizedName).liveFont(.caption, weight: .medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(.secondary)
+        }.padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(Color.primary).contentShape(Rectangle())
+    }
+    private func stop(_ status: String, count: Int?, tint: Color) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(station.localizedName).liveFont(.body, weight: .semibold).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                HStack(spacing: 5) {
+                    Text(AppText.text(returning ? "還車" : "借車")).foregroundStyle(MapChrome.secondaryText)
+                    Text(status).fontWeight(.semibold).monospacedDigit().foregroundStyle(tint).liveNumericText(count)
+                }.liveFont(.subheadline)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").liveFont(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.leading, TripRail.width + TripRail.gap).padding(.vertical, 6).frame(minHeight: 48).foregroundStyle(Color.primary)
+        .background(alignment: .leading) {
+            VStack(spacing: 0) {
+                (returning ? TripRail.ride(MapChrome.positive) : .walk).line.frame(maxHeight: .infinity)
+                Group {
+                    if returning { Circle().fill(MapChrome.positive) } else { Circle().strokeBorder(MapChrome.positive, lineWidth: 4) }
+                }.frame(width: 18, height: 18)
+                (returning ? TripRail.walk : .ride(MapChrome.positive)).line.frame(maxHeight: .infinity)
+            }.frame(width: TripRail.width).accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
     }
 }
