@@ -105,6 +105,8 @@ struct WalkingLeg: Sendable {
     var throughStation = false
     /// Driven, not walked: no local transit goes between this door and the station.
     var drives = false
+    /// Calling a taxi and waiting for it, inside `duration` like the station's halls.
+    var hailSeconds: Double = 0
     var minimumDuration: Double = 0
     var streetDuration: Double? = nil
     /// Set when this leg is ridden rather than walked.
@@ -117,12 +119,18 @@ struct WalkingLeg: Sendable {
     var stationAllowance: Double {
         let total = max(0, duration ?? 0)
         if internalTransfer { return total }
-        return min(total, max(0, total - (streetDuration ?? max(0, total - stationSeconds))))
+        return min(total, max(0, total - hailSeconds - (streetDuration ?? max(0, total - stationSeconds - hailSeconds))))
     }
     /// Only the parts of this leg that are walked; a cycling leg keeps its ridden path apart.
     var footPaths: [[Coordinate]] {
         if let bike { return [bike.toPickup, bike.fromDropoff].filter { $0.count >= 2 } }
         return coordinates.count >= 2 ? [coordinates] : []
+    }
+    /// On the road, without the wait for the taxi or the way to the platform.
+    var drivingSeconds: Double { drives ? max(0, (duration ?? 0) - stationAllowance - hailSeconds) : 0 }
+    /// What a taxi's meter will about show, when the county's rate is known.
+    func taxiFare(at date: Date) -> (amount: Int, published: Bool) {
+        TaxiRide.fare(from: from, to: to, meters: distance, seconds: verified ? drivingSeconds : nil, at: date)
     }
     /// Beside a walking symbol the minutes need no word for it.
     var shortTimeLabel: String {
@@ -132,7 +140,7 @@ struct WalkingLeg: Sendable {
     var timeLabel: String {
         if let bike, verified { return AppText.text("騎車 %@ 分", bike.ridingMinutes) }
         if bike != nil { return AppText.text("YouBike 路線待確認") }
-        if drives { return duration.map { AppText.text("開車約 %@ 分", Int(ceil(max(60, $0 - stationSeconds) / 60))) } ?? AppText.text("開車路線待確認") }
+        if drives { return duration.map { _ in AppText.text("車程約 %@ 分", Int(ceil(max(60, drivingSeconds) / 60))) } ?? AppText.text("開車路線待確認") }
         return duration.map { $0 < 30 ? AppText.text("就在附近") : AppText.text("步行 %@ 分", Int(ceil($0 / 60))) } ?? AppText.text("步行路線待確認")
     }
 }
@@ -143,7 +151,16 @@ struct JourneyOption: Identifiable, Sendable {
     var walks: [WalkingLeg]
     var walkIssue: String?
     var rides: [TransitRide] { trip?.rides ?? [] }
-    var walkingOnly: Bool { trip == nil && walks.allSatisfy { $0.bike == nil } }
+    var walkingOnly: Bool { trip == nil && walks.allSatisfy { $0.bike == nil && !$0.drives } }
+    /// By taxi or Uber from door to door.
+    var taxiOnly: Bool { trip == nil && walks.contains(where: \.drives) }
+    /// A taxi by choice, for the whole way or to and from the metro. Other driven legs lie where no transit goes.
+    var hailed: Bool { taxiOnly || trip?.variant.hasPrefix("taxi-") == true }
+    /// The taxis of the trip together; nil without one, or where a county's rate is not known.
+    func taxiFare(at date: Date) -> Int? {
+        let fares = walks.filter(\.drives).map { $0.taxiFare(at: date) }
+        return fares.isEmpty || fares.contains { !$0.published } ? nil : fares.reduce(0) { $0 + $1.amount }
+    }
     /// A trip made entirely by YouBike, with no bus or train.
     var bikeOnly: Bool { trip == nil && walks.contains { $0.bike != nil } }
     /// The adult fare of the trains, nil without a train or when one has none published.
@@ -157,11 +174,11 @@ struct JourneyOption: Identifiable, Sendable {
     var coaches: [TransitRide] { rides.filter { $0.route.mode == .bus && $0.boarding.coordinate.distance(to: $0.alighting.coordinate) >= 30_000 } }
     /// What the seats and any car on the way cost, on the planner's scale (RailPlanner.cost). 區間車 is a
     /// city fare like the metro's, which nothing else here is charged for.
-    var expense: Double {
+    func expense(at date: Date) -> Double {
         var total: Double = 0
         for run in rides.compactMap(\.train) where !run.kind.isLocal { total += Double(run.fare ?? 0) * 6 }
         for ride in coaches { total += ride.boarding.coordinate.distance(to: ride.alighting.coordinate) / 1_000 * 1.25 * 1.8 * 6 }
-        for leg in walks where leg.drives { total += 1_800 + TrainTripPlanner.taxiFare(leg.from.distance(to: leg.to)) * 6 }
+        for leg in walks where leg.drives { total += TaxiRide.expense(leg.taxiFare(at: date).amount) }
         return total
     }
     var cycles: Bool { walks.contains { $0.bike != nil } }
@@ -205,6 +222,12 @@ private actor TripNetwork {
                              preferences: preferences, estimates: estimates, at: date, bikeNetwork: bikeNetwork, bikeAvailability: bikeAvailability,
                              onPreliminary: onPreliminary)
 
+    }
+    /// A taxi to or from the metro, where that saves enough on the city's trips.
+    func taxis(from trips: [TransitTrip], origin: Coordinate, destination: Coordinate, preferences: LiveSettings.Planning,
+               estimates: EstimateFeed, at date: Date) -> [TransitTrip] {
+        guard !Task.isCancelled else { return [] }
+        return TaxiConnections.trips(from: trips, origin: origin, destination: destination, at: date, estimates: estimates, preferences: preferences)
     }
     /// Door to door by train. The city planner above takes the rider to the station and on from the other one.
     func trains(_ rail: RailPlanner, metadata: TransitMetadata, from: Coordinate, to: Coordinate, preferences: LiveSettings.Planning,
@@ -454,10 +477,10 @@ final class JourneyPlannerModel: ObservableObject {
     func finishPromotion(_ route: BetterRoute) { if promoted == route { promoted = nil } }
     private func measured(_ option: JourneyOption, at date: Date) -> JourneyChoice? {
         guard let timing = duration(option, at: date) else { return nil }
-        return JourneyChoice(id: option.id, group: "", elapsed: timing.totalSeconds,
-            walking: max(0,timing.walkingSeconds-option.cyclingSeconds), waiting: timing.waitingOnTheWay,
+        return JourneyChoice(id: option.id, group: option.taxiOnly ? "taxi" : "", elapsed: timing.totalSeconds,
+            walking: timing.onFootSeconds, waiting: timing.waitingOnTheWay,
             transfers: max(0,option.rides.count-1), rentals: option.walks.filter { $0.bike != nil }.count,
-            unknownWaits: timing.unknownWaits, fare: option.trainFare, expense: option.expense)
+            unknownWaits: timing.unknownWaits, fare: option.trainFare, expense: option.expense(at: clock(date)), hailed: option.hailed)
     }
     private func noteBetterRoute(_ best: JourneyOption?, replaced: JourneyOption?, at date: Date) {
         func news(over current: JourneyOption) -> BetterRoute? {
@@ -799,6 +822,8 @@ final class JourneyPlannerModel: ObservableObject {
             duration.cyclingSeconds = option.cyclingSeconds
             duration.cyclingHandlingSeconds = option.walks.compactMap(\.bike).reduce(0) { $0 + $1.handlingSeconds }
             duration.stationSeconds = option.walks.reduce(0) { $0 + $1.stationAllowance }
+            duration.drivingSeconds = option.walks.reduce(0) { $0 + $1.drivingSeconds }
+            duration.hailingSeconds = option.walks.reduce(0) { $0 + $1.hailSeconds }
             duration.ridingEvidence = RidingTimeEstimate.weakest(estimates)
             return duration
         }
@@ -806,6 +831,8 @@ final class JourneyPlannerModel: ObservableObject {
         duration.cyclingSeconds = option.cyclingSeconds
         duration.cyclingHandlingSeconds = option.walks.compactMap(\.bike).reduce(0) { $0 + $1.handlingSeconds }
         duration.stationSeconds = option.walks.reduce(0) { $0 + $1.stationAllowance }
+        duration.drivingSeconds = option.walks.reduce(0) { $0 + $1.drivingSeconds }
+        duration.hailingSeconds = option.walks.reduce(0) { $0 + $1.hailSeconds }
         return duration
     }
     private func connectionStarts(_ option: JourneyOption, at suppliedDate: Date) -> [Double] {
@@ -861,9 +888,9 @@ final class JourneyPlannerModel: ObservableObject {
     func preferenceScore(_ option: JourneyOption, at date: Date) -> Double {
         guard let timing = duration(option, at: date) else { return .infinity }
         return JourneyPreferenceCost.score(elapsed: timing.totalSeconds,
-            walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingOnTheWay,
+            walking: timing.onFootSeconds, waiting: timing.waitingOnTheWay,
             transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
-            unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences) + option.expense
+            unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences) + option.expense(at: clock(date))
     }
     private func recommendations(at suppliedDate: Date) -> [JourneyOption] {
         let date = clock(JourneyDuration.previewDate(suppliedDate))
@@ -876,13 +903,13 @@ final class JourneyPlannerModel: ObservableObject {
         for option in valid {
             guard let timing = duration(option, at: date) else { continue }
             let legs = option.walks.indices.filter { option.walks[$0].bike != nil }.map(String.init).joined(separator: "-")
-            let group = (option.trip?.familyID ?? (option.cycles ? "cycling" : "walking")) + "|bikes:" + legs
+            let group = option.taxiOnly ? "taxi" : (option.trip?.familyID ?? (option.cycles ? "cycling" : "walking")) + "|bikes:" + legs
             metrics.append(JourneyChoice(id: option.id, group: group, elapsed: timing.totalSeconds,
-                walking: max(0, timing.walkingSeconds - option.cyclingSeconds), waiting: timing.waitingOnTheWay,
+                walking: timing.onFootSeconds, waiting: timing.waitingOnTheWay,
                 transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
-                transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense, coach: !option.coaches.isEmpty,
-                trunk: option.coaches.first?.route.parentID, drives: option.walks.contains(where: \.drives), idle: timing.idleSeconds))
+                transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense(at: date), coach: !option.coaches.isEmpty,
+                trunk: option.coaches.first?.route.parentID, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })
         var ranked = JourneyChoiceRanking.recommended(metrics).compactMap { byID[$0] }
@@ -912,12 +939,14 @@ final class JourneyPlannerModel: ObservableObject {
     }
     private func labels(for result: [JourneyOption], recommendedOption: JourneyOption?, at date: Date) -> [String: String] {
         let recommended = recommendedOption.flatMap { duration($0, at: date) }
-        let durations = result.compactMap { duration($0, at: date) }
+        // A taxi is nearly always the fastest; the word is for the fastest of the others.
+        let durations = result.filter { !$0.hailed }.compactMap { duration($0, at: date) }
         // A total without its unknown waits looks short; only known totals are compared.
         let fastest = durations.filter { $0.unknownWaits == 0 }.map(\.totalSeconds).min() ?? .infinity
-        let shortestWalk = durations.map { max(0, $0.walkingSeconds - $0.cyclingSeconds) }.min() ?? .infinity
+        let shortestWalk = result.filter { !$0.hailed }.compactMap { duration($0, at: date)?.onFootSeconds }.min() ?? .infinity
         var labels: [String: String] = [:]
         for option in result {
+            if option.hailed { labels[option.id] = option.taxiOnly ? "計程車" : "計程車接駁"; continue }
             if option.cycles, let timing = duration(option,at:date), !isTransitLed(option,timing:timing,hasTransit:result.contains { !$0.rides.isEmpty }) {
                 labels[option.id] = option.bikeOnly ? "騎 YouBike" : option.walks.filter({ $0.bike != nil }).count > 1 ? "多次借還" : "騎乘較多"
                 continue
@@ -933,8 +962,7 @@ final class JourneyPlannerModel: ObservableObject {
                 if timing.unknownWaits == 0, recommended.unknownWaits == 0,
                    timing.totalSeconds < recommended.totalSeconds - 60, timing.totalSeconds <= fastest + 30 { labels[option.id] = "較快" }
                 else if let fare = option.trainFare, let other = recommendedOption?.trainFare, fare <= other - 50 { labels[option.id] = "票價較低" }
-                else if timing.walkingSeconds - timing.cyclingSeconds < recommended.walkingSeconds - recommended.cyclingSeconds - 120,
-                        timing.walkingSeconds - timing.cyclingSeconds <= shortestWalk + 30 { labels[option.id] = "少走路" }
+                else if timing.onFootSeconds < recommended.onFootSeconds - 120, timing.onFootSeconds <= shortestWalk + 30 { labels[option.id] = "少走路" }
                 else if option.rides.count == 1 { labels[option.id] = "直達" }
                 else { labels[option.id] = option.rides.count < (recommendedOption?.rides.count ?? 0) ? "少轉乘" : "轉乘" }
             }
@@ -1206,7 +1234,7 @@ final class JourneyPlannerModel: ObservableObject {
         let date = clock(suppliedDate)
         var candidates: [(choice: JourneyOption, score: Double, gain: Double)] = []
         var seen = Set<String>()
-        for base in choices where !base.cycles {
+        for base in choices where !base.cycles && !base.hailed {
             guard let trip = base.trip else { continue }
             let originalDurations = trip.planningWalkSeconds.enumerated().map { i, seconds in base.walks.indices.contains(i) ? base.walks[i].duration ?? seconds : seconds }
             let original = TripRanking.assessment(trip, estimates: latestSnapshot.estimates, at: date,
@@ -1545,13 +1573,21 @@ final class JourneyPlannerModel: ObservableObject {
                 $0.from.distance(to: $0.to) < $1.from.distance(to: $1.to)
             }.prefix(2))
         }
-        for index in trip.drives where walks.indices.contains(index) { walks[index].drives = true; walks[index].entranceAlternatives = [] }
+        for index in trip.drives where walks.indices.contains(index) {
+            walks[index].drives = true; walks[index].hailSeconds = TaxiRide.hailSeconds; walks[index].entranceAlternatives = []
+        }
         for (index, connection) in trip.bikeConnections where walks.indices.contains(index) && !walks[index].internalTransfer {
-            walks[index].bike = BikeLeg(connection); walks[index].drives = false
+            walks[index].bike = BikeLeg(connection); walks[index].drives = false; walks[index].hailSeconds = 0
         }
         let aligned = trip.withEndpointDistances(access: walks[0].from.distance(to: walks[0].to),
             egress: walks.last!.from.distance(to: walks.last!.to))
         return JourneyOption(id: aligned.id, trip: aligned, walks: walks)
+    }
+    /// All the way by taxi, where that is neither a walk nor a journey of hours.
+    private static func taxi(from: Coordinate, to: Coordinate) -> JourneyOption? {
+        guard TaxiRide.offered(from: from, to: to) else { return nil }
+        var leg = WalkingLeg(from: from, to: to); leg.drives = true; leg.hailSeconds = TaxiRide.hailSeconds
+        return JourneyOption(id: "taxi", trip: nil, walks: [leg])
     }
     /// Main-thread work over 100 ms, for the troubleshooting history.
     private static func recordSlow(_ step: String, since began: TimeInterval) {
@@ -1603,10 +1639,12 @@ final class JourneyPlannerModel: ObservableObject {
             timetableMissing = false
             let stream = AsyncStream<(trips: [TransitTrip], complete: Bool, leave: Date?)> { continuation in
                 let search = Task {
+                    var cityTrips: [TransitTrip] = []
                     if local {
                         let trips = await network.options(metadata: metadata, from: from, to: to,
                             preferences: preferences, estimates: observation, at: departure, bikeNetwork: bikes, bikeAvailability: supply,
                             onPreliminary: { continuation.yield(($0, false, nil)) })
+                        cityTrips = trips
                         if !Task.isCancelled { continuation.yield((trips, true, nil)) }
                     }
                     if byTrain, !Task.isCancelled {
@@ -1632,6 +1670,8 @@ final class JourneyPlannerModel: ObservableObject {
                         }
                         if !Task.isCancelled { continuation.yield((trips, true, leave)) }
                     }
+                    // Last, a taxi: to the metro where that saves enough, and all the way (added below).
+                    if !Task.isCancelled { continuation.yield((await network.taxis(from: cityTrips, origin: from, destination: to, preferences: preferences, estimates: observation, at: departure), true, nil)) }
                     continuation.finish()
                 }
                 continuation.onTermination = { _ in search.cancel() }
@@ -1691,6 +1731,9 @@ final class JourneyPlannerModel: ObservableObject {
             if complete || nearby, !verifiedPool.contains(where: { $0.walkingOnly }), distance <= max(preferences.walkingOnlyMeters, 2_000) {
                 pending.insert(JourneyOption(id: "walking", trip: nil,
                     walks: [WalkingLeg(from: origin.coordinate, to: destination.coordinate)]), at: 0)
+            }
+            if complete, !verifiedPool.contains(where: \.taxiOnly), let taxi = Self.taxi(from: origin.coordinate, to: destination.coordinate) {
+                pending.append(taxi)
             }
             if complete, preferredMode == .cycling, !verifiedPool.contains(where: \.bikeOnly),
                let whole = wholeTripBikeChoice(), attemptedBikeConnections.insert(bikeChoiceKey(whole)).inserted {
@@ -1837,14 +1880,14 @@ final class JourneyPlannerModel: ObservableObject {
             var result = path
             result.stationSeconds = requested.stationSeconds; result.stationAccess = requested.stationAccess
             result.minimumDuration = requested.minimumDuration; result.entranceAlternatives = requested.entranceAlternatives
-            result.throughStation = requested.throughStation
+            result.throughStation = requested.throughStation; result.hailSeconds = requested.hailSeconds
             let straight = requested.from.distance(to: requested.to)
             if requested.throughStation, let walked = path.distance, walked > max(600, straight * 3) {
                 result.coordinates = [requested.from, requested.to]; result.road = nil; result.instructions = []; result.turns = []
                 result.distance = straight * 1.3; result.duration = straight * 1.3 / 1.1
             }
             result.streetDuration = result.duration
-            if let seconds = result.duration { result.duration = max(requested.minimumDuration, seconds + requested.stationSeconds) }
+            if let seconds = result.duration { result.duration = max(requested.minimumDuration, seconds + requested.stationSeconds + requested.hailSeconds) }
             return result
         }
         if leg.drives {
@@ -1852,7 +1895,9 @@ final class JourneyPlannerModel: ObservableObject {
             // Whoever drives reads the road in their own map app; without one the usual pace still tells the time.
             if !road.verified, !road.temporaryStreetFailure {
                 road = leg; road.distance = leg.from.distance(to: leg.to) * 1.35
-                road.streetDuration = TrainTripPlanner.driveSeconds(leg.from.distance(to: leg.to)); road.duration = road.streetDuration! + leg.stationSeconds
+                // That pace has the wait for the taxi in it already.
+                road.streetDuration = max(60, TrainTripPlanner.driveSeconds(leg.from.distance(to: leg.to)) - TaxiRide.hailSeconds)
+                road.duration = road.streetDuration! + leg.stationSeconds + leg.hailSeconds
             }
             road.drives = true; return road
         }
@@ -1971,7 +2016,7 @@ final class JourneyPlannerModel: ObservableObject {
                 reserve(bike.pickup.coordinate,bike.dropoff.coordinate,.cycling)
                 reserve(bike.dropoff.coordinate,leg.to)
             } else {
-                reserve(leg.from,leg.to)
+                reserve(leg.from,leg.to,leg.drives ? .automobile : .walking)
                 for entrance in leg.entranceAlternatives { reserve(entrance.from,entrance.to) }
             }
         }
@@ -2337,6 +2382,22 @@ final class JourneyPlannerModel: ObservableObject {
             return JourneyOption(id:trip.id,trip:trip,walks:walks)
         }
         selectedID = options.first?.id; optionLabels = [:]; message = nil; mapRevision += 1
+    }
+
+    /// A taxi to the first metro and one all the way, beside the routes above, on simulated roads.
+    func addTaxiPreview() {
+        guard let start = origin?.coordinate, let end = destination?.coordinate, let rail = options.first(where: { $0.rides.first?.route.mode.isMetro == true }) else { return }
+        func drive(_ from: Coordinate, _ to: Coordinate, distance: Double, seconds: Double) -> WalkingLeg {
+            var leg = WalkingLeg(from: from, to: to, coordinates: [from, to], distance: distance, duration: seconds + TaxiRide.hailSeconds)
+            leg.drives = true; leg.hailSeconds = TaxiRide.hailSeconds; leg.streetDuration = seconds; leg.road = RouteLine(coordinates: leg.coordinates)
+            return leg
+        }
+        var trip = rail.trip!.asVariant("taxi-access"); trip.drives = [0]
+        var walks = rail.walks; walks[0] = drive(start, walks[0].to, distance: 2_400, seconds: 420)
+        let whole = drive(start, end, distance: start.distance(to: end) * 1.35, seconds: start.distance(to: end) * 1.35 / 6)
+        options += [JourneyOption(id: trip.id, trip: trip, walks: walks), JourneyOption(id: "taxi", trip: nil, walks: [whole])]
+        optionLabels = labels(for: options, recommendedOption: options.first, at: Date())
+        mapRevision += 1
     }
 
     /// Deterministic cycling scenario: real stations and a real trip, with simulated street

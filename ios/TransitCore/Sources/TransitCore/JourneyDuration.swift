@@ -32,9 +32,14 @@ public struct JourneyDuration: Equatable, Sendable {
     public var cyclingHandlingSeconds: Double = 0
     /// Already included in walkingSeconds; never added to the journey a second time.
     public var stationSeconds: Double = 0
+    /// Part of `walkingSeconds` that is driven in a car or taxi, with the wait for the taxi beside it.
+    public var drivingSeconds: Double = 0
+    public var hailingSeconds: Double = 0
+    /// Really on foot, station halls included.
+    public var onFootSeconds: Double { max(0, walkingSeconds - cyclingSeconds - drivingSeconds - hailingSeconds) }
     public var ridingEvidence: RidingTimeEstimate.Evidence = .typical
     public struct Component: Equatable, Sendable, Identifiable {
-        public enum Kind: String, Sendable { case walking, station, waiting, transit, cycling, handling }
+        public enum Kind: String, Sendable { case walking, station, waiting, transit, cycling, handling, hailing, driving }
         public let kind: Kind
         public let seconds: Double
         public var unconfirmed = false
@@ -47,6 +52,8 @@ public struct JourneyDuration: Equatable, Sendable {
             case .transit: return AppText.text("搭車")
             case .cycling: return AppText.text("騎車")
             case .handling: return AppText.text("取還車")
+            case .hailing: return AppText.text("等計程車")
+            case .driving: return AppText.text("計程車")
             }
         }
         public var durationLabel: String {
@@ -57,8 +64,11 @@ public struct JourneyDuration: Equatable, Sendable {
     public var components: [Component] {
         let cycling = min(walkingSeconds, max(0, cyclingSeconds))
         let handling = min(cycling, max(0, cyclingHandlingSeconds))
-        let station = min(max(0, walkingSeconds - cycling), max(0, stationSeconds))
-        return [Component(kind: .walking, seconds: max(0, walkingSeconds - cycling - station)),
+        let driving = min(max(0, walkingSeconds - cycling), max(0, drivingSeconds))
+        let hailing = min(max(0, walkingSeconds - cycling - driving), max(0, hailingSeconds))
+        let station = min(max(0, walkingSeconds - cycling - driving - hailing), max(0, stationSeconds))
+        return [Component(kind: .hailing, seconds: hailing), Component(kind: .driving, seconds: driving),
+                Component(kind: .walking, seconds: max(0, walkingSeconds - cycling - driving - hailing - station)),
                 Component(kind: .station, seconds: station), Component(kind: .waiting, seconds: max(0, heldSeconds + waitingSeconds - idleSeconds), unconfirmed: unknownWaits > 0),
                 Component(kind: .transit, seconds: ridingSeconds), Component(kind: .cycling, seconds: cycling - handling),
                 Component(kind: .handling, seconds: handling)].filter { $0.seconds > 0 }
@@ -127,9 +137,13 @@ public struct JourneyDuration: Equatable, Sendable {
                 : AppText.text("步行 %@ 分 · 騎車 %@ 分 · 搭車 %@ 分", minutes(onFoot), minutes(riding), minutes(ridingSeconds))
             return cyclingHandlingSeconds > 0 ? breakdown + AppText.text(" · 取還車 %@ 分", minutes(cyclingHandlingSeconds)) : breakdown
         }
+        if drivingSeconds > 0 {
+            return AppText.text("計程車 %@ 分 · 步行 %@ 分 · 搭車 %@ 分", minutes(drivingSeconds + hailingSeconds), minutes(onFootSeconds), minutes(ridingSeconds))
+        }
         return AppText.text("步行 %@ 分 · 搭車 %@ 分", minutes(walkingSeconds), minutes(ridingSeconds))
     }
     public var waitingLabel: String {
+        if waits.isEmpty, drivingSeconds > 0 { return AppText.text("已含等計程車約 %@ 分", minutes(hailingSeconds)) }
         if waits.isEmpty { return cyclingSeconds > 0 ? AppText.text("騎車即可") : AppText.text("步行即可") }
         if unknownWaits > 0 { return AppText.text(waits.dropFirst().contains(where: { $0.evidence == .unknown }) ? "轉乘候車待確認" : "候車待確認") }
         // Transfer waits can be correlated: arriving earlier means waiting longer

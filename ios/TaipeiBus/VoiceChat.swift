@@ -1146,7 +1146,7 @@ struct VoiceStateBuilder {
             names.append(destination.localizedName)
             facts += tripFacts(now: now)
             for (index, option) in planner.shownOptions.prefix(3).enumerated() {
-                let label = option.walkingOnly ? "全程步行" : option.bikeOnly ? "全程 YouBike" : option.rides.map(\.route.localizedName).joined(separator: "→")
+                let label = option.walkingOnly ? "全程步行" : option.taxiOnly ? "全程計程車" : option.hailed ? "計程車接駁，" + option.rides.map(\.route.localizedName).joined(separator: "→") : option.bikeOnly ? "全程 YouBike" : option.rides.map(\.route.localizedName).joined(separator: "→")
                 names += option.rides.map(\.route.localizedName)
                 facts.append("第 \(index + 1) 個方案：\(label)")
                 // A notice naming one of its routes is said before the rider sets off.
@@ -1364,7 +1364,7 @@ final class NavigationVoice {
             if let ride = planner.activeRide {
                 return AppText.text(planner.driving ? "前往「%@」，搭 %@。" : "走到「%@」，搭 %@。", ride.boarding.localizedName, ride.route.localizedName)
             }
-            return AppText.text("走到「%@」。", planner.destination?.localizedName ?? AppText.text("目的地"))
+            return AppText.text(planner.driving ? "前往「%@」。" : "走到「%@」。", planner.destination?.localizedName ?? AppText.text("目的地"))
         case .ride?:
             guard let ride = planner.activeRide else { return nil }
             return AppText.text("搭 %@ 往 %@，在「%@」下車。", ride.route.localizedName,

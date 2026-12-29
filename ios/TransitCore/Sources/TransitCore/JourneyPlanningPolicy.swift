@@ -67,13 +67,15 @@ public struct JourneyChoice: Sendable {
     public let trunk: String?
     /// Needs a car or taxi for a part of the way.
     public let drives: Bool
+    /// A taxi taken by choice, where transit goes too: offered beside the others, and never what they are measured by.
+    public let hailed: Bool
     /// Time at home before setting out, counted in `elapsed`: hours for a trip of the next morning.
     public let idle: Double
     public init(id: String, group: String, elapsed: Double, walking: Double, waiting: Double,
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
-                fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, drives: Bool = false, idle: Double = 0) {
-        self.coach = coach; self.trunk = trunk; self.drives = drives; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
+                fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, drives: Bool = false, hailed: Bool = false, idle: Double = 0) {
+        self.coach = coach; self.trunk = trunk; self.drives = drives; self.hailed = hailed; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
         self.transitLed = transitLed
@@ -125,6 +127,7 @@ public enum JourneyChoiceRanking {
         // Between two trains the fare is what the time is weighed against.
         let saved = recommended.fare.flatMap { theirs in choice.fare.map { theirs - $0 } } ?? 0
         if saved >= 50 { gains.append(AppText.text("省 %@ 元", saved)) }
+        if recommended.hailed, !choice.hailed { gains.append(AppText.text("不用搭計程車")) }
         // A transfer or a rental is named first.
         if choice.transfers < recommended.transfers {
             gains.append(choice.transfers == 0 ? AppText.text("不用轉乘") : AppText.text("少轉乘 %@ 次", recommended.transfers - choice.transfers))
@@ -141,6 +144,7 @@ public enum JourneyChoiceRanking {
         if choice.transfers > recommended.transfers { costs.append(AppText.text("多轉乘 %@ 次", choice.transfers - recommended.transfers)) }
         let timeCosts = [(-faster, span("慢", -faster)), (-lessWalk, AppText.text("多走 %@ 分", -lessWalk))].filter { $0.0 >= 2 }
         costs += timeFirst(-faster, -lessWalk) ? timeCosts.map(\.1) : timeCosts.reversed().map(\.1)
+        if choice.hailed, !recommended.hailed, choice.group != "taxi" { costs.insert(AppText.text("要搭計程車"), at: 0) }
         // A wait with no timetable or live estimate is why an otherwise equal route is not first.
         if choice.unknownWaits > recommended.unknownWaits { costs.append(AppText.text("等車時間不確定")) }
         if saved <= -50 { costs.insert(AppText.text("貴 %@ 元", -saved), at: 0) }
@@ -166,8 +170,27 @@ public enum JourneyChoiceRanking {
         let foot = other.walking - choice.walking
         return foot >= 120 ? AppText.text("少走 %@ 分", Int((foot / 60).rounded())) : nil
     }
-    /// Preserve meaningful time/effort/reliability tradeoffs across every travel mode.
+    /// What a taxi has to save before it stands first: transit that takes this much longer, or that runs again only
+    /// in the morning, is hardly a way there.
+    public static let taxiSaving = 2_700.0
+    /// Taxis are ranked after everything else: they win nearly every comparison of time, walking and transfers, so
+    /// among the others they would push out what most riders look for.
     public static func recommended(_ choices: [JourneyChoice]) -> [String] {
+        let taxis = choices.filter { $0.hailed && $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }
+            .sorted { ($0.score, $0.elapsed, $0.id) < ($1.score, $1.elapsed, $1.id) }
+        var result = transit(choices.filter { !$0.hailed })
+        guard let taxi = taxis.first else { return result }
+        guard let best = choices.first(where: { $0.id == result.first }) else { return taxis.map(\.id) }
+        if taxi.score < best.score, taxi.elapsed <= best.elapsed - taxiSaving {
+            result.insert(taxi.id, at: 0)
+        } else if let part = taxis.first(where: { $0.group != "taxi" }), part.elapsed <= best.elapsed - TaxiConnections.worthwhile {
+            // A taxi to the metro is worth a place among the first three.
+            result.insert(part.id, at: min(2, result.count))
+        }
+        return result + taxis.map(\.id).filter { !result.contains($0) }
+    }
+    /// Preserve meaningful time/effort/reliability tradeoffs across every travel mode.
+    private static func transit(_ choices: [JourneyChoice]) -> [String] {
         let ordered = choices.filter { $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }.sorted {
             if $0.score != $1.score { return $0.score < $1.score }
             if $0.elapsed != $1.elapsed { return $0.elapsed < $1.elapsed }
@@ -218,11 +241,11 @@ public enum JourneyChoiceRanking {
         // At night it is the morning's: hours asleep at home are not hours on the way.
         if best.coach { append(ordered.first { !$0.coach && $0.fare != nil && $0.transitLed && $0.drives == best.drives && $0.elapsed - $0.idle <= (best.elapsed - best.idle) * 1.6 }) }
         if fastest.transitLed, fastest.elapsed < best.elapsed - 60 { append(fastest) }
-        let transit = reasonable.filter(\.transitLed)
-        append(transit.min { $0.walking < $1.walking })
-        append(transit.min { $0.transfers < $1.transfers })
-        append(transit.min { $0.rentals < $1.rentals })
-        for choice in transit { append(choice) }
+        let led = reasonable.filter(\.transitLed)
+        append(led.min { $0.walking < $1.walking })
+        append(led.min { $0.transfers < $1.transfers })
+        append(led.min { $0.rentals < $1.rentals })
+        for choice in led { append(choice) }
         if !fastest.transitLed, fastest.elapsed < best.elapsed - 60 { append(fastest) }
         for choice in reasonable where !choice.transitLed { append(choice) }
         return result.map(\.id)

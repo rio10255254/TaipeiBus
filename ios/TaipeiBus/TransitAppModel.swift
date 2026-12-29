@@ -1909,6 +1909,13 @@ final class TransitAppModel: ObservableObject {
     /// metro↔bus transfer discount: 「車資 35 元」, or 「車資 35 元起」 when a ride's fare is not known (「＋客運」 for a coach). With
     /// a TPASS pass that covers the rides it reads 「TPASS 月票涵蓋」. Nil for walking or YouBike alone.
     func fareLabel(_ option: JourneyOption) -> String? {
+        if option.hailed {
+            // The meter's estimate, with the tickets of the rest of the way: one number for the whole trip.
+            guard let taxi = option.taxiFare(at: planner.clock(Date())) else { return nil }
+            if option.taxiOnly { return AppText.text("車資約 %@ 元", String(taxi)) }
+            let rest = FareTable.shared.estimate(option.rides, metadata: metadata, cycledAfter: [], fareClass: fareClass, pass: tpassOn)
+            return rest.map { AppText.text($0.complete ? "車資約 %@ 元" : "車資約 %@ 元起", String(taxi + $0.total)) }
+        }
         // walks[i + 1] is the way from ride i to the next; a YouBike ride there breaks the transfer.
         let cycled = Set(option.rides.indices.filter { option.walks.indices.contains($0 + 1) && option.walks[$0 + 1].bike != nil })
         guard let fare = FareTable.shared.estimate(option.rides, metadata: metadata, cycledAfter: cycled,
@@ -2023,6 +2030,9 @@ final class TransitAppModel: ObservableObject {
         duration.stationSeconds = option.walks.enumerated().reduce(0) { result, item in
             result + (item.offset < index || (onboard && item.offset == index) ? 0 : item.element.stationAllowance)
         }
+        let ahead = option.walks.enumerated().filter { $0.offset > index || ($0.offset == index && !onboard) }.map(\.element)
+        duration.drivingSeconds = ahead.reduce(0) { $0 + $1.drivingSeconds }
+        duration.hailingSeconds = ahead.reduce(0) { $0 + $1.hailSeconds }
         duration.positionUncertain = positionUncertain
         duration.ridingEvidence = RidingTimeEstimate.weakest(rideEstimates)
         return duration
@@ -2866,6 +2876,7 @@ final class TransitAppModel: ObservableObject {
         planner.prepareRouteChoicesPreview(choices,
             from:TravelPlace(name:startStation.name,address:"",coordinate:startStation.coordinate,englishName:startStation.englishName),
             to:TravelPlace(name:endStation.name,address:"",coordinate:endStation.coordinate,englishName:endStation.englishName))
+        if ProcessInfo.processInfo.arguments.contains("--preview-taxi") { planner.addTaxiPreview() }
         if ProcessInfo.processInfo.arguments.contains("--preview-journey-suggestion"),
            var active = planner.options.first, var alternative = planner.options.dropFirst().first {
             let point = location.usableCoordinate ?? Coordinate(latitude:25.0377,longitude:121.56)

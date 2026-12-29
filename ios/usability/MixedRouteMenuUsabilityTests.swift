@@ -309,6 +309,69 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         waitFor("Go starts the explicitly shown route") { self.state()["started"] as? Bool == true }
         XCTAssertEqual(state()["selected"] as? String,last)
     }
+    func testATaxiIsOneTapAwayAndCallsACar() { verifyTaxi(english:false) }
+    func testATaxiIsOneTapAwayInEnglish() { verifyTaxi(english:true) }
+    private func verifyTaxi(english: Bool) {
+        let name = english ? "en" : "zh"
+        launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection"] + (english ? ["--test-language","en"] : []))
+        guard requireRouteMenu() else { return }
+        let options = state()["options"] as? [[String:Any]] ?? []
+        XCTAssertEqual(options.count,5)
+        // The taxi waits below the routes; it is not one of them until it is chosen.
+        let chip = button("journey-taxi")
+        XCTAssertTrue(chip.waitForExistence(timeout:10))
+        XCTAssertFalse(button("journey-compare-taxi").exists)
+        XCTAssertGreaterThanOrEqual(chip.frame.minX, button("journey-all-options").frame.maxX - 1, "The two stand beside each other")
+        XCTAssertLessThanOrEqual(chip.frame.maxX, app.frame.maxX)
+        XCTAssertTrue(chip.label.contains("NT$") || chip.label.contains("元"), chip.label)
+        capture("taxi-\(name)-chip")
+        chip.tap()
+        XCTAssertTrue(button("journey-call-taxi").waitForExistence(timeout:10))
+        XCTAssertEqual(state()["selected"] as? String,"taxi")
+        XCTAssertFalse(chip.exists)
+        capture("taxi-\(name)-card")
+        button("journey-call-taxi").tap()
+        XCTAssertTrue(button("taxi-uber").waitForExistence(timeout:10))
+        XCTAssertTrue(button("taxi-phone").exists); XCTAssertTrue(button("taxi-drive").exists)
+        capture("taxi-\(name)-call")
+        button("taxi-close").tap()
+        XCTAssertTrue(button("journey-steps-taxi").waitForExistence(timeout:10))
+        button("journey-steps-taxi").tap()
+        XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10))
+        XCTAssertTrue(button("journey-drive-0").exists)
+        button("journey-time-info").tap()
+        capture("taxi-\(name)-steps-time")
+        XCTAssertTrue(app.descendants(matching:.any)["journey-time-component-driving"].firstMatch.waitForExistence(timeout:5))
+        XCTAssertFalse(app.descendants(matching:.any)["journey-time-component-walking"].firstMatch.exists, "A drive is not a walk")
+        button("journey-time-close").tap()
+        capture("taxi-\(name)-steps")
+        button("journey-start-navigation").tap()
+        waitFor("The taxi trip is under way") { self.state()["started"] as? Bool == true }
+        XCTAssertTrue(button("journey-call-taxi").waitForExistence(timeout:10))
+        capture("taxi-\(name)-under-way")
+    }
+    /// A taxi to the metro is a route like the others, with its own way to call the car.
+    func testATaxiToTheMetroCallsACarFirst() {
+        launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection"])
+        guard requireRouteMenu() else { return }
+        let id = (state()["options"] as? [[String:Any]] ?? []).compactMap { $0["id"] as? String }.first { $0.contains("#taxi-access") } ?? ""
+        XCTAssertFalse(id.isEmpty)
+        button("journey-all-options").tap()
+        let row = button("journey-option-"+id), list = app.scrollViews.firstMatch
+        for _ in 0..<6 where !(row.exists && row.isHittable && row.frame.maxY <= list.frame.maxY - 44) { list.swipeUp() }
+        capture("taxi-part-full-list")
+        row.tap()
+        XCTAssertTrue(button("journey-go-"+id).waitForExistence(timeout:10))
+        capture("taxi-part-card")
+        button("journey-go-"+id).tap()
+        waitFor("The trip is under way") { self.state()["started"] as? Bool == true }
+        XCTAssertTrue(button("journey-call-taxi").waitForExistence(timeout:10))
+        XCTAssertFalse(button("journey-walk-to-stop").exists)
+        capture("taxi-part-waiting")
+        button("journey-call-taxi").tap()
+        XCTAssertTrue(button("taxi-uber").waitForExistence(timeout:10))
+        capture("taxi-part-call")
+    }
     func testTwoBikeConnectionsHaveSeparateInspectableStations() {
         launch(["--preview-youbike-planning","--preview-youbike-dual","--usability-fixture","--test-journey-selection","--test-map-controls","--test-language","en"])
         guard requireRouteMenu() else { return }

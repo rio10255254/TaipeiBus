@@ -2295,6 +2295,10 @@ private struct DataSourcesView: View {
                 Link(AppText.text("新北市 YouBike 資料說明"), destination: URL(string: "https://data.ntpc.gov.tw/datasets/010e5b15-3823-4b20-b401-b1cf000550c5")!)
             } header: { SectionHeader(title: "YouBike", symbol: "bicycle", color: .mint) }
             Section {
+                Text(AppText.text("計程車車資依各縣市公告的跳表費率估算（2026 年 12 月查核），查不到費率的縣市只顯示時間；縣市範圍來自內政部國土測繪中心。"))
+                Link(AppText.text("政府資料開放授權條款"), destination: URL(string: "https://data.gov.tw/license")!)
+            } header: { SectionHeader(title: AppText.text("計程車"), symbol: "car.fill", color: .yellow) }
+            Section {
                 Text(live.text("原生 MapLibre / Metal 地圖，使用 OpenFreeMap 底圖；地形陰影以 AWS Terrain Tiles 預先製作並內建於 App。道路匹配受 GPS 與軌跡精度影響。"))
                 Link("OpenFreeMap", destination: URL(string: "https://openfreemap.org")!)
                 Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
@@ -2325,6 +2329,7 @@ private struct PrivacyExplanationView: View {
                 }
                 Text(AppText.text("定位為選用，只在使用 App 時尋找附近站牌、規劃行程與定位地圖。也能拒絕定位，手動選擇出發地、站牌或路線。App 不會將定位座標加入公車資料查詢。"))
                 Text(AppText.text("地點搜尋與步行路線由 Apple 地圖提供；搜尋文字及路線起終點由 Apple 處理。"))
+                Text(AppText.text("點選 Uber 時，上車地點與目的地會交給 Uber；不點選就不會傳送。"))
                 Text(AppText.text("地圖供應者會收到目前畫面需要的圖磚請求及網路連線資訊，因此可能得知你正在查看的大致區域。"))
             } header: { SectionHeader(title: AppText.text("你的位置"), symbol: "location.fill", color: .blue) }
             Section {

@@ -1049,7 +1049,7 @@ private struct OnboardStopsView: View {
 
 /// On iOS 26 a half-height sheet is glass, and the trip card's buttons showed through the plates to
 /// choose from. Earlier systems have a solid sheet of their own.
-private struct OpaqueSheet: ViewModifier {
+struct OpaqueSheet: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *) { content.presentationBackground(Color(uiColor: .systemGroupedBackground)) } else { content }
     }
@@ -1107,10 +1107,10 @@ private struct JourneyWaitingStage: View {
             VStack(alignment: .leading, spacing: 10) {
                 // In the order it happens: the walk that is left, then the buses to catch.
                 let leg = option.walks[index]
-                if index > 0 { DockLine(symbol: leg.internalTransfer ? "arrow.triangle.swap" : "figure.walk", text: leg.shortTimeLabel, spoken: leg.timeLabel) }
+                if index > 0 { DockLine(symbol: leg.internalTransfer ? "arrow.triangle.swap" : leg.drives ? "car.fill" : "figure.walk", text: leg.shortTimeLabel, spoken: leg.timeLabel) }
                 else if planner.checkingWalks { ProgressView().controlSize(.small) }
                 else if let duration = leg.duration, duration >= 30 {
-                    DockLine(symbol: leg.bike == nil ? "figure.walk" : "bicycle", text: planner.walkingStatus(at: index) ?? leg.timeLabel).accessibilityIdentifier("walking-live-status")
+                    DockLine(symbol: leg.drives ? "car.fill" : leg.bike == nil ? "figure.walk" : "bicycle", text: planner.walkingStatus(at: index) ?? leg.timeLabel).accessibilityIdentifier("walking-live-status")
                 }
                 JourneyBoardingView(model: model, ride: ride)
                 JourneyWaitingActions(model: model, planner: planner, index: index) { model.boardCurrentRide() }
@@ -1265,6 +1265,13 @@ private struct JourneyWaitingActions: View {
             layout {
                 if planner.selected?.walks.indices.contains(index) == true, planner.selected?.walks[index].internalTransfer != true {
                 let cycling = planner.selected?.walks[index].bike != nil
+                if let option = planner.selected, option.walks[index].drives {
+                    TaxiCallButton(call: TaxiCall(planner, option: option, index: index), date: planner.clock(Date())) {
+                        Label(AppText.text("叫車"), systemImage: "car.fill")
+                            .liveFont(.body, weight: .semibold).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 50)
+                    }.buttonStyle(MapActionStyle(prominent: stillWalking)).tripStageMatch("dock-secondary")
+                        .accessibilityIdentifier("journey-call-taxi")
+                } else {
                 Button { model.showWalkOnMap(index) } label: {
                     Label(cycling ? live.text("騎到站牌") : planner.activeRide?.route.mode == .bus ? live.text("走到站牌") : live.text("走到車站"),
                           systemImage: cycling ? "bicycle" : "figure.walk")
@@ -1273,6 +1280,7 @@ private struct JourneyWaitingActions: View {
                     .disabled(planner.selected?.verified != true || planner.selected?.walkIssue != nil)
                     .accessibilityHint(cycling ? AppText.text("在地圖查看騎乘路線") : AppText.text("在目前地圖查看步行路線"))
                     .accessibilityIdentifier("journey-walk-to-stop")
+                }
                 }
                 Button(action: board) {
                     Text(live.text("已上車")).liveFont(.body, weight: .bold).fixedSize(horizontal: false, vertical: true)
@@ -1489,7 +1497,8 @@ struct JourneyOptionsView: View {
         let shown = planner.selectedID ?? planner.featuredOptions.first?.id, now = Date()
         // The recommendation is always among them; the others in the order they already stand in.
         let lead = planner.options.first
-        let others = ([lead].compactMap { $0 } + planner.shownOptions.filter { $0.id != lead?.id }).filter { $0.id != shown }
+        // A taxi all the way has its own place below the list, unless it is the recommendation.
+        let others = ([lead].compactMap { $0 } + planner.shownOptions.filter { $0.id != lead?.id && !$0.taxiOnly }).filter { $0.id != shown }
         let known = others.filter { model.journeyDuration($0, at: now)?.uncertainWaits == 0 }
         return Array((known + others.filter { other in !known.contains { $0.id == other.id } }).prefix(2))
     }
@@ -1630,7 +1639,7 @@ struct JourneyOptionsView: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
                     }
                     Spacer(minLength: 4)
-                    if planner.checkingWalks { comparing }
+                    if planner.checkingWalks { comparing } else if let taxi = waitingTaxi { taxiChip(taxi, at: date) }
                 }.padding(.top, 2)
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome,
                            value: planner.comparisonChanged && !planner.checkingWalks && planner.better == nil)
@@ -1659,6 +1668,31 @@ struct JourneyOptionsView: View {
         }
         // The placeholder rows give way to the first routes instead of being swapped for them.
         .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.content, value: awaitingFirst)
+    }
+    /// The taxi while it is not in the list itself.
+    private var waitingTaxi: JourneyOption? {
+        planner.options.first { $0.taxiOnly }.flatMap { taxi in listed.contains { $0.id == taxi.id } ? nil : taxi }
+    }
+    /// 「🚕 約 18 分 · 約 215 元」: one tap away, and never between the routes.
+    private func taxiChip(_ option: JourneyOption, at date: Date) -> some View {
+        let time = headline(model.journeyDuration(option, at: date)), fare = option.taxiFare(at: planner.clock(date)).map { AppText.text("約 %@ 元", String($0)) }
+        let whole = [time, fare].compactMap { $0 }.joined(separator: " · ")
+        func words(_ text: String) -> some View {
+            HStack(spacing: 5) {
+                Image(systemName: "car.fill").font(.footnote)
+                Text(text).monospacedDigit()
+            }.lineLimit(1).fixedSize()
+        }
+        return Button { if !planner.justMoved { planner.select(option) } } label: {
+            ViewThatFits(in: .horizontal) { words(whole); words(time) }
+                .liveFont(.footnote, weight: .semibold).padding(.horizontal, 11).frame(minHeight: 32)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
+            .accessibilityLabel(AppText.text("計程車") + ", " + whole)
+            .accessibilityHint(AppText.text("預覽此路線"))
+            .accessibilityIdentifier("journey-taxi")
+            .transition(.opacity)
     }
     private var comparing: some View {
         HStack(spacing: 8) {
@@ -1731,7 +1765,15 @@ struct JourneyOptionsView: View {
             .accessibilityLabel(AppText.text("從目前位置出發"))
             .accessibilityIdentifier("journey-start-here-" + option.id)
     }
-    private func goButton(_ option: JourneyOption) -> some View {
+    @ViewBuilder private func goButton(_ option: JourneyOption) -> some View {
+        if option.taxiOnly {
+            TaxiCallButton(call: TaxiCall(planner, option: option, index: 0), date: planner.clock(Date())) {
+                Text(AppText.text("叫車")).liveFont(.body, weight: .bold)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 56)
+            }.buttonStyle(MapTileStyle(prominent: true, tint: MapChrome.go))
+                .disabled(!option.verified)
+                .accessibilityIdentifier("journey-call-taxi")
+        } else {
         Button { if !planner.justPromoted { go(option) } } label: {
             Text(AppText.text("出發")).liveFont(.body, weight: .bold)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 56)
@@ -1739,6 +1781,7 @@ struct JourneyOptionsView: View {
                     .disabled(!startable(option))
                     .accessibilityLabel(AppText.text("開始導航"))
                     .accessibilityIdentifier("journey-go-" + option.id)
+        }
     }
     private func stepsButton(_ option: JourneyOption) -> some View {
         Button {
@@ -1765,14 +1808,14 @@ struct JourneyOptionsView: View {
     }
     /// What sets a route apart, unless its bicycle or its name has already said so.
     private func trait(_ option: JourneyOption) -> String? {
-        planner.shownLabel(option).flatMap { ["騎 YouBike", "步行即可", "YouBike 接駁"].contains($0) ? nil : live.text($0) }
+        planner.shownLabel(option).flatMap { ["騎 YouBike", "步行即可", "YouBike 接駁", "計程車"].contains($0) ? nil : live.text($0) }
     }
     /// A route of the list while another is open: how long, by what, and the one thing that sets it apart. A tap opens it here.
     private func closedRow(_ option: JourneyOption, at date: Date) -> some View {
         let timing = model.journeyDuration(option, at: date)
         // In Chinese a line is known by its name (文湖線), not its code; English signs lead with the code.
         let routes = option.rides.map(\.route.chainName).joined(separator: " → ")
-        let name = routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes
+        let name = routes.isEmpty ? AppText.text(option.taxiOnly ? "計程車" : option.cycles ? "騎 YouBike" : "步行即可") : routes
         let better = planner.better.flatMap { $0.id == option.id ? $0 : nil }, later = leavesLater(option, timing, at: date)
         let remark = later ?? trait(option), fare = model.fareLabel(option)
         return Button { if !planner.justMoved { planner.select(option) } } label: {
@@ -1780,6 +1823,7 @@ struct JourneyOptionsView: View {
                 Text(headline(timing)).liveFont(.subheadline, weight: .semibold).monospacedDigit().lineLimit(1).fixedSize()
                     .frame(minWidth: 82, alignment: .leading)
                 if option.cycles { Image(systemName: "bicycle").liveFont(.footnote) }
+                if option.hailed { Image(systemName: "car.fill").liveFont(.footnote) }
                 // What does not fit goes whole, the fare first: 「車資 2…」 says nothing.
                 ViewThatFits(in: .horizontal) {
                     closedFacts(name, better: better, remarks: [remark, fare].compactMap { $0 }, whole: true)
@@ -1814,7 +1858,7 @@ struct JourneyOptionsView: View {
         // The duration keeps one line ("約 46 分鐘", not "約 46／分鐘"); the fare gives way first.
         let duration = Text(headline(timing)).liveFont(.subheadline, weight: .semibold).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
-        let name = Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
+        let name = Text(routes.isEmpty ? AppText.text(option.taxiOnly ? "計程車" : option.cycles ? "騎 YouBike" : "步行即可") : routes)
         let later = leavesLater(option, timing, at: date)
         let usual = VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
@@ -1831,6 +1875,7 @@ struct JourneyOptionsView: View {
             }
             HStack(spacing: 4) {
                 if option.cycles { Image(systemName: "bicycle") }
+                if option.hailed { Image(systemName: "car.fill") }
                 name
                 if let better { BetterRouteTag(gain: better.gain).layoutPriority(1) }
                 // The bicycle and the name already say 「騎 YouBike」 or 「步行即可」; the line has no room to say it twice.
@@ -2011,6 +2056,8 @@ private struct JourneyTimingExplanation: View {
         case .transit: return "tram.fill"
         case .cycling: return "bicycle"
         case .handling: return "parkingsign"
+        case .hailing: return "hourglass"
+        case .driving: return "car.fill"
         }
     }
     private var breakdown: some View {
@@ -2158,7 +2205,11 @@ private struct JourneyWalkingStep: View {
     private var shown: String {
         if walked { return AppText.text("已走到 ") + target }
         if leg.internalTransfer { return AppText.text("站內轉乘 · %@", leg.shortTimeLabel) }
-        return [leg.timeLabel, distance].compactMap { $0 }.joined(separator: " · ")
+        return [leg.timeLabel, leg.drives ? fare : distance].compactMap { $0 }.joined(separator: " · ")
+    }
+    private var fare: String? {
+        let fare = leg.taxiFare(at: planner.clock(Date()))
+        return fare.published ? AppText.text("約 %@ 元", String(fare.amount)) : nil
     }
     private var spoken: String {
         if walked { return AppText.text("已走到 ") + target }
@@ -2182,14 +2233,15 @@ private struct JourneyWalkingStep: View {
                     if let access = leg.stationAccess, !access.named {
                         Text(access.text).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                     }
-                    if leg.drives { Text(AppText.text("這段沒有合適的大眾運輸，可開車或搭計程車")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true) }
+                    if leg.drives, !option.hailed { Text(AppText.text("這段沒有合適的大眾運輸，可開車或搭計程車")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true) }
                 }
             }
             Spacer(minLength: 0)
             if !walked, leg.drives {
-                Button { openDriving(leg, to: target) } label: {
-                    Image(systemName: "arrow.triangle.turn.up.right.diamond").liveFont(.title3).frame(width: 44, height: 44)
-                }.accessibilityLabel(AppText.text("用地圖開車導航到%@", target)).accessibilityIdentifier("journey-drive-\(index)")
+                TaxiCallButton(call: TaxiCall(planner, option: option, index: index), date: planner.clock(Date())) {
+                    Text(AppText.text("叫車")).liveFont(.subheadline, weight: .semibold).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                }.buttonStyle(MapActionStyle()).accessibilityIdentifier("journey-drive-\(index)")
             } else if !walked, !leg.internalTransfer, planner.currentStep == .walk(index) {
                 Button { model.showWalkOnMap(index); showMap() } label: {
                     Image(systemName: "arrow.triangle.turn.up.right.diamond").liveFont(.title3).frame(width: 44, height: 44)
@@ -2620,16 +2672,21 @@ struct JourneyGuideCard: View {
                             BikeStationAlert(model: model, planner: planner)
                         }
                         (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))) {
-                            let driven = option.walks.indices.contains(index) && option.walks[index].drives
+                            if option.walks.indices.contains(index), option.walks[index].drives {
+                                TaxiCallButton(call: TaxiCall(planner, option: option, index: index), date: planner.clock(Date())) {
+                                    Label(AppText.text("叫車"), systemImage: "car.fill").lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
+                                }.buttonStyle(MapActionStyle(prominent: planner.stillWalkingToDestination(at: index))).tripStageMatch("dock-secondary")
+                                    .accessibilityIdentifier("journey-call-taxi")
+                            } else {
                             Button {
                                 if !planner.started { planner.begin() }
-                                if driven { openDriving(option.walks[index], to: option.rides.indices.contains(index) ? option.rides[index].boarding.localizedName : planner.destination?.localizedName ?? "") }
-                                else { model.showWalkOnMap(index) }
+                                model.showWalkOnMap(index)
                             } label: {
-                                Label(driven ? AppText.text("開車導航") : cycling ? live.text("看騎乘路線") : live.text("看步行路線"),
-                                      systemImage: driven ? "car.fill" : cycling ? "bicycle" : "figure.walk")
+                                Label(cycling ? live.text("看騎乘路線") : live.text("看步行路線"),
+                                      systemImage: cycling ? "bicycle" : "figure.walk")
                                     .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 50)
                             }.buttonStyle(MapActionStyle(prominent: planner.stillWalkingToDestination(at: index))).tripStageMatch("dock-secondary").accessibilityHint(cycling ? AppText.text("在地圖查看騎乘路線") : AppText.text("在目前地圖查看步行路線"))
+                            }
                             Button { if !planner.started { planner.begin() }; planner.advance() } label: {
                                 Text(live.text("已抵達")).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
                             }.buttonStyle(MapActionStyle(prominent: !planner.stillWalkingToDestination(at: index))).tripStageMatch("dock-primary")

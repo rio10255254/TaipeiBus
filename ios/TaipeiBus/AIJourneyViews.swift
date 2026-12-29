@@ -1180,10 +1180,10 @@ struct TripConditionsBar: View {
     private func routeSummaries() -> [String] {
         planner.options.prefix(4).enumerated().compactMap { index, option in
             guard let timing = model.journeyDuration(option, at: Date()) else { return nil }
-            let name = option.walkingOnly ? AppText.text("全程步行") : option.bikeOnly ? AppText.text("全程 YouBike")
+            let name = option.walkingOnly ? AppText.text("全程步行") : option.taxiOnly ? AppText.text("全程計程車") : option.bikeOnly ? AppText.text("全程 YouBike")
                 : option.rides.map(\.route.localizedName).joined(separator: "→")
             let label = planner.shownLabel(option).map { "（\($0)）" } ?? ""
-            let walk = Int(max(0, timing.walkingSeconds - timing.cyclingSeconds) / 60)
+            let walk = Int(timing.onFootSeconds / 60)
             // Unknown waits (no timetable at that hour) are said as unknown, never as minutes.
             let total = timing.unknownWaits > 0 ? "總時間不明（候車時間無法確認，可能沒有班次）" : "共 \(Int(timing.tripSeconds / 60)) 分，候車 \(Int(max(0, timing.heldSeconds + timing.waitingSeconds - timing.idleSeconds) / 60)) 分，\(timing.idleSeconds > 600 ? timing.clockLabel(after: timing.idleSeconds) + " 出發，" : "")\(timing.expectedArrivalLabel)"
             return "\(name)\(label)：\(total)，走路 \(walk) 分，轉乘 \(max(0, option.rides.count - 1)) 次"
