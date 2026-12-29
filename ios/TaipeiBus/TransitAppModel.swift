@@ -1100,6 +1100,8 @@ final class TransitAppModel: ObservableObject {
     /// and closes its sheet.
     @Published var mapDismissRevision = 0
     @Published var mapError: String?
+    /// The streets have not arrived after several seconds: said on the map, which is otherwise just empty.
+    @Published var mapSlow = false
     @Published private var networkPreview: TransitMetadata?
     /// The metros and railways to draw, already there before the bus catalogs are read.
     var railways: TransitMetadata { metadata.metro.stations.isEmpty ? networkPreview ?? metadata : metadata }

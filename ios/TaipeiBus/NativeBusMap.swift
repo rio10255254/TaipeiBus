@@ -143,6 +143,8 @@ struct NativeBusMap: UIViewRepresentable {
             })
         }
         private let places = ViewportPlaceRenderer()
+        /// Whether the map has been drawn whole once since its style was loaded.
+        private var streetsArrived = false
         private var displayLink: CADisplayLink?
         private var pacing = FramePacingWindow()
         private let previousBatteryMonitoring = UIDevice.current.isBatteryMonitoringEnabled
@@ -312,6 +314,11 @@ struct NativeBusMap: UIViewRepresentable {
 #endif
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             installMetro(style)
+            streetsArrived = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, !self.streetsArrived else { return }
+                self.model.mapSlow = true
+            }
             places.travelling = { [weak self] in
                 guard let self else { return false }
                 let planner = self.model.planner
@@ -1429,6 +1436,10 @@ struct NativeBusMap: UIViewRepresentable {
         }
         func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
             places.dataReady = fullyRendered
+            if fullyRendered, !streetsArrived {
+                streetsArrived = true
+                DispatchQueue.main.async { [weak self] in if self?.model.mapSlow == true { self?.model.mapSlow = false } }
+            }
             places.request()
 #if DEBUG
             MotionCostProbe.shared.noteMapFrame()

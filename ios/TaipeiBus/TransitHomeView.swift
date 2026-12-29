@@ -243,7 +243,7 @@ struct TransitHomeView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 SourceStatusView(snapshot: model.snapshot, arrivalFeed: model.busArrivals, positionsNeeded: model.visibleBusDataNeeds.positions,
-                                 arrivalsNeeded: model.visibleBusDataNeeds.arrivals) {
+                                 arrivalsNeeded: model.visibleBusDataNeeds.arrivals, mapSlow: model.mapSlow) {
                     if model.loadError != nil { model.retry() }
                     else { Task { await model.refresh() } }
                 }
@@ -836,6 +836,7 @@ private struct SourceStatusView: View {
     let arrivalFeed: EstimateFeed
     let positionsNeeded: Bool
     let arrivalsNeeded: Bool
+    let mapSlow: Bool
     let refresh: () -> Void
     static var clockStyle: Date.FormatStyle {
         Date.FormatStyle(date: .omitted, time: .shortened,
@@ -872,11 +873,19 @@ private struct SourceStatusView: View {
                 .accessibilityLabel(label(status))
                 .accessibilityHint(AppText.text("點一下重新取得定位與到站資料"))
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .topLeading)))
+            } else if mapSlow {
+                HStack(spacing: 7) {
+                    Circle().fill(Color.secondary).frame(width: 7, height: 7)
+                    Text(AppText.text("地圖載入中，網路較慢")).liveFont(.subheadline, weight: .semibold)
+                }
+                .padding(.horizontal, 14 * CGFloat(live.appearance.spacingScale)).frame(minHeight: 48).phoneGlass(in: Capsule())
+                .accessibilityElement(children: .combine).accessibilityIdentifier("map-loading-status")
+                .transition(.opacity)
             }
             }
             // Keyed on what the capsule says, not its age, so the clock ticking does not animate it.
             .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome,
-                       value: current.map { "\($0.source)\($0.state)" })
+                       value: (current.map { "\($0.source)\($0.state)" } ?? "") + (mapSlow ? "map" : ""))
         }
     }
     private func label(_ status: BusDataStatus) -> String {

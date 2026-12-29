@@ -813,7 +813,8 @@ private struct ApproachLine<Vehicles: View>: View {
             LinearGradient(colors: [tint.opacity(0), tint.opacity(0.55), tint], startPoint: .leading, endPoint: .trailing)
                 .frame(height: 5).clipShape(Capsule()).padding(.trailing, 26).padding(.top, 18.5).accessibilityHidden(true)
         }
-        .smoothChanges(metres).smoothChanges(order)
+        // Once on board the same line goes on as the way to the stop to get off at.
+        .smoothChanges(metres).smoothChanges(order).tripStageMatch("dock-line")
     }
 }
 
@@ -2506,6 +2507,7 @@ struct JourneyGuideCard: View {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     let left = ride.route.mode == .bus ? model.onboardStops(for: ride, at: timeline.date).count : model.metroRemaining(ride, at: timeline.date).stops.count
                     RideTrack(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), stops: ride.stopCount, remaining: left)
+                        .tripStageMatch("dock-line")
                 }
                 Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(MapChrome.secondaryText)
             }.frame(minHeight: 48).contentShape(Rectangle())
