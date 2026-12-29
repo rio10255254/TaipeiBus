@@ -138,7 +138,7 @@ struct ProPurchaseView: View {
             }.background(Color(uiColor:.systemGroupedBackground))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.confirmationAction) {
-                    Button(AppText.text("完成")) { dismiss() }.accessibilityIdentifier("pro-close")
+                    Button { dismiss() } label: { BarGlyph(symbol: "xmark") }.accessibilityLabel(AppText.text("完成")).accessibilityIdentifier("pro-close")
                 } }
         }.task {
             await purchases.refreshAccess(); await purchases.loadProducts()

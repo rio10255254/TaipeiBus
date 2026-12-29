@@ -2,6 +2,20 @@ import Foundation
 
 /// The next bus at a stop as its timetable has it, for cities whose buses the app has no live times for.
 /// Published times are for the first stop; the ride from there is estimated, so every other time is 「約」.
+/// A wait of an hour or more is said as the time of day: nobody turns 「161 分鐘」 into when to leave.
+public enum WaitClock {
+    public static let threshold: Double = 3_600
+    /// 「05:30」 in Taiwan, `seconds` after `date`; nil while minutes still say it better.
+    public static func label(after seconds: Double, at date: Date) -> String? {
+        guard seconds >= threshold, seconds.isFinite else { return nil }
+        return label(date.addingTimeInterval(seconds))
+    }
+    static func label(_ date: Date) -> String {
+        let minute = Int((BusServiceWindow.secondsOfDay(at: date) / 60).rounded(.down))
+        return String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+}
+
 public struct ScheduledArrival: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         /// The next one, `exact` at the first stop.
@@ -32,9 +46,7 @@ public struct ScheduledArrival: Equatable, Sendable {
         }
     }
     private var clock: String {
-        guard let at else { return "" }
-        let minute = Int((BusServiceWindow.secondsOfDay(at: at) / 60).rounded(.down))
-        return String(format: "%02d:%02d", minute / 60, minute % 60)
+        at.map(WaitClock.label) ?? ""
     }
 }
 

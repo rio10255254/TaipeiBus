@@ -87,6 +87,18 @@ struct JourneyPlanningView: View {
         model.clearWalkingMap(); showingItinerary = false; collapse()
         planner.useLocation(location.usableCoordinate, metadata: model.metadata); location.request()
     }
+    /// One step back from the steps, or from choosing another place for a trip that is already planned.
+    private func goBack() {
+        guard searchingPlaces else {
+            model.clearWalkingMap(); showingItinerary = false; collapse()
+            model.focusMap(.journey(planner.mapCoordinates))
+            return
+        }
+        focused = false; resolveTask?.cancel(); search.cancel()
+        resolving = false; editingOrigin = false; editingDestination = false
+        showingItinerary = searchReturnToItinerary; searchReturnToItinerary = false
+        if !planner.started { if showingItinerary { expand() } else { collapse() } }
+    }
     private var searchContext: Coordinate? {
         planner.usingLocation ? location.usableCoordinate ?? location.displayCoordinate : planner.origin?.coordinate
     }
@@ -95,7 +107,7 @@ struct JourneyPlanningView: View {
             ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: (searchingPlaces || compact ? Metrics.gap : Metrics.margin) * scale) {
-                    if searchingPlaces { originButton }
+                    if searchingPlaces { searchCard }
                     else if !planner.started && !showingItinerary {
                         if compact && shortScreen { compactEndpoints } else { routeEndpoints }
                     }
@@ -179,31 +191,29 @@ struct JourneyPlanningView: View {
                         }.buttonStyle(.plain).accessibilityIdentifier("journey-active-preference")
                     }
                 }
-                if searchingPlaces || showingItinerary || planner.started {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(live.text(searchingPlaces ? "取消" : showingItinerary && !planner.started ? "返回路線" : "返回地圖")) {
-                        if showingItinerary && !planner.started && !searchingPlaces {
-                            model.clearWalkingMap(); showingItinerary = false; collapse()
-                            model.focusMap(.journey(planner.mapCoordinates))
-                        } else if searchingPlaces, planner.destination != nil {
-                            focused = false; resolveTask?.cancel(); search.cancel()
-                            resolving = false; editingOrigin = false; editingDestination = false
-                            showingItinerary = searchReturnToItinerary; searchReturnToItinerary = false
-                            if !planner.started { if showingItinerary { expand() } else { collapse() } }
-                        } else { dismiss() }
-                    }.accessibilityIdentifier("journey-back")
+                // The same corners on every page: what leads back on the left, the cross that leaves on the right.
+                if planner.started, !searchingPlaces {
+                    ToolbarItem(placement: .cancellationAction) { Button(live.text("更改")) { edit(origin: false) } }
+                } else if searchingPlaces ? planner.destination != nil : showingItinerary {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(action: goBack) { BarGlyph(symbol: "chevron.backward") }
+                            .accessibilityLabel(live.text(searchingPlaces ? "取消" : "返回路線")).accessibilityIdentifier("journey-back")
+                    }
                 }
+                if searchingPlaces, planner.destination == nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button { dismiss() } label: { BarGlyph(symbol: "xmark") }
+                            .accessibilityLabel(live.text("取消")).accessibilityIdentifier("journey-back")
+                    }
                 }
                 if !searchingPlaces {
                     ToolbarItem(placement: .confirmationAction) {
                         if planner.started {
-                            Button(live.text("更改")) { edit(origin: false) }
+                            Button { dismiss() } label: { BarGlyph(symbol: "xmark") }
+                                .accessibilityLabel(live.text("返回地圖")).accessibilityIdentifier("journey-back")
                         } else {
-                            Button { model.finishJourney(); dismiss() } label: {
-                                // A toolbar item carries its own glass on iOS 26, so this one stays a plain cross. `Color.primary`:
-                                // `.primary` alone takes the theme colour in a toolbar, and an orange cross reads as a warning.
-                                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(Rectangle())
-                            }.accessibilityLabel(AppText.text("關閉路線"))
+                            Button { model.finishJourney(); dismiss() } label: { BarGlyph(symbol: "xmark") }
+                                .accessibilityLabel(AppText.text("關閉路線"))
                                 .accessibilityIdentifier("journey-close")
                         }
                     }
@@ -219,7 +229,7 @@ struct JourneyPlanningView: View {
                                     if model.purchases.hasPro { showingTripPreference = true } else { showingPro = true }
                                 }.accessibilityIdentifier("journey-preference-pro")
                                 Button(live.text("其他交通方式")) { planner.openAppleTransit() }
-                            } label: { Image(systemName: "ellipsis").foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                            } label: { BarGlyph(symbol: "ellipsis") }
                                 .accessibilityLabel(live.text("更多行程選項"))
                                 .accessibilityIdentifier("journey-plan-more")
                         }
@@ -350,36 +360,51 @@ struct JourneyPlanningView: View {
             .background(Color(uiColor: .tertiarySystemFill), in: fieldShape).contentShape(Rectangle())
         }.buttonStyle(PhonePressStyle()).accessibilityIdentifier(id)
     }
-    /// The start, shaped and aligned exactly like the search field below it.
-    private var originButton: some View {
-        HStack(spacing: 0) {
-            Button { edit(origin: true) } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: planner.usingLocation ? "location.fill" : "circle.fill")
-                        .foregroundStyle(Color(accentInk: live.appearance.accentColor)).frame(width: Metrics.icon)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(planner.origin?.localizedName ?? (location.requesting ? AppText.text("取得位置中") : AppText.text("選擇出發地")))
-                            .liveFont(.subheadline, weight: .semibold).lineLimit(1)
-                        if planner.origin == nil {
-                            Text(location.message.map(live.text) ?? AppText.text("可使用定位，或輸入出發地／站名")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down").liveFont(.caption, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
-                }
-                .padding(.leading, Metrics.inset).padding(.trailing, planner.usingLocation ? Metrics.inset : Metrics.tight)
-                .frame(minHeight: Metrics.field).contentShape(Rectangle())
-            }.buttonStyle(PhonePressStyle())
-            // Only offered when the start is somewhere else; with 目前位置 it would repeat itself.
-            if !planner.usingLocation {
-                Divider().frame(height: 24)
-                Button {
-                    planner.useLocation(location.usableCoordinate, metadata: model.metadata); location.request()
-                    editingOrigin = false; editingDestination = planner.destination == nil; query = ""
-                } label: { Image(systemName: "location.circle").liveFont(.title3).frame(width: 48, height: Metrics.field) }
-                    .accessibilityLabel(live.text("使用目前位置出發"))
+    /// Both ends of the trip in one card, as on the route page: the end being chosen is the field, the other
+    /// keeps its place above or below it.
+    private var searchCard: some View {
+        VStack(spacing: 0) {
+            // By name, so the field stays the same one, with its keyboard, when the other end is chosen instead.
+            ForEach(editingOrigin ? ["field", "other"] : ["other", "field"], id: \.self) { row in
+                Group { if row == "field" { searchField } else { otherEnd } }
+                    .overlay(alignment: .top) {
+                        if (row == "field") != editingOrigin { Divider().padding(.leading, Metrics.inset + Metrics.icon + 12).allowsHitTesting(false) }
+                    }
             }
         }
         .background(Color(uiColor: .tertiarySystemFill), in: fieldShape)
+        .animation(reduceMotion ? nil : InterfaceMotion.content, value: resolving || search.searching)
+        .animation(reduceMotion ? nil : InterfaceMotion.content, value: query.isEmpty)
+        .animation(reduceMotion ? nil : InterfaceMotion.content, value: editingOrigin)
+    }
+    @ViewBuilder private var otherEnd: some View {
+        if editingOrigin {
+            Button { edit(origin: false) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "mappin.circle.fill").foregroundStyle(.red).liveFont(.title2).frame(width: Metrics.icon)
+                    Text(planner.destination?.localizedName ?? AppText.text("目的地")).liveFont(.subheadline, weight: .medium).lineLimit(1)
+                        .foregroundStyle(planner.destination == nil ? MapChrome.secondaryText : Color.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.horizontal, Metrics.inset).frame(minHeight: Metrics.field).contentShape(Rectangle())
+            }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("journey-search-other-end")
+        } else { originRow }
+    }
+    private var originRow: some View {
+        Button { edit(origin: true) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: planner.usingLocation ? "location.circle.fill" : "mappin.circle.fill")
+                    .foregroundStyle(.blue).liveFont(.title2).frame(width: Metrics.icon)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(planner.origin?.localizedName ?? (location.requesting ? AppText.text("取得位置中") : AppText.text("選擇出發地")))
+                        .liveFont(.subheadline, weight: .medium).lineLimit(1)
+                    if planner.origin == nil, let message = location.message {
+                        Text(live.text(message)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down").liveFont(.caption, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
+            }
+            .padding(.horizontal, Metrics.inset).frame(minHeight: Metrics.field).contentShape(Rectangle())
+        }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("journey-search-other-end")
     }
     /// A sentence such as 「騎單車去台大」 typed in the ordinary search box is understood, not searched.
     private var understandsSentence: Bool { speaksSentence && AssistantSentence.looksLikeRequest(query) }
@@ -418,36 +443,35 @@ struct JourneyPlanningView: View {
         focused = false
         if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { assistant.run(text) } else { assistant.open() }
     }
+    private var searchField: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "mappin.circle.fill").foregroundStyle(editingOrigin ? Color.blue : .red).liveFont(.title2).frame(width: Metrics.icon)
+            TextField(editingOrigin ? AppText.text("出發地、地址或站名")
+                      : assistantAvailable && !planner.started ? AppText.text("地點，或一句話：騎單車去台大") : AppText.text("地點、地址或站名"), text: $query)
+                .accessibilityIdentifier("journey-search-field")
+                .focused($focused).submitLabel(.search).autocorrectionDisabled()
+                .onSubmit { submit() }
+            if resolving || search.searching { ProgressView().transition(.opacity) }
+            else if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MapChrome.secondaryText).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .padding(.trailing, -12)
+                    .accessibilityLabel(live.text("清除搜尋"))
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            }
+            else if speaksSentence {
+                // Say it, as in any search box: a trip or a place is planned right here, a question goes
+                // to the voice assistant.
+                Button { focused = false; assistant.listen(inline: true) { text, others in hearSearch(text, others: others) } } label: {
+                    Image(systemName: "mic.fill").foregroundStyle(MapChrome.secondaryText).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless).disabled(assistant.busy)
+                .accessibilityLabel(AppText.text("用說的搜尋")).accessibilityIdentifier("journey-search-voice")
+                .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            }
+        }.padding(.horizontal, Metrics.inset).frame(minHeight: Metrics.field)
+    }
     private var placeSearch: some View {
         VStack(alignment: .leading, spacing: Metrics.gap * scale) {
-            HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").foregroundStyle(MapChrome.secondaryText).frame(width: Metrics.icon)
-                TextField(editingOrigin ? AppText.text("出發地、地址或站名")
-                          : assistantAvailable && !planner.started ? AppText.text("地點，或一句話：騎單車去台大") : AppText.text("地點、地址或站名"), text: $query)
-                    .accessibilityIdentifier("journey-search-field")
-                    .focused($focused).submitLabel(.search).autocorrectionDisabled()
-                    .onSubmit { submit() }
-                if resolving || search.searching { ProgressView().transition(.opacity) }
-                else if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MapChrome.secondaryText).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .padding(.trailing, -12)
-                        .accessibilityLabel(live.text("清除搜尋"))
-                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
-                }
-                else if speaksSentence {
-                    // Say it, as in any search box: a trip or a place is planned right here, a question goes
-                    // to the voice assistant.
-                    Button { focused = false; assistant.listen(inline: true) { text, others in hearSearch(text, others: others) } } label: {
-                        Image(systemName: "mic.fill").foregroundStyle(MapChrome.secondaryText).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless).disabled(assistant.busy)
-                    .accessibilityLabel(AppText.text("用說的搜尋")).accessibilityIdentifier("journey-search-voice")
-                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
-                }
-            }.padding(.horizontal, Metrics.inset).frame(minHeight: Metrics.field)
-                .background(Color(uiColor: .tertiarySystemFill), in: fieldShape)
-                .animation(reduceMotion ? nil : InterfaceMotion.content, value: resolving || search.searching)
-                .animation(reduceMotion ? nil : InterfaceMotion.content, value: query.isEmpty)
             if let error = searchError ?? search.error {
                 Label(live.text(error), systemImage: "magnifyingglass")
                     .liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
@@ -455,16 +479,18 @@ struct JourneyPlanningView: View {
             }
             // One clear action for what was typed: plan the sentence, or search the place.
             if understandsSentence, !assistant.busy {
-                Button { openAssistant(query) } label: {
-                    Label(AppText.text("規劃「%@」", query), systemImage: "sparkles").liveFont(.subheadline, weight: .semibold)
-                        .lineLimit(2).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }.accessibilityIdentifier("journey-understand-sentence")
-                Button(AppText.text("只搜尋地點")) { resolve(text: query) }
-                    .font(.footnote).foregroundStyle(MapChrome.secondaryText).disabled(resolving)
+                typedRow(AppText.text("規劃「%@」", query), symbol: "sparkles", id: "journey-understand-sentence") { openAssistant(query) }
+                typedRow(AppText.text("只搜尋地點"), symbol: "magnifyingglass", id: "journey-search-typed") { resolve(text: query) }
             } else if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button { resolve(text: query) } label: {
-                    Label(AppText.text("搜尋「%@」", query), systemImage: "arrow.up.right").liveFont(.subheadline, weight: .semibold).frame(minHeight: 44)
-                }.secondaryAction().disabled(resolving)
+                typedRow(AppText.text("搜尋「%@」", query), symbol: "magnifyingglass", id: "journey-search-typed") { resolve(text: query) }
+            }
+            // Choosing the start again: where the rider stands is the first answer.
+            if editingOrigin, !planner.usingLocation, query.isEmpty {
+                typedRow(AppText.text("目前位置"), symbol: "location.fill", id: "journey-origin-here") {
+                    planner.useLocation(location.usableCoordinate, metadata: model.metadata); location.request()
+                    editingOrigin = false; editingDestination = planner.destination == nil; query = ""
+                    if editingDestination { focused = true } else { focused = false; collapse() }
+                }
             }
             if query.isEmpty {
                 if speaksSentence, !assistantRecents.items.isEmpty {
@@ -560,6 +586,17 @@ struct JourneyPlanningView: View {
                     }.frame(minHeight: 44)
                 }.padding(.horizontal, Metrics.inset).accessibilityIdentifier("journey-stations-" + group.name)
             }
+        }
+    }
+    private func typedRow(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol).liveFont(.body, weight: .semibold).foregroundStyle(Color(accentInk: live.appearance.accentColor)).frame(width: Metrics.icon)
+                    Text(title).liveFont(.body, weight: .medium).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.horizontal, Metrics.inset).frame(minHeight: Metrics.field).contentShape(Rectangle())
+            }.buttonStyle(RowPressStyle(bleed: 0)).disabled(resolving).accessibilityIdentifier(id)
+            Divider().padding(.leading, Metrics.inset + Metrics.icon + 12)
         }
     }
     private func placeButton(_ place: TravelPlace, symbol: String) -> some View {
@@ -674,7 +711,14 @@ private struct JourneyBoardingContent: View {
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(MapChrome.secondaryText)
                     }.liveFont(.subheadline, weight: .semibold).frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(.primary).accessibilityIdentifier("journey-all-vehicles")
-                Spacer()
+                Spacer(minLength: 8)
+                if guide.approaches.isEmpty {
+                    let next = guide.nextBusWithoutPosition ? live.text("下一班") + " " + guide.arrivalShortLabel : live.text(guide.emptyPositionLabel)
+                    Text(next).liveFont(.subheadline, weight: guide.nextBusWithoutPosition ? .semibold : .regular).monospacedDigit()
+                        .foregroundStyle(guide.nextBusWithoutPosition ? Color.primary : MapChrome.secondaryText)
+                        .multilineTextAlignment(.trailing).lineLimit(2).minimumScaleFactor(0.8).liveNumericText(next, countsDown: true)
+                        .accessibilityIdentifier("boarding-next-bus-without-position")
+                }
                 Button { showTimingInfo = true } label: { Image(systemName: "info.circle").liveFont(.subheadline).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .foregroundStyle(MapChrome.secondaryText)
                     .accessibilityLabel(live.text("到站時間說明"))
@@ -683,11 +727,7 @@ private struct JourneyBoardingContent: View {
                             .liveFont(.subheadline).padding(20).frame(maxWidth: 300).presentationCompactAdaptation(.popover)
                     }
             }
-            if guide.nextBusWithoutPosition {
-                NextBusRow(guide: guide)
-                    .background(Color(uiColor: .systemBackground).opacity(0.72), in: live.shape(.row))
-            } else if guide.approaches.isEmpty { Text(live.text(guide.emptyPositionLabel)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).padding(.vertical, 6 * CGFloat(live.appearance.spacingScale)) }
-            else {
+            if !guide.approaches.isEmpty {
                 // At accessibility sizes three rows pushed the card over the instruction banner.
                 let shown = Array(guide.approaches.prefix(dynamicTypeSize.isAccessibilitySize ? 1 : 3))
                 VStack(spacing: 0) {
@@ -766,7 +806,7 @@ struct VehicleArrivalsView: View {
                 }.listStyle(.insetGrouped)
             }
             .navigationTitle(AppText.text("到站車輛")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(AppText.text("完成")) { dismiss() }.accessibilityIdentifier("journey-vehicles-done") } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { BarGlyph(symbol: "xmark") }.accessibilityLabel(AppText.text("關閉")).accessibilityIdentifier("journey-vehicles-done") } }
         }.presentationDetents([.large])
     }
 }
@@ -804,11 +844,11 @@ private struct BoardingVehicleRow: View {
                     if large { Spacer(minLength: 4) }
                     // Drawn as icon and text: inside a List row an automatic Label kept only the icon.
                     HStack(spacing: 4) {
-                        Image(systemName: "scope")
-                        Text(tracking ? AppText.text("追蹤中") : AppText.text("追蹤")).lineLimit(1).fixedSize()
+                        Image(systemName: "scope").liveFont(tracking ? .caption : .body, weight: .semibold)
+                        if tracking { Text(AppText.text("追蹤中")).lineLimit(1).fixedSize() }
                     }.liveFont(.caption, weight: .semibold)
                         .foregroundStyle(tracking ? Color.white : Color(accentInk: live.appearance.accentColor))
-                        .padding(.horizontal, 10).frame(minHeight: 30)
+                        .padding(.horizontal, tracking ? 10 : 0).frame(minWidth: 32, minHeight: 32)
                         .background(Color(accentFill: live.appearance.accentColor).opacity(tracking ? 1 : 0.12), in: Capsule())
                         .symbolBounce(tracking)
                         .smoothChanges(tracking)
@@ -915,7 +955,7 @@ private struct OnboardStopsView: View {
                 }.listStyle(.insetGrouped)
             }
             .navigationTitle(ride.route.mode == .bus ? AppText.text("沿途站牌") : AppText.text("沿線車站")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(AppText.text("完成")) { dismiss() }.accessibilityIdentifier("journey-stops-done") } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { BarGlyph(symbol: "xmark") }.accessibilityLabel(AppText.text("關閉")).accessibilityIdentifier("journey-stops-done") } }
         }.presentationDetents([.large])
     }
 }
@@ -978,13 +1018,30 @@ private struct JourneyWaitingStage: View {
         if let option = planner.selected, let index = planner.boardingRideIndex {
             let ride = option.rides[index]
             VStack(alignment: .leading, spacing: 10) {
-                JourneyBoardingView(model: model, ride: ride)
-                if index > 0 {
-                    Text(option.walks[index].timeLabel).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                // In the order it happens: the walk that is left, then the buses to catch.
+                let leg = option.walks[index]
+                if index > 0 { DockLine(symbol: leg.internalTransfer ? "arrow.triangle.swap" : "figure.walk", text: leg.shortTimeLabel, spoken: leg.timeLabel) }
+                else if planner.checkingWalks { ProgressView().controlSize(.small) }
+                else if let duration = leg.duration, duration >= 30 {
+                    DockLine(symbol: leg.bike == nil ? "figure.walk" : "bicycle", text: planner.walkingStatus(at: index) ?? leg.timeLabel).accessibilityIdentifier("walking-live-status")
                 }
+                JourneyBoardingView(model: model, ride: ride)
                 JourneyWaitingActions(model: model, planner: planner, index: index) { model.boardCurrentRide() }
             }
         }
+    }
+}
+
+/// One fact of the trip in the card at the bottom: what to do as a symbol, how much of it is left in words.
+private struct DockLine: View {
+    let symbol: String
+    let text: String
+    var spoken: String? = nil
+    var body: some View {
+        // One text, with the symbol inside it, so it is read, wrapped and found as one.
+        (Text(Image(systemName: symbol)) + Text("  " + text)).liveFont(.subheadline, weight: .semibold).monospacedDigit()
+            .liveNumericText(text).fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(spoken ?? text)
     }
 }
 
@@ -1134,13 +1191,6 @@ private struct JourneyWaitingActions: View {
             }
             if let option = planner.selected, option.walks.indices.contains(index) {
                 let leg = option.walks[index]
-                // Between two rides the stage above already gives the minutes of the change.
-                if index == 0 {
-                    if planner.checkingWalks { ProgressView().controlSize(.small) }
-                    else if let duration = leg.duration, duration >= 30 {
-                        Text(planner.walkingStatus(at: index) ?? leg.timeLabel).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("walking-live-status")
-                    }
-                }
                 // Whatever turned the buttons off is said beside them, at a change as at the start.
                 if let issue = option.walkIssue { Text(live.text(issue)).liveFont(.caption).foregroundStyle(MapChrome.caution) }
                 if let bike = leg.bike {
@@ -1629,7 +1679,7 @@ struct JourneyOptionsView: View {
         let routes = option.rides.map(\.route.chainName).joined(separator: " → ")
         let better = planner.better.flatMap { $0.id == option.id ? $0 : nil }
         // The duration keeps one line ("約 46 分鐘", not "約 46／分鐘"); the fare gives way first.
-        let duration = Text(timing?.conciseLabel ?? AppText.text("確認接駁中")).liveFont(.subheadline, weight: .semibold).monospacedDigit()
+        let duration = Text(headline(timing)).liveFont(.subheadline, weight: .semibold).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
         let name = Text(routes.isEmpty ? AppText.text(option.cycles ? "騎 YouBike" : "步行即可") : routes)
         // Beside tonight's coach, 「約 3 小時」 for the morning's train looks like a better trip passed over: it says when it leaves.
@@ -1699,19 +1749,23 @@ struct JourneyOptionsView: View {
             .accessibilityIdentifier("journey-option-" + option.id)
             .accessibilityHint(AppText.text("預覽此路線"))
     }
+    /// With a wait still open the total is not known, but the way itself is: 「行程約 35 分」 says more than 「時間待確認」.
+    private func headline(_ timing: JourneyDuration?) -> String {
+        timing.map { $0.unknownWaits > 0 && $0.travelSeconds > 0 ? $0.label : $0.conciseLabel } ?? AppText.text("確認接駁中")
+    }
     private func summary(_ option: JourneyOption, at date: Date, compact: Bool) -> some View {
         let timing = model.journeyDuration(option, at: date)
         let promoted = planner.promoted.flatMap { $0.id == option.id ? $0 : nil }
         let news = promoted ?? planner.better.flatMap { $0.id == option.id ? $0 : nil }
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text(timing?.conciseLabel ?? AppText.text("確認接駁中"))
+                Text(headline(timing))
                     .liveFont(compact ? .title2 : .title3, weight: .bold, design: .rounded)
                     // Beside a wide tag it gets a little smaller rather than dropping its last word to a second line.
                     .monospacedDigit().lineLimit(spacious ? nil : 1).minimumScaleFactor(0.75)
                     .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     .accessibilityIdentifier("journey-preview-duration-" + option.id)
-                    .liveNumericText(timing?.conciseLabel, countsDown: true)
+                    .liveNumericText(headline(timing), countsDown: true)
                 if let news {
                     BetterRouteTag(gain: news.gain)
                 } else if let label = planner.shownLabel(option) {
@@ -1721,7 +1775,7 @@ struct JourneyOptionsView: View {
             }
             // One line: when you get there and what it costs. The wait is already inside the time above,
             // is broken down behind the steps' ⓘ, and is still read out with VoiceOver.
-            let facts = [timing?.expectedArrivalLabel, timing?.timeZoneNote(), model.fareLabel(option)].compactMap { $0 }
+            let facts = [timing.map { $0.unknownWaits > 0 ? $0.waitingLabel : $0.expectedArrivalLabel }, timing?.timeZoneNote(), model.fareLabel(option)].compactMap { $0 }
             if !facts.isEmpty {
                 Text(facts.joined(separator: " · ")).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
                     .liveNumericText(facts.first).lineLimit(spacious ? nil : 1).minimumScaleFactor(0.8)
@@ -1878,20 +1932,24 @@ struct JourneyItineraryView: View {
     @ObservedObject var planner: JourneyPlannerModel
     var showMap: () -> Void = {}
     @State private var showTimingInfo = false
+    /// When to set out: for a train two minutes early, else now or as late as the first service allows.
+    private func leaveClock(_ duration: JourneyDuration, _ option: JourneyOption) -> String {
+        duration.leaveBy(option.rides).map { RailClock.label($0, now: duration.referenceDate) } ?? duration.clockLabel(after: duration.idleSeconds)
+    }
     var body: some View {
         if let option = planner.selected {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(planner.destination?.localizedName ?? AppText.text("目的地"))
-                        .liveFont(.title2, weight: .bold).fixedSize(horizontal: false, vertical: true)
+                    // How long is the headline; the place itself ends the line below.
+                    Text(AppText.text("往 %@", planner.destination?.localizedName ?? AppText.text("目的地")))
+                        .liveFont(.subheadline, weight: .medium).foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("journey-destination-title")
-                    if live.language == .english, let name = planner.destination?.name { Text(name).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText) }
                     TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 15)) { timeline in
                         if let duration = model.journeyDuration(option, at: timeline.date) {
                             HStack(alignment: .top, spacing: 8) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(planner.started ? duration.summaryLabel(remaining: true) : duration.conciseLabel)
-                                        .liveFont(.headline).monospacedDigit().liveNumericText(duration.conciseLabel, countsDown: true)
+                                        .liveFont(.title2, weight: .bold, design: .rounded).monospacedDigit().liveNumericText(duration.conciseLabel, countsDown: true)
                                     JourneyArrivalTime(duration: duration)
                                 }.accessibilityElement(children: .combine).accessibilityIdentifier("journey-duration-breakdown")
                                 Spacer()
@@ -1906,25 +1964,96 @@ struct JourneyItineraryView: View {
                         }
                     }
                 }.padding(.bottom, 18)
-                ForEach(option.walks.indices, id: \.self) { index in
-                    if option.walks[index].bike != nil {
-                        JourneyCyclingStep(model: model, planner: planner, option: option, index: index, showMap: showMap)
-                    } else {
-                        JourneyWalkingStep(model: model, planner: planner, option: option, index: index, showMap: showMap)
-                    }
-                    Divider().padding(.leading, 48)
-                    if option.rides.indices.contains(index) {
-                        JourneyRideStep(model: model, planner: planner, option: option, index: index, showMap: showMap)
-                        Divider().padding(.leading, 48)
+                TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                    // Under way the live rows say it better, so a trip in progress shows no clocks.
+                    let duration = planner.started ? nil : model.journeyDuration(option, at: timeline.date)
+                    VStack(alignment: .leading, spacing: 0) {
+                        TripStop(name: planner.origin?.localizedName ?? AppText.text("目前位置"), chinese: planner.origin?.name,
+                                 clock: duration.map { leaveClock($0, option) },
+                                 mark: .start(located: planner.usingLocation), above: .none, below: .walk)
+                        ForEach(option.walks.indices, id: \.self) { index in
+                            if option.walks[index].bike != nil {
+                                JourneyCyclingStep(model: model, planner: planner, option: option, index: index, showMap: showMap)
+                            } else {
+                                JourneyWalkingStep(model: model, planner: planner, option: option, index: index, showMap: showMap)
+                            }
+                            if option.rides.indices.contains(index) {
+                                JourneyRideStep(model: model, planner: planner, option: option, index: index, showMap: showMap)
+                            }
+                        }
+                        TripStop(name: planner.destination?.localizedName ?? AppText.text("目的地"), chinese: planner.destination?.name,
+                                 clock: duration.flatMap { $0.unknownWaits > 0 ? nil : AppText.text("約 %@", $0.clockLabel(after: $0.totalSeconds)) },
+                                 mark: .end, above: .walk, below: .none,
+                                 spoken: AppText.text("抵達") + " " + (planner.destination?.localizedName ?? AppText.text("目的地")))
                     }
                 }
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "mappin.circle.fill").liveFont(.title2).foregroundStyle(.red).frame(width: 34)
-                    Text(planner.destination?.localizedName ?? AppText.text("目的地")).liveFont(.headline)
-                        .accessibilityLabel(AppText.text("抵達") + " " + (planner.destination?.localizedName ?? AppText.text("目的地")))
-                }.padding(.vertical, 16)
             }
         }
+    }
+}
+
+/// The line down the side of the trip: dotted where the rider walks or rides a bike, the route's own colour on board.
+private enum TripRail: Equatable {
+    case none, walk, ride(Color)
+    @ViewBuilder var line: some View {
+        switch self {
+        case .none: Color.clear.frame(width: 4)
+        case .walk: DottedRail().stroke(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [0.1, 8])).frame(width: 4)
+        case .ride(let tint): Rectangle().fill(tint).frame(width: 4)
+        }
+    }
+    static let width: CGFloat = 26, gap: CGFloat = 14
+}
+private struct DottedRail: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY + 4)); path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        }
+    }
+}
+private extension View {
+    /// What happens between two places, beside its stretch of the line.
+    func alongRail(_ rail: TripRail) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).padding(.leading, TripRail.width + TripRail.gap)
+            .background(alignment: .leading) { rail.line.frame(width: TripRail.width).frame(maxHeight: .infinity).accessibilityHidden(true) }
+    }
+}
+/// A place on the line, once: where one stretch ends and the next begins, with its time on the right.
+private struct TripStop: View {
+    @Environment(\.liveSettings) private var live
+    enum Mark { case start(located: Bool), board(Color), alight(Color), end }
+    let name: String
+    var chinese: String? = nil
+    var clock: String? = nil
+    let mark: Mark
+    let above: TripRail
+    let below: TripRail
+    var spoken: String? = nil
+    var faded = false
+    private var isEnd: Bool { switch mark { case .start, .end: return true; default: return false } }
+    @ViewBuilder private var symbol: some View {
+        switch mark {
+        case .start(let located): Image(systemName: located ? "location.circle.fill" : "mappin.circle.fill").liveFont(.title2).foregroundStyle(.blue)
+        case .end: Image(systemName: "mappin.circle.fill").liveFont(.title2).foregroundStyle(.red)
+        case .board(let tint): Circle().strokeBorder(tint, lineWidth: 4).frame(width: 18, height: 18)
+        case .alight(let tint): Circle().fill(tint).frame(width: 18, height: 18)
+        }
+    }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).liveFont(.body, weight: .semibold).fixedSize(horizontal: false, vertical: true)
+                if live.language == .english, let chinese, chinese != name { Text(chinese).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
+            }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine).accessibilityLabel(spoken ?? [name, live.language == .english ? chinese : nil].compactMap { $0 }.joined(separator: ", "))
+            if let clock { Text(clock).liveFont(.subheadline, weight: isEnd ? .semibold : .regular).foregroundStyle(isEnd ? Color.primary : MapChrome.secondaryText).monospacedDigit().fixedSize().liveNumericText(clock) }
+        }
+        .accessibilityElement(children: .combine)
+        .padding(.leading, TripRail.width + TripRail.gap).padding(.vertical, 8).frame(minHeight: 40)
+        .background(alignment: .leading) {
+            VStack(spacing: 0) { above.line.frame(maxHeight: .infinity); symbol; below.line.frame(maxHeight: .infinity) }
+                .frame(width: TripRail.width).accessibilityHidden(true)
+        }
+        .opacity(faded ? 0.5 : 1)
     }
 }
 
@@ -1938,28 +2067,31 @@ private struct JourneyWalkingStep: View {
     private var leg: WalkingLeg { option.walks[index] }
     private var walked: Bool { planner.started && (planner.steps.firstIndex(of: .walk(index)) ?? .max) < planner.stepIndex }
     private var target: String { option.rides.indices.contains(index) ? option.rides[index].boarding.localizedName : planner.destination?.localizedName ?? AppText.text("目的地") }
+    private var distance: String? { leg.distance.flatMap { $0 >= 50 ? distanceLabel($0) : nil } }
+    private var shown: String {
+        if walked { return AppText.text("已走到 ") + target }
+        if leg.internalTransfer { return AppText.text("站內轉乘 · %@", leg.shortTimeLabel) }
+        return [leg.timeLabel, distance].compactMap { $0 }.joined(separator: " · ")
+    }
+    private var spoken: String {
+        if walked { return AppText.text("已走到 ") + target }
+        let what = leg.internalTransfer ? AppText.text("站內轉乘 · %@", target) : (leg.drives ? AppText.text("開車或搭計程車至 ") : AppText.text("步行至 ")) + target
+        return [what, distance, leg.timeLabel].compactMap { $0 }.joined(separator: ", ")
+    }
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: walked ? "checkmark.circle.fill" : leg.internalTransfer ? "arrow.triangle.swap" : leg.drives ? "car.fill" : "figure.walk").liveFont(.title2)
-                .foregroundStyle(walked ? MapChrome.positive : Color.primary).frame(width: 34)
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: walked ? "checkmark.circle.fill" : leg.internalTransfer ? "arrow.triangle.swap" : leg.drives ? "car.fill" : "figure.walk").liveFont(.body, weight: .semibold)
+                .foregroundStyle(walked ? MapChrome.positive : MapChrome.secondaryText).frame(width: 24)
                 .symbolSwap(walked)
             VStack(alignment: .leading, spacing: 5) {
-                // The symbol beside it says how; only a change inside the station is spelled out.
-                Text(leg.internalTransfer ? AppText.text("站內轉乘 · %@",target) : target)
-                    .liveFont(.headline).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(leg.internalTransfer ? AppText.text("站內轉乘 · %@",target) : (walked ? AppText.text("已走到 ") : leg.drives ? AppText.text("開車或搭計程車至 ") : AppText.text("步行至 ")) + target)
-                    .accessibilityIdentifier("journey-walk-status-\(index)")
-                if live.language == .english, option.rides.indices.contains(index) {
-                    Text(option.rides[index].boarding.name).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                // Where it leads is the next place on the line; here stands only how long and how far.
+                ChipFlow(spacing: 8) {
+                    Text(shown).liveFont(.subheadline, weight: .medium).foregroundStyle(MapChrome.secondaryText).monospacedDigit().padding(.vertical, 2)
+                        .accessibilityLabel(spoken).accessibilityIdentifier("journey-walk-status-\(index)")
+                    // The way in or out of the station is its yellow exit sign, not a third line of text.
+                    if !walked, let access = leg.stationAccess, access.named { ExitSign(access: access) }
                 }
                 if !walked {
-                    // The way in or out of the station is its yellow exit sign, not a third line of text.
-                    ChipFlow(spacing: 8) {
-                        if let access = leg.stationAccess, access.named { ExitSign(access: access) }
-                        Text((leg.distance.flatMap { $0 >= 50 ? distanceLabel($0) + " · " : nil } ?? "") + leg.shortTimeLabel)
-                            .liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).padding(.vertical, 2)
-                            .accessibilityLabel((leg.distance.flatMap { $0 >= 50 ? distanceLabel($0) + " · " : nil } ?? "") + leg.timeLabel)
-                    }
                     if let access = leg.stationAccess, !access.named {
                         Text(access.text).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                     }
@@ -1977,7 +2109,7 @@ private struct JourneyWalkingStep: View {
                 }.accessibilityLabel(planner.started ? AppText.text("步行導航到%@", target) : AppText.text("預覽步行至%@", target))
                     .accessibilityIdentifier("journey-in-app-walk-\(index)")
             }
-        }.padding(.vertical, 16)
+        }.padding(.vertical, 8).frame(minHeight: 44).alongRail(.walk)
     }
 }
 
@@ -1998,13 +2130,14 @@ private struct JourneyCyclingStep: View {
             : planner.destination?.localizedName ?? AppText.text("目的地")
     }
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: done ? "checkmark.circle.fill" : "bicycle").liveFont(.title2)
-                .foregroundStyle(done ? MapChrome.positive : Color.primary).frame(width: 34)
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: done ? "checkmark.circle.fill" : "bicycle").liveFont(.body, weight: .semibold)
+                .foregroundStyle(done ? MapChrome.positive : MapChrome.secondaryText).frame(width: 24)
                 .symbolSwap(done)
             VStack(alignment: .leading, spacing: 5) {
-                Text((done ? AppText.text("已騎到 ") : AppText.text("騎 YouBike 至 ")) + target)
-                    .liveFont(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(done ? AppText.text("已騎到 ") + target : AppText.text("騎 YouBike"))
+                    .accessibilityLabel((done ? AppText.text("已騎到 ") : AppText.text("騎 YouBike 至 ")) + target)
+                    .liveFont(.subheadline, weight: .semibold).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("journey-bike-status-\(index)")
                 if let bike = leg.bike {
                     if !done {
@@ -2041,7 +2174,7 @@ private struct JourneyCyclingStep: View {
                 }.accessibilityLabel(AppText.text("在地圖查看騎乘路線"))
                     .accessibilityIdentifier("journey-in-app-bike-\(index)")
             }
-        }.padding(.vertical, 16)
+        }.padding(.vertical, 8).alongRail(.walk)
     }
 }
 
@@ -2111,37 +2244,28 @@ private struct JourneyRideStep: View {
         guard let times = duration.rideTimes(walking: option.walks.map { $0.duration ?? 0 }, riding: riding), times.indices.contains(index) else { return nil }
         return (duration.clockLabel(after: times[index].board), duration.clockLabel(after: times[index].alight))
     }
-    private func stopLine(_ name: String, clock: String?, spoken: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(spoken ?? name)
-            if let clock {
-                Text(ride.train != nil ? clock : AppText.text("約 %@", clock)).foregroundStyle(MapChrome.secondaryText).monospacedDigit().fixedSize().liveNumericText(clock)
-            }
-        }.accessibilityElement(children: .combine)
-    }
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            // The route's own sign colour, as on its badge and map line.
-            Image(systemName: ride.route.mode.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(RouteTint.color(for: ride.route.name), in: live.shape(.badge))
-                // A ride already taken steps back; the one under way gets a soft ring.
-                .opacity(ridden ? 0.45 : 1)
-                .attentionPulse(aboard, color: tint, cornerRadius: live.radius(.badge))
-                .smoothChanges(ridden)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        // The coloured bus or train beside it says what to take.
-                        Text(ride.route.localizedName).liveFont(.headline)
-                            .accessibilityLabel(ride.route.mode == .bus ? AppText.text("搭乘 %@ 公車", ride.route.localizedName) : AppText.text("搭乘 %@", ride.route.localizedName))
-                        Text(ride.route.towardLabel(direction: ride.direction)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
-                    }
+        let rail = TripRail.ride(ridden ? tint.opacity(0.45) : tint)
+        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        let clock = times(at: timeline.date), exact = ride.train != nil
+        VStack(alignment: .leading, spacing: 0) {
+            TripStop(name: ride.boarding.localizedName, chinese: ride.boarding.name, clock: clock.map { exact ? $0.board : AppText.text("約 %@", $0.board) },
+                     mark: .board(tint), above: .walk, below: rail, faded: ridden)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: ride.route.mode.symbol).liveFont(.subheadline, weight: .semibold).foregroundStyle(ink).accessibilityHidden(true)
+                    RouteBadge(name: ride.route.localizedName, tintName: ride.route.name, compact: true)
+                        // A ride already taken steps back; the one under way gets a soft ring.
+                        .opacity(ridden ? 0.45 : 1)
+                        .attentionPulse(aboard, color: tint, cornerRadius: live.radius(.badgeCompact))
+                        .smoothChanges(ridden)
+                        .accessibilityLabel(ride.route.mode == .bus ? AppText.text("搭乘 %@ 公車", ride.route.localizedName) : AppText.text("搭乘 %@", ride.route.localizedName))
+                    Text(ride.route.towardLabel(direction: ride.direction)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).lineLimit(2)
                     Spacer(minLength: 0)
                     if ride.train == nil { Button {
                         model.selectRoute(ride.route, direction: ride.direction, variantOnly: true, boardingStopID: ride.boarding.id); showMap()
                     } label: {
-                        Text(model.metadata.isTimetabled(ride.route) ? AppText.text("看路線") : ride.route.mode == .bus ? AppText.text("看公車") : AppText.text(ride.route.id.hasPrefix("metro:TRTC") ? "看列車" : "看路線")).liveFont(.subheadline, weight: .semibold).foregroundStyle(ink)
+                        Text(model.metadata.isTimetabled(ride.route) ? AppText.text("看路線") : ride.route.mode == .bus ? AppText.text("看公車") : AppText.text(ride.route.id.hasPrefix("metro:TRTC") ? "看列車" : "看路線")).liveFont(.subheadline, weight: .semibold).foregroundStyle(ink).lineLimit(1).fixedSize()
                             .padding(.horizontal, 12).frame(minHeight: 34).background(tint.opacity(0.14), in: Capsule())
                             .frame(minHeight: 44)
                     }.buttonStyle(PhonePressStyle()) }
@@ -2167,34 +2291,18 @@ private struct JourneyRideStep: View {
                         }
                     }
                 }
-                HStack(alignment: .top, spacing: 10) {
-                    // A route-coloured line joins the boarding and alighting stops, as on the map.
-                    VStack(spacing: 0) {
-                        Circle().strokeBorder(tint, lineWidth: 3).background(Circle().fill(Color(uiColor: .systemBackground)))
-                            .frame(width: 14, height: 14)
-                        Rectangle().fill(tint).frame(width: 4).frame(maxHeight: .infinity)
-                        Circle().fill(tint).frame(width: 14, height: 14)
-                    }.frame(width: 16).padding(.vertical, 2).accessibilityHidden(true)
-                    TimelineView(.periodic(from: .now, by: 15)) { timeline in
-                    let clock = times(at: timeline.date)
-                    VStack(alignment: .leading, spacing: 7) {
-                        stopLine(ride.boarding.localizedName, clock: clock?.board)
-                        if live.language == .english { Text(ride.boarding.name).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
-                        Group {
-                            let estimate = model.plannedRideTime(ride, at: timeline.date)
-                            let minutes = max(1, Int(ceil(estimate.seconds / 60)))
-                            Text(AppText.stops(ride.stopCount) + " · " + (ride.train != nil ? AppText.minutes(minutes) : AppText.about(minutes)))
-                                .accessibilityLabel(AppText.text("搭乘 %@ 站", ride.stopCount) + " · " + AppText.about(minutes))
-                                .fontWeight(.semibold).foregroundStyle(ink).accessibilityIdentifier("journey-ride-time-\(index)")
-                        }
-                        // The filled end of the line is where to get off, as the ring is where to board.
-                        stopLine(ride.alighting.localizedName, clock: clock?.alight, spoken: AppText.text("在「%@」下車", ride.alighting.localizedName))
-                        if live.language == .english { Text(ride.alighting.name).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
-                    }
-                    }
-                }.liveFont(.subheadline).fixedSize(horizontal: false, vertical: true)
-            }
-        }.padding(.vertical, 16)
+                let estimate = model.plannedRideTime(ride, at: timeline.date)
+                let minutes = max(1, Int(ceil(estimate.seconds / 60)))
+                Text(AppText.stops(ride.stopCount) + " · " + (exact ? AppText.minutes(minutes) : AppText.about(minutes)))
+                    .liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
+                    .accessibilityLabel(AppText.text("搭乘 %@ 站", ride.stopCount) + " · " + AppText.about(minutes))
+                    .accessibilityIdentifier("journey-ride-time-\(index)")
+            }.padding(.vertical, 6).alongRail(rail)
+            // The filled end of the line is where to get off, as the ring is where to board.
+            TripStop(name: ride.alighting.localizedName, chinese: ride.alighting.name, clock: clock.map { exact ? $0.alight : AppText.text("約 %@", $0.alight) },
+                     mark: .alight(tint), above: rail, below: .walk, spoken: AppText.text("在「%@」下車", ride.alighting.localizedName), faded: ridden)
+        }
+        }
     }
 }
 
@@ -2400,7 +2508,7 @@ struct JourneyGuideCard: View {
                         }
                         if option.walks.indices.contains(index) {
                             // The minutes left are the trip's own, in the line above.
-                            Text(planner.walkingStatus(at: index, brief: true) ?? option.walks[index].timeLabel).liveFont(.subheadline).monospacedDigit().foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("walking-live-status")
+                            DockLine(symbol: cycling ? "bicycle" : option.walks[index].drives ? "car.fill" : "figure.walk", text: planner.walkingStatus(at: index, brief: true) ?? option.walks[index].timeLabel).accessibilityIdentifier("walking-live-status")
                         }
                         if cycling, let bike = option.walks[index].bike {
                             JourneyBikeStations(model: model, bike: bike, index: index, compact: true)
@@ -2567,8 +2675,9 @@ private struct WaitingBannerContent: View {
                     // On the way to a metro station its exit sign stands beside the name; at the station the
                     // sign with the person walking in replaces the sentence.
                     let sign = access == nil ? nil : model.planner.boardingAccess
+                    let walking = access != nil && access == AppText.text("步行至 %@", ride.boarding.localizedName)
                     BannerTitle(text: access ?? (live.text("上車 · ") + ride.boarding.localizedName),
-                                shown: sign != nil && access == sign?.text ? ride.boarding.localizedName : nil, sign: sign)
+                                shown: walking || sign != nil && access == sign?.text ? ride.boarding.localizedName : nil, sign: sign, symbol: walking ? "figure.walk" : nil)
                         .accessibilityIdentifier("journey-current-instruction")
                     if live.language == .english { Text(ride.boarding.name).liveFont(.caption).foregroundStyle(Color.white.opacity(0.72)) }
                 }
@@ -2634,6 +2743,7 @@ private struct BannerTitle: View {
     /// What is drawn when `sign` says part of the sentence; VoiceOver always reads `text`.
     var shown: String? = nil
     var sign: StationAccess? = nil
+    var symbol: String? = nil
     /// The part in brackets tells stops of one name apart (「捷運國父紀念館站(忠孝)」), so a name too
     /// long for one line moves it to the next instead of cutting it off.
     private static func signLines(_ name: String) -> [String] {
@@ -2661,6 +2771,7 @@ private struct BannerTitle: View {
                 // split in the middle (「果菜／市場」). English already wraps between words and may step
                 // down in size to stay within three lines instead of being cut short.
                 Group {
+                    let text = shown ?? text
                     if text.unicodeScalars.contains(where: \.properties.isIdeographic) {
                         ViewThatFits(in: .horizontal) {
                             Text(text).lineLimit(1)
@@ -2702,6 +2813,8 @@ private struct BannerTitle: View {
         }
         .liveFont(.title3, weight: .bold)
         .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, symbol == nil ? 0 : 24)
+        .overlay(alignment: .topLeading) { if let symbol { Image(systemName: symbol).liveFont(.title3, weight: .bold).accessibilityHidden(true) } }
     }
 }
 

@@ -439,7 +439,7 @@ struct TransitHomeView: View {
                 .modifier(TransitSheetHeights(showing: hasTransitSelection ? .selection : model.mode == .stops ? .stops : .search, height: sheetHeight))
                 .presentationBackgroundInteraction(.enabled(upThrough: .height(390)))
                 .presentationDragIndicator(.visible)
-                .presentationCornerRadius(30)
+                .presentationCornerRadius(30).modifier(TripSheetBackground())
         }
         .sheet(isPresented: $showDetails, onDismiss: restoreJourneyMap) {
             TransitPanel(model: model, location: location, showInformation: $showInformation)
@@ -447,7 +447,7 @@ struct TransitHomeView: View {
                 .modifier(TransitSheetHeights(showing: .selection, height: sheetHeight))
                 .presentationBackgroundInteraction(.enabled(upThrough: .height(520)))
                 .presentationDragIndicator(.visible)
-                .presentationCornerRadius(30)
+                .presentationCornerRadius(30).modifier(TripSheetBackground())
         }
         .sheet(isPresented: $showJourney, onDismiss: {
             if pendingJourneyDetail { pendingJourneyDetail = false; showDetails = true }
@@ -1297,31 +1297,28 @@ private struct TransitPanel: View {
     private var browseTitle: String {
         switch model.mode {
         case .stops: return location.usableCoordinate?.isInTaiwan == true ? "附近站牌" : "選擇站牌"
-        case .routes: return "公車／捷運路線"
+        case .routes: return "路線"
         }
     }
 
     private var browseHeader: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(live.text(browseTitle))
-                    .liveFont(.title2, weight: .bold)
-                Spacer()
+            SheetHeader {
                 if model.mode == .stops {
-                    Button { Haptics.selection(); searchFocused = false; model.browseNearMe() } label: {
-                        Image(systemName: "location.fill").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                        .accessibilityLabel(AppText.text("回到我附近")).accessibilityIdentifier("browse-near-me")
-                        .liveFont(.subheadline, weight: .semibold)
-                    Button {
+                    HeaderButton(symbol: "location.fill", label: AppText.text("回到我附近")) { Haptics.selection(); searchFocused = false; model.browseNearMe() }
+                        .accessibilityIdentifier("browse-near-me")
+                }
+            } title: {
+                Text(live.text(browseTitle)).liveFont(.headline).lineLimit(2).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+            } trailing: {
+                if model.mode == .stops {
+                    let ready = stationResultQuery == model.query && !stationResults.isEmpty
+                    HeaderButton(symbol: "map", label: AppText.text("在地圖查看站牌")) {
                         searchFocused = false; model.sheetDetent = .height(390)
                         if !model.query.isEmpty { model.focusMap(.journey(stationResults.map(\.coordinate))) }
-                    } label: { Image(systemName: "map").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .accessibilityLabel(AppText.text("在地圖查看站牌")).accessibilityIdentifier("station-results-map")
-                        .disabled(stationResultQuery != model.query || stationResults.isEmpty)
+                    }.accessibilityIdentifier("station-results-map").disabled(!ready).opacity(ready ? 1 : 0.4)
                 }
-                Button { dismiss() } label: { CloseGlyph() }.buttonStyle(.plain)
-                    .accessibilityLabel(AppText.text("返回地圖"))
+                HeaderButton(symbol: "xmark", label: AppText.text("返回地圖")) { dismiss() }
             }
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -1383,29 +1380,28 @@ private struct TransitPanel: View {
     }
 
     private var detailHeader: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Button { if model.canReturnToRouteOverview { model.returnToRouteOverview() } else if model.canReturnToRouteStation { model.returnToRouteStation() } else { Haptics.selection(); model.returnToBrowse() } } label: { Image(systemName: "chevron.left").liveFont(.body, weight: .semibold).frame(width: 44, height: 44) }
-                .accessibilityLabel(model.canReturnToRouteOverview ? AppText.text("返回路線") : model.canReturnToRouteStation ? AppText.text("返回站牌") : live.text("返回搜尋"))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.selectedStation?.localizedName ?? model.selectedVehicle?.localizedRouteName ?? model.selectedRouteName ?? AppText.text("公車動態"))
-                    .liveFont(.title2, weight: .bold).lineLimit(2)
-                if let station = model.selectedStation { Text(place(of: station)).liveFont(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                else if let vehicle = model.selectedVehicle { Text(vehicle.plate).liveFont(.subheadline).foregroundStyle(.secondary).monospaced() }
-                else if let route = model.selectedRoute { Text(routeSubtitle(route)).liveFont(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        SheetHeader {
+            HeaderButton(symbol: "chevron.backward",
+                         label: model.canReturnToRouteOverview ? AppText.text("返回路線") : model.canReturnToRouteStation ? AppText.text("返回站牌") : live.text("返回搜尋")) {
+                if model.canReturnToRouteOverview { model.returnToRouteOverview() }
+                else if model.canReturnToRouteStation { model.returnToRouteStation() }
+                else { Haptics.selection(); model.returnToBrowse() }
             }
-            Spacer(minLength: 4)
+        } title: {
+            Text(model.selectedStation?.localizedName ?? model.selectedVehicle?.localizedRouteName ?? model.selectedRouteName ?? AppText.text("公車動態"))
+                .liveFont(.headline).lineLimit(2).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+            if let station = model.selectedStation { Text(place(of: station)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(2) }
+            else if let vehicle = model.selectedVehicle { Text(vehicle.plate).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospaced() }
+            else if let route = model.selectedRoute { Text(routeSubtitle(route)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(1) }
+        } trailing: {
             if let station = model.selectedStation {
                 let saved = model.favorites.contains(station.id)
-                Button { model.toggleFavorite(station) } label: {
-                    Image(systemName: saved ? "star.fill" : "star")
-                        .liveFont(.title3).frame(width: 44, height: 44)
-                        .foregroundStyle(saved ? Color.yellow : Color.accentColor)
-                        .symbolSwap(saved).symbolBounce(saved)
-                }.accessibilityLabel(saved ? AppText.text("移除收藏站牌") : AppText.text("收藏站牌"))
+                HeaderButton(symbol: saved ? "star.fill" : "star", label: saved ? AppText.text("移除收藏站牌") : AppText.text("收藏站牌"),
+                             tint: saved ? .yellow : .primary) { model.toggleFavorite(station) }
+                    .symbolSwap(saved).symbolBounce(saved)
             }
-            Button { dismiss() } label: { CloseGlyph() }.buttonStyle(.plain)
-                .accessibilityLabel(AppText.text("返回地圖")).accessibilityIdentifier("transit-details-close")
-        }.padding(.leading, 6 * CGFloat(live.appearance.spacingScale)).padding(.trailing, 12 * CGFloat(live.appearance.spacingScale)).padding(.bottom, 12 * CGFloat(live.appearance.spacingScale))
+            HeaderButton(symbol: "xmark", label: AppText.text("返回地圖")) { dismiss() }.accessibilityIdentifier("transit-details-close")
+        }.padding(.horizontal, 16 * CGFloat(live.appearance.spacingScale)).padding(.bottom, 12 * CGFloat(live.appearance.spacingScale))
     }
 
     @ViewBuilder private var browseResults: some View {
@@ -1543,7 +1539,7 @@ private struct StationDetails: View {
     /// A vehicle at the platform stands out from the ones still minutes away.
     private func waitColor(_ row: StationArrival, label: String) -> Color {
         if [AppText.text("進站中"), AppText.text("即將進站")].contains(label) { return MapChrome.positive }
-        if let seconds = row.nextSeconds { return seconds <= 60 ? MapChrome.positive : Color(accentInk: live.appearance.accentColor) }
+        if let seconds = row.nextSeconds, seconds < Int(WaitClock.threshold) { return seconds <= 60 ? MapChrome.positive : Color(accentInk: live.appearance.accentColor) }
         return .secondary
     }
     /// Two metro services of one line toward the same terminus (頂埔 and 亞東醫院 trains both
@@ -1776,6 +1772,8 @@ private struct RouteDetails: View {
                             }
                         }.liveFont(.subheadline).accessibilityIdentifier("route-other-vehicles")
                     }
+                } else if buses.isEmpty {
+                    Text(AppText.text("此方向暫無車輛回報")).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText)
                 } else {
                     DisclosureGroup {
                         ForEach(buses) { bus in VehicleRow(vehicle: bus) { model.selectVehicle(bus) } }
@@ -1783,32 +1781,53 @@ private struct RouteDetails: View {
                 }
                 }
             }
-            HStack(spacing: 8) {
-                Label { Text(route.mode != .bus ? AppText.text("沿線車站") : AppText.text("沿線站牌")) } icon: {
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(Brand.ink)
-                }.liveFont(.headline)
-                Spacer(minLength: 4)
-                // Beside the stops it changes, instead of ahead of everything else on the page.
-                if model.routeVariants.count > 1 { variantMenu }
-            }.padding(.top, 8 * CGFloat(live.appearance.spacingScale))
             TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                let shared = sharedStatus(at: timeline.date)
+                VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Label { Text(route.mode != .bus ? AppText.text("沿線車站") : AppText.text("沿線站牌")) } icon: {
+                        Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(Brand.ink)
+                    }.liveFont(.headline)
+                    if let shared { Text(shared).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("route-shared-status") }
+                    Spacer(minLength: 4)
+                    // Beside the stops it changes, instead of ahead of everything else on the page.
+                    if model.routeVariants.count > 1 { variantMenu }
+                }.padding(.top, 8 * CGFloat(live.appearance.spacingScale))
                 ForEach(model.routeStops) { stop in
+                    let chosen = model.routeBoardingStopID == stop.id, wait = stopLabel(stop, at: timeline.date)
                     Button {
                         model.chooseRouteBoardingStop(stop)
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: model.routeBoardingStopID == stop.id ? "checkmark.circle.fill" : "circle").foregroundStyle(model.routeBoardingStopID == stop.id ? Color.accentColor : .secondary).frame(width: 26)
-                                .symbolSwap(model.routeBoardingStopID == stop.id)
-                            BilingualName(stop).liveFont(.subheadline)
+                            Image(systemName: chosen ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen ? Color.accentColor : .secondary).frame(width: 26)
+                                .symbolSwap(chosen)
+                            BilingualName(stop).liveFont(.subheadline, weight: chosen ? .semibold : .regular)
                             Spacer(minLength: 8)
-                            Text(route.mode == .bus ? model.metadata.scheduledArrival(stop, at: timeline.date)?.label ?? EstimateFeed.label(model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: timeline.date)) : model.metadata.metro.station(stop.stationID)?.code ?? "")
-                                .liveFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                            if shared == nil { Text(wait).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit() }
                         }.frame(minHeight: 50).contentShape(Rectangle())
                     }.buttonStyle(RowPressStyle()).accessibilityIdentifier("route-boarding-stop-" + stop.id)
                     Divider()
                 }
+                }
             }
         }
+    }
+    private func stopLabel(_ stop: BusStop, at date: Date) -> String {
+        guard route.mode == .bus else { return model.metadata.metro.station(stop.stationID)?.code ?? "" }
+        return model.metadata.scheduledArrival(stop, at: date)?.label ?? EstimateFeed.label(model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: date), at: date)
+    }
+    /// 「尚未發車」 on every stop of a route at night says one thing forty times: it is said once, beside the heading.
+    private func sharedStatus(at date: Date) -> String? {
+        guard route.mode == .bus, model.routeStops.count > 1 else { return nil }
+        var label: String?
+        for stop in model.routeStops {
+            if let scheduled = model.metadata.scheduledArrival(stop, at: date) { guard scheduled.seconds == nil, scheduled.kind != .opens else { return nil } }
+            else if let seconds = model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: date), seconds >= 0 { return nil }
+            let mine = stopLabel(stop, at: date)
+            if let label, label != mine { return nil }
+            label = mine
+        }
+        return label
     }
     private var variantMenu: some View {
         Menu {
@@ -2119,7 +2138,7 @@ private struct AppInformationView: View {
             }
             .smoothChanges(model.language)
             .navigationTitle(AppText.text("資訊與設定")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(live.text("完成")) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { BarGlyph(symbol: "xmark") }.accessibilityLabel(live.text("完成")) } }
         }
     }
 

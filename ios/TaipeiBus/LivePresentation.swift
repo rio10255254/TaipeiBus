@@ -838,6 +838,43 @@ struct CloseGlyph: View {
     }
 }
 
+/// A control in a sheet's navigation bar: a back arrow, a cross, the menu. The bar draws its own round
+/// glass on iOS 26. `Color.primary`: `.primary` alone takes the theme colour in a toolbar, and an orange
+/// cross reads as a warning.
+struct BarGlyph: View {
+    let symbol: String
+    var body: some View {
+        Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+            .frame(minWidth: 26, minHeight: 26).contentShape(Rectangle())
+    }
+}
+/// The same control for a sheet that draws its own header, where names may take two lines and follow the text size.
+struct HeaderButton: View {
+    let symbol: String
+    let label: String
+    var tint: Color = .primary
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 44, height: 44).contentShape(Circle())
+        }.buttonStyle(PhonePressStyle()).phoneGlass(in: Circle()).accessibilityLabel(label)
+    }
+}
+/// Every sheet has the same top: what leads back on the left, the name in the middle, the cross on the right.
+struct SheetHeader<Leading: View, Title: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let title: Title
+    @ViewBuilder let trailing: Trailing
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) { leading }.frame(minWidth: 44, alignment: .leading)
+            VStack(spacing: 2) { title }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            HStack(spacing: 8) { trailing }.frame(minWidth: 44, alignment: .trailing)
+        }.frame(minHeight: 44)
+    }
+}
+
 struct SettingsLabel: View {
     let title: String
     let symbol: String

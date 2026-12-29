@@ -7,9 +7,10 @@ public struct BoardingGuide: Sendable {
     public let estimateUpdatedAt: Date?
     public let approaches: [VehicleApproach]
     public let emptyPositionLabel: String
+    private let date: Date
 
     public init(ride: TransitRide, metadata: TransitMetadata, snapshot: TransitSnapshot, at date: Date) {
-        self.ride = ride
+        self.ride = ride; self.date = date
         station = metadata.stations[ride.boarding.stationID]
         estimateSeconds = snapshot.estimates.value(routeID: ride.route.parentID, stopID: ride.boarding.id, at: date)
         estimateUpdatedAt = estimateSeconds == nil ? nil : snapshot.estimates.updatedAt
@@ -40,12 +41,14 @@ public struct BoardingGuide: Sendable {
     public var arrivalLabel: String {
         guard let seconds = estimateSeconds else { return AppText.text("目前沒有到站預估") }
         if seconds < 0 { return EstimateFeed.label(seconds) }
+        if let clock = WaitClock.label(after: Double(seconds), at: date) { return AppText.text("%@ 到上車站", clock) }
         return arrivingSoon ? AppText.text("即將到上車站") : AppText.text("約 %@ 分鐘到上車站", max(1, seconds / 60))
     }
 
     public var arrivalShortLabel: String {
         guard let seconds = estimateSeconds else { return "—" }
         if seconds < 0 { return EstimateFeed.label(seconds) }
+        if let clock = WaitClock.label(after: Double(seconds), at: date) { return clock }
         return arrivingSoon ? AppText.text("即將到站") : AppText.minutes(max(1, seconds / 60))
     }
 

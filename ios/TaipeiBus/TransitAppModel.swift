@@ -1816,7 +1816,7 @@ final class TransitAppModel: ObservableObject {
             departures: arrivalForecast.departures(for: ride, metadata: metadata, snapshot: snapshot, at: date))
         guard wait.evidence != .unknown else { return (AppText.text("查看班次"), AppText.text("班次資訊"), nil) }
         let seconds = wait.departureSeconds ?? (ready + wait.seconds)
-        let label = wait.arrivalLabel(readyAt:ready)
+        let label = wait.arrivalLabel(readyAt:ready, at: date)
         let source: String
         switch wait.evidence {
         case .official: source = AppText.text("官方下一班")

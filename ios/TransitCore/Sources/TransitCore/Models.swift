@@ -301,11 +301,12 @@ public struct EstimateFeed: Sendable {
         }
         return EstimateFeed(seconds: seconds, updatedAt: newest)
     }
-    public static func label(_ seconds: Int?) -> String {
+    public static func label(_ seconds: Int?, at date: Date = Date()) -> String {
         guard let seconds else { return AppText.text("暫無預估") }
         if seconds < 0 {
             return AppText.text([-1: "尚未發車", -2: "交管不停靠", -3: "末班已過", -4: "今日未營運"][seconds] ?? "暫無預估")
         }
+        if let clock = WaitClock.label(after: Double(seconds), at: date) { return clock }
         return seconds <= 60 ? AppText.text("1 分鐘內") : AppText.text("%@ 分鐘", max(1, seconds / 60))
     }
 }

@@ -136,7 +136,7 @@ public struct JourneyDuration: Equatable, Sendable {
         // for the same reachable departure. Use the whole-journey bounds.
         let lower = max(0, lowerTotalSeconds - travelSeconds - idleSeconds), upper = max(lower, upperTotalSeconds - travelSeconds - idleSeconds)
         if upper < 30 { return AppText.text("即將可搭") }
-        return minutes(upper) - minutes(lower) >= 2 ? AppText.text("候車約 %@–%@ 分", minutes(lower), minutes(upper)) : AppText.text("候車約 %@ 分", minutes(heldSeconds + waitingSeconds - idleSeconds))
+        return minutes(upper) - minutes(lower) >= 2 ? AppText.text("候車約 %@–%@ 分", minutes(lower), minutes(upper)) : AppText.minutes(minutes(heldSeconds + waitingSeconds - idleSeconds), in: "候車約 %@ 分")
     }
     /// The headline is door-to-door; this subtitle makes clear that waiting is already included.
     public var includedWaitingLabel: String {
@@ -164,7 +164,7 @@ public struct JourneyDuration: Equatable, Sendable {
     public var expectedWaitingLabel: String {
         guard !waits.isEmpty, unknownWaits == 0 else { return waitingLabel }
         let waiting = max(0, heldSeconds + waitingSeconds - idleSeconds)
-        return waiting < 30 ? AppText.text("已含候車 · 即將可搭") : AppText.text("含候車約 %@ 分", minutes(waiting))
+        return waiting < 30 ? AppText.text("已含候車 · 即將可搭") : AppText.minutes(minutes(waiting), in: "含候車約 %@ 分")
     }
     /// When each ride leaves its boarding stop and reaches the stop to get off at, in seconds from
     /// `referenceDate`. Nil while any wait is unknown: a step never promises a clock the total cannot.

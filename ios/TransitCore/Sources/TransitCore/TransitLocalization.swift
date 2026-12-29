@@ -55,6 +55,10 @@ public enum AppText {
         if minutes < 60 { return text("約 %@ 分鐘", minutes, language: language) }
         return minutes % 60 == 0 ? text("約 %@ 小時", minutes / 60, language: language) : text("約 %@ 小時 %@ 分", minutes / 60, minutes % 60, language: language)
     }
+    /// 「候車約 12 分」, 「候車約 2 小時 41 分」: `key` is the sentence for minutes, ending in 「%@ 分」.
+    static func minutes(_ count: Int, in key: String) -> String {
+        count < 60 ? text(key, count) : text(key.replacingOccurrences(of: "%@ 分", with: "%@ 小時 %@ 分"), count / 60, count % 60)
+    }
     public static func minutes(_ count: Int, language: AppLanguage = .current) -> String {
         if count >= 60 {
             let hours = count / 60, rest = count % 60
