@@ -229,10 +229,11 @@ private struct MotionLabView: View {
                 .compositingGroup()
                 .opacity(0.75)
             case "pulse":
-                // The waiting banner's route sign with a bus arriving, and the riding banner's next-stop dot.
+                // The waiting banner's route sign with a bus arriving, the riding banner's next-stop dot, and the listening mark.
                 VStack(spacing: 28) {
                     RouteBadge(name: "307", tintName: "307").attentionPulse(true, color: Color(liveHex: "#6EE7A0"), cornerRadius: 10)
                     Circle().fill(Color(liveHex: "#FFD60A")).frame(width: 8, height: 8).attentionPulse(true, color: Color(liveHex: "#FFD60A"))
+                    ListeningMark()
                 }
                 .padding(28).background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             case "loading":

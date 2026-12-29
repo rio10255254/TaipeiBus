@@ -712,6 +712,15 @@ final class JourneyAssistantSession: ObservableObject {
     }
 }
 
+/// Beside the words being heard. Nothing else moves there: the ring of a bus about to arrive says it is live.
+struct ListeningMark: View {
+    var body: some View {
+        Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
+            .frame(width: 28, height: 28).background(Color.accentFill, in: Circle())
+            .attentionPulse(true, color: .accentFill)
+            .accessibilityHidden(true)
+    }
+}
 /// Shown where the sentence was given while it is heard or understood, so nothing jumps in front.
 struct AssistantInlineStatus: View {
     @ObservedObject var session: JourneyAssistantSession
@@ -732,10 +741,7 @@ struct AssistantInlineStatus: View {
             .accessibilityIdentifier("ai-inline-preparing")
         } else if speech.listening, !session.presented {
             HStack(spacing: 12) {
-                // Nothing else moves here while it listens: the ring of a bus about to arrive says it is live.
-                Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                    .frame(width: 28, height: 28).background(Color.accentFill, in: Circle())
-                    .attentionPulse(true, color: .accentFill)
+                ListeningMark()
                 Text(speech.transcript.isEmpty ? AppText.text("請說出要去哪裡…") : speech.transcript)
                     .font(.subheadline).lineLimit(3)
                 Spacer(minLength: 0)
