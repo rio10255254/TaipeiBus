@@ -2089,8 +2089,8 @@ struct RouteBadge: View {
             .monospacedDigit()
             .padding(.horizontal, (compact ? 7 : 10) * CGFloat(live.appearance.spacingScale))
             .padding(.vertical, (compact ? 3 : 6) * CGFloat(live.appearance.spacingScale)).frame(minWidth: compact ? 34 : 52)
-            // A short number never breaks in two ("240／直").
-            .fixedSize(horizontal: name.count <= 4, vertical: false)
+            // A name no wider than four Chinese characters never breaks in two ("240／直", "500延區／3").
+            .fixedSize(horizontal: name.count <= 4 || name.reduce(0) { $0 + ($1.isASCII ? 1 : 2) } <= 8, vertical: false)
             .foregroundStyle(RouteTint.signInk(for: tintName ?? name))
             .background(RouteTint.color(for: tintName ?? name), in: live.shape(compact ? .badgeCompact : .badge))
     }
