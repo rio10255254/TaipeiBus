@@ -266,7 +266,7 @@ private struct TaiwanTaxiPage: View {
             Section {
                 Button { Haptics.selection(); open(TaiwanTaxi.phone) } label: {
                     Label(AppText.text("打給 55688"), systemImage: "phone.fill").liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 50)
-                }.buttonStyle(MapActionStyle(prominent: !asking)).accessibilityIdentifier("taxi-phone").padding(.vertical, 6)
+                }.buttonStyle(MapActionStyle(prominent: !asking)).accessibilityIdentifier("taxi-phone").padding(.vertical, 6).listRowSeparator(.hidden)
                 TaxiRow(title: AppText.text("用 55688 App 叫車"), detail: AppText.text("會先複製目的地，到商店頁按「打開」後貼上"), symbol: "doc.on.clipboard", id: "taxi-55688-app") {
                     copy(call.name, destinationAddress, id: "taxi-say-destination"); open(TaiwanTaxi.store)
                 }
@@ -275,6 +275,11 @@ private struct TaiwanTaxiPage: View {
                     .foregroundStyle(cannotCall ? MapChrome.caution : MapChrome.secondaryText)
             }
         }.contentMargins(.top, 6, for: .scrollContent).navigationTitle(AppText.text("台灣大車隊 55688")).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { done() } label: { Image(systemName: "xmark") }.accessibilityLabel(AppText.text("關閉")).accessibilityIdentifier("taxi-page-close")
+                }
+            }
             .task { await lookUp() }
     }
     /// Where the phone is has no name of its own: there the address is the place.

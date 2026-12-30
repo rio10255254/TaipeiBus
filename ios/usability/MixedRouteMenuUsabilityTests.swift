@@ -405,6 +405,9 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         waitFor("The button names it") { self.button("journey-call-taxi").label.contains("55688") }
         capture("taxi-55688-remembered")
         button("journey-call-taxi").tap()
+        XCTAssertTrue(button("taxi-page-close").waitForExistence(timeout:10)); button("taxi-page-close").tap()
+        XCTAssertTrue(button("taxi-55688-app").waitForNonExistence(timeout:10), "Closed at once, not by way of the choices")
+        button("journey-call-taxi").tap()
         XCTAssertTrue(button("taxi-55688-app").waitForExistence(timeout:10)); button("taxi-55688-app").tap()
         XCTAssertTrue(button("taxi-got-one").waitForExistence(timeout:10)); button("taxi-got-one").tap()
         waitFor("The trip is under way") { self.state()["started"] as? Bool == true }
