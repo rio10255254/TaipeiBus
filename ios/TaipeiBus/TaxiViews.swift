@@ -277,7 +277,7 @@ private struct TaiwanTaxiPage: View {
         }.contentMargins(.top, 6, for: .scrollContent).navigationTitle(AppText.text("台灣大車隊 55688")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { done() } label: { Image(systemName: "xmark") }.accessibilityLabel(AppText.text("關閉")).accessibilityIdentifier("taxi-page-close")
+                    Button { done() } label: { Image(systemName: "xmark").foregroundStyle(Color.primary) }.accessibilityLabel(AppText.text("關閉")).accessibilityIdentifier("taxi-page-close")
                 }
             }
             .task { await lookUp() }
