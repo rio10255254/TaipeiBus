@@ -33,6 +33,10 @@ on:
         description: 'Marketing version; leave empty to use release config'
         type: string
         default: ''
+      watch_hours:
+        description: 'For watch-kaohsiung-bus: hours to watch from now, up to 26'
+        type: string
+        default: '20'
       resume_build:
         description: 'Exact build number from the receipt; required for finish-processing'
         type: string
@@ -489,8 +493,14 @@ jobs:
       TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
-      - name: Read the announced departures every ten minutes
-        run: python3 ios/release/collect-region-extras.py --watch Kaohsiung --hours 5.3 --out "$RUNNER_TEMP/watch"
+      - name: Read the departures the first stops announce
+        env:
+          HOURS: ${{ inputs.watch_hours }}
+          PART: ${{ matrix.part }}
+        run: |
+          left=$(python3 -c 'import os; print(max(0, min(5.3, float(os.environ["HOURS"]) - 5.3 * (int(os.environ["PART"]) - 1))))')
+          if [ "$left" = 0 ]; then echo "Watched long enough"; exit 0; fi
+          python3 ios/release/collect-region-extras.py --watch Kaohsiung --hours "$left" --out "$RUNNER_TEMP/watch"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -3,8 +3,10 @@ Kaohsiung, and Kaohsiung's boats. One call each of the TDX account's monthly quo
 
   python3 ios/release/collect-region-extras.py --out <directory>
 
-`--watch Kaohsiung --hours 5` reads the city's arrivals every ten minutes instead and keeps only the next departure times
-each stop announces. Kaohsiung publishes no timetable for most of its routes; the departures its own signs announce through
+`--watch Kaohsiung --hours 5` reads the city's arrivals instead and keeps only the next departure times each stop announces:
+of the first stop every four minutes, or with `--every-stop` of all of them every ten, which also tells the minutes between
+stops and is needed once. Only the fields used are asked for: a whole answer is 10.7 MB, all stops 1.8, the first ones 0.06,
+and the account's few free points a month are the ones the phones' live arrivals live on. Kaohsiung publishes no timetable for most of its routes; the departures its own signs announce through
 a day are the timetable. The answer is collected once and bundled: phones never ask TDX. Credentials never enter output.
 """
 import argparse, collections, datetime, gzip, json, os, time, urllib.error, urllib.parse, urllib.request
@@ -48,7 +50,9 @@ def authorize():
         time.sleep(20)
 
 
-def ask(path, headers): return read(f'{BASE}/api/basic/{path}?%24format=JSON', headers)
+def ask(path, headers, **only):
+    query = urllib.parse.urlencode({'$' + key: value for key, value in only.items()} | {'$format': 'JSON'}, quote_via=urllib.parse.quote)
+    return read(f'{BASE}/api/basic/{path}?{query}', headers)
 
 
 def collect(out):
@@ -66,35 +70,40 @@ def collect(out):
         (out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
-def watch(city, hours, out):
+FIELDS = ('SubRouteUID', 'Direction', 'StopSequence', 'NextBusTime')
+
+
+def watch(city, hours, out, every_stop=False):
     """Per route, direction and stop: every departure time announced, and how often it was."""
     seen, reads, failed = collections.Counter(), [], 0
+    pace, only = (600, {}) if every_stop else (240, {'filter': 'StopSequence eq 1'})
     end = time.monotonic() + hours * 3600; headers, authorized = authorize(), time.monotonic()
     while True:
         began = time.monotonic()
         try:
             if began - authorized > 6 * 3600: headers, authorized = authorize(), began
-            rows = json.loads(ask(f'v2/Bus/EstimatedTimeOfArrival/City/{city}', headers))
+            raw = ask(f'v2/Bus/EstimatedTimeOfArrival/City/{city}', headers, select=','.join(FIELDS), **only); rows = json.loads(raw)
             for row in rows:
                 if row.get('NextBusTime'):
-                    seen['|'.join(str(row.get(key, '')) for key in ('SubRouteUID', 'Direction', 'StopSequence', 'NextBusTime'))] += 1
-            reads.append({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), 'rows': len(rows)})
+                    seen['|'.join(str(row.get(key, '')) for key in FIELDS)] += 1
+            reads.append({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), 'rows': len(rows), 'bytes': len(raw)})
         except (urllib.error.HTTPError, ValueError, OSError) as error:
             failed += 1; print('missed', type(error).__name__, flush=True)
             if failed > 12: raise SystemExit('Too many missed reads')
         with gzip.open(out / f'watch-{city}.json.gz', 'wt', encoding='utf-8') as file:
             json.dump({'city': city, 'reads': reads, 'seen': seen}, file, ensure_ascii=False, separators=(',', ':'))
-        print(len(reads), 'reads', len(seen), 'departures announced', flush=True)
-        if began + 600 > end: break
-        time.sleep(max(0, began + 600 - time.monotonic()))
+        print(len(reads), 'reads', len(seen), 'departures announced', sum(read['bytes'] for read in reads), 'bytes', flush=True)
+        if began + pace > end: break
+        time.sleep(max(0, began + pace - time.monotonic()))
 
 
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--watch', choices=['', *CITIES], default=''); parser.add_argument('--hours', type=float, default=5)
+    parser.add_argument('--every-stop', action='store_true')
     args = parser.parse_args(); args.out.mkdir(parents=True, exist_ok=True)
     if not 0 < args.hours <= 5.5: raise SystemExit('--hours is up to 5.5')
-    watch(args.watch, args.hours, args.out) if args.watch else collect(args.out)
+    watch(args.watch, args.hours, args.out, args.every_stop) if args.watch else collect(args.out)
 
 
 if __name__ == '__main__': main()
