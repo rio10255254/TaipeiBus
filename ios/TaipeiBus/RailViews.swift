@@ -119,6 +119,7 @@ struct TrainChoices: View {
 struct TrainFacts: View {
     @Environment(\.liveSettings) private var live
     let run: RailRun
+    var delay: Int?
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
@@ -131,8 +132,21 @@ struct TrainFacts: View {
                     }.accessibilityIdentifier("train-booking")
                 }
             }
-            Text(AppText.text("時刻表時間，未含誤點")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+            TrainTimeNote(delay: delay)
         }
+    }
+}
+
+/// Under a train's times: that they are the timetable's, or how late TRA says it runs.
+struct TrainTimeNote: View {
+    @Environment(\.liveSettings) private var live
+    let delay: Int?
+    var body: some View {
+        if let delay {
+            Label(TransitAppModel.trainNote(delay: delay), systemImage: delay == 0 ? "checkmark.circle.fill" : "clock.badge.exclamationmark")
+                .liveFont(.subheadline, weight: .semibold).foregroundStyle(delay == 0 ? MapChrome.positive : MapChrome.caution)
+                .accessibilityIdentifier("train-delay")
+        } else { Text(TransitAppModel.trainNote(delay: nil)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
     }
 }
 
@@ -150,9 +164,10 @@ struct TrainBoardingRows: View {
                 Spacer(minLength: 8)
                 Text(AppText.text("%@ 抵達", RailClock.label(run.arrival, now: date))).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
             }
-            if run.departure < date { Text(AppText.text("表定時間已過，請看月台告示")).liveFont(.subheadline).foregroundStyle(MapChrome.caution) }
+            let late = model.delay(of: run, at: date), leaves = run.departure.addingTimeInterval(Double(late ?? 0) * 60)
+            if leaves < date { Text(AppText.text("表定時間已過，請看月台告示")).liveFont(.subheadline).foregroundStyle(MapChrome.caution) }
             if let option = model.planner.selected { TrainChoices(planner: model.planner, option: option, ride: ride) }
-            Text(AppText.text("時刻表時間，未含誤點")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+            TrainTimeNote(delay: late)
         }.padding(.vertical, 6).accessibilityElement(children: .contain).accessibilityIdentifier("train-boarding")
     }
 }
@@ -167,11 +182,13 @@ struct RailStationBoard: View {
     @State private var shown = 8
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            let rows = (departures ?? []).filter { $0.departure > timeline.date.addingTimeInterval(-30) }
+            let late = { (row: RailDeparture) in model.delay(number: row.train.shownNumber, operatorID: row.train.operatorID, departure: row.departure, at: timeline.date) }
+            // One that is late has not gone when its time has.
+            let rows = (departures ?? []).filter { $0.departure.addingTimeInterval(Double(late($0) ?? 0) * 60) > timeline.date.addingTimeInterval(-30) }
             VStack(alignment: .leading, spacing: 0) {
                 Label { Text(AppText.text("接下來的列車")) } icon: { Image(systemName: station.mode.symbol).foregroundStyle(MapChrome.secondaryText) }
                     .liveFont(.subheadline, weight: .semibold).padding(.bottom, 4)
-                Text(AppText.text("時刻表時間，未含誤點")).liveFont(.caption).foregroundStyle(.secondary).padding(.bottom, 6)
+                Text(rows.contains { late($0) != nil } ? AppText.text("誤點依台鐵公告，其餘為時刻表時間") : AppText.text("時刻表時間，未含誤點")).liveFont(.caption).foregroundStyle(.secondary).padding(.bottom, 6)
                 if departures == nil { LoadingRows(count: 3, label: live.text("查詢中")) }
                 else if rows.isEmpty {
                     Text(AppText.text("暫時查不到這站的列車，請稍後再試")).liveFont(.subheadline).foregroundStyle(.secondary).padding(.top)
@@ -187,8 +204,14 @@ struct RailStationBoard: View {
                                 .foregroundStyle(RouteTint.ink(for: row.train.kind.name + " " + row.train.shownNumber))
                         }
                         Spacer(minLength: 4)
-                        let minutes = max(0, Int(row.departure.timeIntervalSince(timeline.date) / 60))
-                        if minutes < 60 { Text(AppText.minutes(minutes)).liveFont(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                        let behind = late(row), minutes = max(0, Int(row.departure.addingTimeInterval(Double(behind ?? 0) * 60).timeIntervalSince(timeline.date) / 60))
+                        VStack(alignment: .trailing, spacing: 2) {
+                            if minutes < 60 { Text(AppText.minutes(minutes)).liveFont(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                            if let behind {
+                                Text(behind == 0 ? AppText.text("準點") : AppText.text("晚 %@ 分", behind)).liveFont(.footnote, weight: .semibold).monospacedDigit()
+                                    .foregroundStyle(behind == 0 ? MapChrome.positive : MapChrome.caution)
+                            }
+                        }
                     }.frame(minHeight: 52).accessibilityElement(children: .combine).accessibilityIdentifier("rail-departure-" + row.train.number)
                     Divider()
                 }
@@ -202,7 +225,7 @@ struct RailStationBoard: View {
         }
         .task(id: "\(station.id)|\(attempt)") {
             departures = nil; shown = 8
-            departures = await RailTimetableStore.shared.departures(from: station.id, after: Date())
+            departures = await RailTimetableStore.shared.departures(from: station.id, after: Date().addingTimeInterval(station.mode == .rail ? -3_600 : 0), limit: 90)
         }
     }
 }

@@ -192,6 +192,9 @@ public struct TransitMetadata: Sendable {
 
     public init() {}
     public func route(_ id: String) -> BusRoute? { routes[id] ?? parents[id] }
+    /// The bus that calls at a stop. Taipei's stops name the route all its variants share; where the counties and the
+    /// coaches number each variant, a stop names its own.
+    public func route(at stop: BusStop) -> BusRoute? { parents[stop.routeID] ?? routes[stop.routeID] }
     public func line(_ id: String, direction: String? = nil) -> RouteLine? {
         let parent = route(id)?.parentID ?? id
         if let direction {
@@ -381,9 +384,9 @@ public struct StationArrival: Identifiable, Sendable {
                 if ($0.alongDistance != nil) != ($1.alongDistance != nil) { return $0.alongDistance != nil }
                 return ($0.alongDistance ?? $0.directDistance) < ($1.alongDistance ?? $1.directDistance)
             }
-            return StationArrival(stop: stop, route: stop.mode == .bus ? metadata.parents[stop.routeID] : metadata.routes[stop.serviceID],
+            return StationArrival(stop: stop, route: stop.mode == .bus ? metadata.route(at: stop) : metadata.routes[stop.serviceID],
                                   estimateSeconds: snapshot.estimates.value(routeID: stop.routeID, stopID: id, at: now),
-                                  scheduled: metadata.scheduledArrival(stop, at: now),
+                                  scheduled: metadata.scheduledArrival(stop, at: now, unless: snapshot.estimates),
                                   approaches: Array(buses.prefix(2)))
         }.sorted {
             let a = $0.nextSeconds ?? Int.max, b = $1.nextSeconds ?? Int.max

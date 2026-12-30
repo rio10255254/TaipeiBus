@@ -17,6 +17,13 @@ Online understanding goes through this Supabase project instead of a key built i
   fills from its own data. A question that needs current information gets a `web_search` action; the
   streamed turn then answers it with Claude's web search, 3 a day per phone (`assistant_web_usage`),
   and past that Claude answers from what it knows. Turns are not stored, except one a rider reports (below). The two functions share `_shared/` (caller, Pro check, Claude client).
+- `functions/live` answers `?city=txg&stop=臺中車站` (arrivals outside Taipei) and `?rail=tra` (how late each
+  train runs) from the project's free TDX account, whose keys never reach a phone. An answer is shared by everyone who
+  asks within 45 seconds (120 for the railway); `take_live_call` settles in one step whether a kept answer will do and
+  counts what a month has used, by calls and by size (1,500 calls or 150 MB are one of the account's three monthly
+  points). `LIVE_MONTHLY_CALLS` (3,000) is the most a month may take, a day at most three days' share, a minute four
+  calls; after that phones are back on their timetables. It takes no identity and stores nothing about who asked.
+  Deploy it alone with the **Assistant server** workflow's `live` part.
 - A rider can report one voice answer (「回報這次回答」): what was heard, what was said, the state and
   the model go into `assistant_feedback`, 20 a day per phone, pruned after 30 days. The **Voice
   conversation evaluation** workflow replays them (weekly, by hand, and after the evaluation on pull

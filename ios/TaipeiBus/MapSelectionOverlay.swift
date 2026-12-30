@@ -338,7 +338,7 @@ private struct ScheduledTrainLabel: View {
                     }
                     if let news = running.news, news.fresh(at: ScheduleClock.now) {
                         HStack(spacing: 8) {
-                            Label(Self.punctuality(news.lag.to), systemImage: "dot.radiowaves.left.and.right").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+                            Label(train.kind != nil ? TransitAppModel.trainNote(delay: max(0, Int(news.lag.to / 60))) : Self.punctuality(news.lag.to), systemImage: "dot.radiowaves.left.and.right").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
                             Spacer(minLength: 4)
                             CrowdingCars(cars: news.crowding)
                         }.font(.caption2).accessibilityIdentifier("map-train-live")

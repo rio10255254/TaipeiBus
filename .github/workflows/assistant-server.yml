@@ -8,6 +8,12 @@ on:
     branches: [ai, main]
     paths: ['supabase/**', '.github/workflows/assistant-server.yml']
   workflow_dispatch:
+    inputs:
+      part:
+        description: 'assistant: the understanding and voice functions. live: only the relay for arrivals outside Taipei'
+        type: choice
+        options: [assistant, live]
+        default: assistant
 
 permissions:
   contents: read
@@ -31,6 +37,7 @@ jobs:
       ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
       ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
       APP_APPLE_ID: ${{ vars.APP_APPLE_ID }}
+      PART: ${{ inputs.part || 'assistant' }}
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -40,11 +47,13 @@ jobs:
         run: |
           deno check --config supabase/functions/understand/deno.json --no-lock supabase/functions/understand/index.ts
           deno check --config supabase/functions/converse/deno.json --no-lock supabase/functions/converse/index.ts
+          deno check --config supabase/functions/live/deno.json --no-lock supabase/functions/live/index.ts
       - name: Test the Claude requests against a local stand-in
         run: |
           deno test --config supabase/functions/understand/deno.json --no-lock --allow-env --allow-net supabase/functions/understand/
           deno test --config supabase/functions/converse/deno.json --no-lock --allow-env --allow-net supabase/functions/converse/
           deno test --config supabase/functions/converse/deno.json --no-lock --allow-env --allow-net supabase/functions/_shared/
+          deno test --config supabase/functions/live/deno.json --no-lock supabase/functions/live/
       - name: Stop here until the project is set up
         id: ready
         run: |
@@ -59,7 +68,7 @@ jobs:
         with:
           version: latest
       - name: Link, migrate, configure and deploy
-        if: steps.ready.outputs.ready == 'true'
+        if: steps.ready.outputs.ready == 'true' && env.PART == 'assistant'
         run: |
           set -euo pipefail
           # Values pasted from a phone or web page can carry an invisible line break.
@@ -97,11 +106,11 @@ jobs:
           rm -f "$RUNNER_TEMP/assistant.env"
           supabase functions deploy understand converse --project-ref "$SUPABASE_PROJECT_REF" --yes
       - name: Have Claude ready for the first rider
-        if: steps.ready.outputs.ready == 'true'
+        if: steps.ready.outputs.ready == 'true' && env.PART == 'assistant'
         continue-on-error: true
         run: deno run --allow-env --allow-net --no-lock --config supabase/functions/converse/deno.json supabase/functions/converse/warm.ts
       - name: Smoke test as a phone would
-        if: steps.ready.outputs.ready == 'true'
+        if: steps.ready.outputs.ready == 'true' && env.PART == 'assistant'
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
@@ -155,3 +164,31 @@ jobs:
             -d "{\"consent\":2,\"transcribe\":true,\"audio\":\"$audio\"}")
           echo "server recognition without Pro → HTTP $code $(head -c 200 "$RUNNER_TEMP/hear.json")"
           [ "$code" = "403" ]
+      # The relay alone: its tables and its function. The understanding and voice functions stay as they are.
+      - name: Deploy the live relay
+        if: steps.ready.outputs.ready == 'true' && env.PART == 'live'
+        env:
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+          LIVE_MONTHLY_CALLS: ${{ vars.LIVE_MONTHLY_CALLS }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+        run: |
+          set -euo pipefail
+          trim() { printf '%s' "$1" | tr -d '[:space:]'; }
+          SUPABASE_ACCESS_TOKEN="$(trim "$SUPABASE_ACCESS_TOKEN")"; export SUPABASE_ACCESS_TOKEN
+          SUPABASE_PROJECT_REF="$(trim "$SUPABASE_PROJECT_REF")"
+          SUPABASE_DB_PASSWORD="$(printf '%s' "$SUPABASE_DB_PASSWORD" | tr -d '\r\n')"; export SUPABASE_DB_PASSWORD
+          supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+          supabase db push --linked --password "$SUPABASE_DB_PASSWORD"
+          umask 077
+          printf 'TDX_CLIENT_ID=%s\nTDX_CLIENT_SECRET=%s\n' "$(trim "$TDX_CLIENT_ID")" "$(trim "$TDX_CLIENT_SECRET")" > "$RUNNER_TEMP/live.env"
+          if [ -n "$LIVE_MONTHLY_CALLS" ]; then printf 'LIVE_MONTHLY_CALLS=%s\n' "$(trim "$LIVE_MONTHLY_CALLS")" >> "$RUNNER_TEMP/live.env"; fi
+          supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" --env-file "$RUNNER_TEMP/live.env" --yes > /dev/null
+          rm -f "$RUNNER_TEMP/live.env"
+          # Public data for anyone who has the app: no account is asked for, and the monthly count bounds it.
+          supabase functions deploy live --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF" --yes
+          sleep 5
+          url="$(trim "$SUPABASE_URL")/functions/v1/live"
+          for q in 'city=txg&stop=%E8%87%BA%E4%B8%AD%E8%BB%8A%E7%AB%99' 'rail=tra' 'rail=tra' 'city=tpe&stop=x'; do
+            code=$(curl -sS -m 30 -o "$RUNNER_TEMP/live.json" -w '%{http_code}' "$url?$q"); echo "$q → HTTP $code $(head -c 400 "$RUNNER_TEMP/live.json")"
+          done

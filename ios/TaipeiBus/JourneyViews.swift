@@ -1008,7 +1008,7 @@ private struct OnboardStopsView: View {
                 List {
                     Section {
                         if ride.route.mode != .bus {
-                            Text(ride.train != nil ? AppText.text("時刻表時間，未含誤點") : AppText.text("依站間車程估計 · 到站請確認站名")).foregroundStyle(MapChrome.secondaryText)
+                            Text(ride.train != nil ? model.metroWaitSource(ride, at: timeline.date) : AppText.text("依站間車程估計 · 到站請確認站名")).foregroundStyle(MapChrome.secondaryText)
                         } else if let plate = model.onboardPlate(for: ride) {
                             Text(plate).monospaced().bold().accessibilityIdentifier("onboard-confirmed-plate")
                             Text(model.onboardPositionSource(ride,at:timeline.date)).foregroundStyle(MapChrome.secondaryText)
@@ -2498,7 +2498,7 @@ private struct JourneyRideStep: View {
                     Text(AppText.text("已下車")).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).accessibilityIdentifier("journey-ride-status-\(index)")
                 } else if let run = ride.train {
                     TrainChoices(planner: planner, option: option, ride: ride)
-                    TrainFacts(run: run)
+                    TrainFacts(run: run, delay: model.planner.scheduledDeparture == nil ? model.delay(of: run) : nil)
                 } else {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         VStack(alignment: .leading, spacing: 5) {
@@ -2555,7 +2555,7 @@ struct JourneyArrivalView: View {
             VStack(alignment: .leading, spacing: 4) {
                 // Live arrivals say nothing about a trip planned for later.
                 if model.planner.scheduledDeparture == nil {
-                let wait = self.wait ?? (ride.route.mode == .bus ? model.metadata.scheduledArrival(ride.boarding, at: timeline.date)?.label ?? EstimateFeed.label(eta) : model.metroWaitLabel(ride, at: timeline.date))
+                let wait = self.wait ?? (ride.route.mode == .bus ? model.metadata.scheduledArrival(ride.boarding, at: timeline.date, unless: model.snapshot.estimates)?.label ?? EstimateFeed.label(eta) : model.metroWaitLabel(ride, at: timeline.date))
                 HStack(alignment: .firstTextBaseline, spacing: 5) { Image(systemName: "clock").foregroundStyle(MapChrome.secondaryText); Text(wait) }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(ride.route.mode == .bus ? (self.wait ?? AppText.text("路線到站：%@", wait)) : wait)

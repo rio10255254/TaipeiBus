@@ -63,7 +63,7 @@ public struct CompanionBus: Identifiable, Sendable {
     /// says nothing, and a route is named when it runs at that hour.
     public static func list(_ rides: [TransitRide], metadata: TransitMetadata, estimates: EstimateFeed, at date: Date, reach: Double = 0, live: Bool = true) -> [CompanionBus] {
         rides.compactMap { ride -> CompanionBus? in
-            if let scheduled = metadata.scheduledArrival(ride.boarding, at: date.addingTimeInterval(reach)) {
+            if let scheduled = metadata.scheduledArrival(ride.boarding, at: date.addingTimeInterval(reach), unless: live ? estimates : nil) {
                 switch scheduled.kind {
                 case .closed, .resting, .opens: return nil
                 // One an hour away, or the first of the morning, is no help at the stop.

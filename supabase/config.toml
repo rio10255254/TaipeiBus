@@ -15,3 +15,7 @@ verify_jwt = true
 
 [functions.converse]
 verify_jwt = true
+
+[functions.live]
+# Public arrival data for the app; no identity is asked for, and a monthly count bounds what it costs.
+verify_jwt = false

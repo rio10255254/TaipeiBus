@@ -54,7 +54,9 @@ extension TransitMetadata {
     /// Whether this route is known only by its timetable.
     public func isTimetabled(_ route: BusRoute) -> Bool { RegionCatalog.shared.sources[route.source]?.kind == .timetable }
 
-    public func scheduledArrival(_ stop: BusStop, at date: Date) -> ScheduledArrival? {
+    /// What the timetable says of a stop; nil where buses report themselves, or where `live` has word of this one.
+    public func scheduledArrival(_ stop: BusStop, at date: Date, unless live: EstimateFeed? = nil) -> ScheduledArrival? {
+        if live?.value(routeID: stop.routeID, stopID: stop.id, at: date) != nil { return nil }
         guard stop.mode == .bus, let route = routes[stop.routeID], isTimetabled(route),
               let service = route.servicePlans[stop.direction]?.service(at: date) else { return nil }
         if service.rests { return ScheduledArrival(kind: .resting, seconds: nil, at: nil) }

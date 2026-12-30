@@ -1588,7 +1588,8 @@ private struct StationDetails: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { timeline in
             let rows = distinctDirections(StationArrival.rows(station: station, metadata: model.metadata, snapshot: model.snapshot, now: timeline.date))
-            let timetabled = rows.contains { $0.scheduled != nil }
+            // Beside live arrivals, the rest are still the timetable's and say 「約」.
+            let planned = rows.contains { $0.scheduled != nil }, timetabled = planned && rows.allSatisfy { $0.scheduled != nil }
             VStack(alignment: .leading, spacing: 0) {
                 // One slim row: the arrivals below are what the stop was opened for.
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
@@ -1620,8 +1621,9 @@ private struct StationDetails: View {
                     }.foregroundStyle(.secondary).accessibilityLabel(live.text("到站時間說明")).accessibilityIdentifier("station-time-info")
                         .popover(isPresented: $showTimingInfo) {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(timetabled ? AppText.text("這裡的公車沒有即時資料。時間由公告的發車時刻加上開到這一站的估計時間，可能早到或晚到。") :
+                                Text(timetabled ? AppText.text("這裡目前沒有即時資料。時間由公告的發車時刻加上開到這一站的估計時間，可能早到或晚到。") :
                                         station.mode == .bus ? live.text("到站時間是這條路線的下一班，不代表特定車輛。") : AppText.text("依官方班距估計"))
+                                if planned, !timetabled { Text(AppText.text("寫「約」或「每幾分一班」的是時刻表推估，其他是官方即時預估。")) }
                                 if station.mode != .bus {
                                     ForEach(rows) { row in
                                         if let window = model.metadata.metro.boardingWindow(routeID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID) {
@@ -1859,14 +1861,14 @@ private struct RouteDetails: View {
     }
     private func stopLabel(_ stop: BusStop, at date: Date) -> String {
         guard route.mode == .bus else { return model.metadata.metro.station(stop.stationID)?.code ?? "" }
-        return model.metadata.scheduledArrival(stop, at: date)?.label ?? EstimateFeed.label(model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: date), at: date)
+        return model.metadata.scheduledArrival(stop, at: date, unless: model.snapshot.estimates)?.label ?? EstimateFeed.label(model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: date), at: date)
     }
     /// 「尚未發車」 on every stop of a route at night says one thing forty times: it is said once, beside the heading.
     private func sharedStatus(at date: Date) -> String? {
         guard route.mode == .bus, model.routeStops.count > 1 else { return nil }
         var label: String?
         for stop in model.routeStops {
-            if let scheduled = model.metadata.scheduledArrival(stop, at: date) { guard scheduled.seconds == nil, scheduled.kind != .opens else { return nil } }
+            if let scheduled = model.metadata.scheduledArrival(stop, at: date, unless: model.snapshot.estimates) { guard scheduled.seconds == nil, scheduled.kind != .opens else { return nil } }
             else if let seconds = model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: date), seconds >= 0 { return nil }
             let mine = stopLabel(stop, at: date)
             if let label, label != mine { return nil }
@@ -1921,7 +1923,7 @@ private struct RouteDetails: View {
             if route.mode == .bus, let stop = model.routeBoardingStop {
                 Divider()
                 TimelineView(.periodic(from: .now, by: 1)) { clock in
-                    let scheduled = model.metadata.scheduledArrival(stop, at: clock.date)
+                    let scheduled = model.metadata.scheduledArrival(stop, at: clock.date, unless: model.snapshot.estimates)
                     let seconds = scheduled == nil ? model.snapshot.estimates.value(routeID: route.parentID, stopID: stop.id, at: clock.date) : scheduled?.seconds.map { Int($0) }
                     let next = scheduled?.label ?? EstimateFeed.label(seconds)
                     HStack(alignment: .firstTextBaseline) {
@@ -2299,9 +2301,10 @@ private struct DataSourcesView: View {
                 Link(AppText.text("桃園捷運列車即時資訊"), destination: URL(string: "https://data.gov.tw/dataset/179391")!)
             } header: { SectionHeader(title: AppText.text("捷運"), symbol: "tram.fill", color: .red) }
             Section {
-                Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，未含誤點；搭乘前請以車站公告為準。"))
+                Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，台鐵誤點在查得到時另外標示；搭乘前請以車站公告為準。"))
                 Text(AppText.text("機場捷運、淡海與安坑輕軌、貓空纜車、高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX；旗津渡輪依高雄市輪船公司公告的航班與票價。"))
-                Text(AppText.text("雙北以外各縣市公車與公路客運的路線、站牌與班次來自交通部 TDX，內建於 App，沒有即時位置；沒公布回程時刻的路線以去程班距推估。高雄市公車只公布單日班次，以其間隔估計；沒有公布班次的路線不列入。"))
+                Text(AppText.text("在雙北以外等公車，或搭乘、查看台鐵時，App 會經由自己的伺服器向交通部 TDX 查詢即時到站與誤點。只傳送縣市與站牌名稱，不含位置或身分；查不到時改用時刻表。"))
+                Text(AppText.text("雙北以外各縣市公車與公路客運的路線、站牌與班次來自交通部 TDX，內建於 App，沒有車輛位置；沒公布回程時刻的路線以去程班距推估。高雄市公車只公布單日班次，以其間隔估計；沒有公布班次的路線不列入。"))
                 Text(AppText.text("雙北以外的公車與客運車資來自 TDX 公布的官方票價；只公布部分站間票價的路線，以確定的最低金額標示「起」。臺中市沒有公布各站票價，以上車時電子票證先扣的全票 15 元標示「起」，市民卡 10 公里免費等優惠未計入。"))
                 Link(AppText.text("台鐵開放資料"), destination: URL(string: "https://ods.railway.gov.tw/tra-ods-web/ods")!)
             } header: { SectionHeader(title: AppText.text("火車與其他城市運輸"), symbol: "train.side.front.car", color: .orange) }

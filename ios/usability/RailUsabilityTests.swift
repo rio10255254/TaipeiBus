@@ -161,6 +161,37 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(app.descendants(matching: .any)["route-departures"].firstMatch.waitForExistence(timeout: 20), "The route shows when it leaves")
         capture("taichung-route")
     }
+    /// Where a county numbers every variant of a bus, its stops still name the bus, and one tap opens it. What is live
+    /// counts down; what is not stays with the timetable and says so.
+    func testABoardInTainanNamesItsBusesAndTellsLiveFromPlanned() {
+        launch(["--test-map-controls", "--preview-station", "TNN-1094", "--preview-city-live"])
+        let expand = app.buttons["map-station-expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 120), "The city is read and its stop chosen"); sleep(4)
+        capture("tainan-stop-map"); expand.tap()
+        if !app.buttons["map-station-details"].waitForExistence(timeout: 5) { print("TOUCH_LOST map-station-expand"); expand.tap() }
+        if app.buttons["map-station-details"].waitForExistence(timeout: 5) { app.buttons["map-station-details"].tap() }
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "station-route-TNN")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "The stop lists its buses")
+        capture("tainan-stop-board")
+        XCTAssertFalse(row.label.contains("TNN"), "A bus is called by its name: " + row.label)
+        XCTAssertTrue(app.staticTexts["官方到站預估"].exists, "Some of it is live")
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["route-boarding-selector"].firstMatch.waitForExistence(timeout: 20), "The bus opens")
+        capture("tainan-route")
+    }
+    /// How late TRA's trains run, on the station's board and in the steps of a trip.
+    func testLateTrainsSayHowLate() {
+        launch(["--test-map-controls", "--preview-station", "rail:TRA:1000", "--preview-city-live"])
+        let late = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "晚 ")).firstMatch
+        let expand = app.buttons["map-station-expand"]
+        if expand.waitForExistence(timeout: 60) { sleep(3); expand.tap() }
+        if app.buttons["map-station-details"].waitForExistence(timeout: 5) { app.buttons["map-station-details"].tap() }
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "rail-departure-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "The station lists its trains"); sleep(12)
+        capture("tra-board-delays")
+        let board = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND (label CONTAINS %@ OR label CONTAINS %@)", "rail-departure-", "晚", "準點"))
+        XCTAssertTrue(late.exists || board.firstMatch.exists, row.label)
+    }
     /// The airport line and its two kinds of train, the light rail, the gondola and Taoyuan's timetabled buses.
     func testTheAirportLineLightRailsAndTaoyuan() {
         plan("台北車站,25.0478,121.5170", "桃園機場第一航廈,25.0806,121.2386", depart: 10)
