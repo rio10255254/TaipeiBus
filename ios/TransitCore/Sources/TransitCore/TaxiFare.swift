@@ -205,3 +205,30 @@ public enum UberLink {
         return parts?.url
     }
 }
+
+/// Taiwan Taxi, 55688. It publishes no way to hand a ride over with its ends filled in, so the rider is given
+/// what to say or paste instead.
+public enum TaiwanTaxi {
+    public static let phone = URL(string: "tel:55688")!
+    /// Its page in the store: 「打開」 there where the app is installed, 「取得」 where it is not.
+    public static let store = URL(string: "https://apps.apple.com/tw/app/id579255069")!
+
+    /// An address as one says it on the phone: 「臺北市信義區市府路1號」, without the postcode or the country. Empty when it is not in Chinese.
+    public static func spoken(_ address: String) -> String {
+        var text = address.replacingOccurrences(of: "\n", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        text = text.replacingOccurrences(of: #"^\d{3,6}\s*"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"^(中華民國|[台臺]灣(?!大道))[,，\s]*"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"^\d{3,6}\s*"#, with: "", options: .regularExpression)
+        return text.range(of: #"\p{Han}"#, options: .regularExpression) == nil ? "" : text
+    }
+    /// The same from the parts a map gives for a point. Empty without a street: a district alone sends nobody anywhere.
+    public static func spoken(city: String?, district: String?, street: String?, number: String?) -> String {
+        guard let street, !street.isEmpty else { return "" }
+        var result = ""
+        for part in [city, district, street].compactMap({ $0 }) where !part.isEmpty && !result.hasSuffix(part) {
+            result = !result.isEmpty && part.hasPrefix(result) ? part : result + part
+        }
+        if let number, !number.isEmpty, !result.hasSuffix(number) { result += number + (number.last?.isNumber == true ? "號" : "") }
+        return spoken(result)
+    }
+}

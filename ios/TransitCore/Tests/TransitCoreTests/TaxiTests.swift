@@ -195,3 +195,18 @@ final class TaxiTests: XCTestCase {
         XCTAssertNil(items.first { $0.name == "pickup" })
     }
 }
+
+final class TaiwanTaxiTests: XCTestCase {
+    func testAnAddressIsWhatOneSaysOnThePhone() {
+        XCTAssertEqual(TaiwanTaxi.spoken("110台灣台北市信義區信義路五段7號"), "台北市信義區信義路五段7號")
+        XCTAssertEqual(TaiwanTaxi.spoken("臺灣 11008 臺北市信義區市府路1號"), "臺北市信義區市府路1號")
+        XCTAssertEqual(TaiwanTaxi.spoken("台灣大道三段99號"), "台灣大道三段99號", "Taichung's boulevard is no country")
+        XCTAssertEqual(TaiwanTaxi.spoken("No. 7, Section 5, Xinyi Road"), "", "Nobody reads that out to the operator")
+    }
+    func testPartsOfAPlaceMakeOneAddress() {
+        XCTAssertEqual(TaiwanTaxi.spoken(city: "台北市", district: "信義區", street: "市府路", number: "1"), "台北市信義區市府路1號")
+        XCTAssertEqual(TaiwanTaxi.spoken(city: "台北市", district: "台北市", street: "市府路", number: "1號"), "台北市市府路1號")
+        XCTAssertEqual(TaiwanTaxi.spoken(city: "台北市", district: "信義區", street: "台北市信義區市府路", number: nil), "台北市信義區市府路")
+        XCTAssertEqual(TaiwanTaxi.spoken(city: "台北市", district: "信義區", street: nil, number: "1"), "")
+    }
+}

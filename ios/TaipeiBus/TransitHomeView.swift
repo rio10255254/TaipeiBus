@@ -2350,6 +2350,7 @@ private struct PrivacyExplanationView: View {
                 Text(AppText.text("定位為選用，只在使用 App 時尋找附近站牌、規劃行程與定位地圖。也能拒絕定位，手動選擇出發地、站牌或路線。App 不會將定位座標加入公車資料查詢。"))
                 Text(AppText.text("地點搜尋與步行路線由 Apple 地圖提供；搜尋文字及路線起終點由 Apple 處理。"))
                 Text(AppText.text("點選 Uber 時，上車地點與目的地會交給 Uber；不點選就不會傳送。"))
+                Text(AppText.text("查上車與下車的門牌時，兩端的座標由 Apple 處理；App 不會把行程傳給 55688。"))
                 Text(AppText.text("地圖供應者會收到目前畫面需要的圖磚請求及網路連線資訊，因此可能得知你正在查看的大致區域。"))
             } header: { SectionHeader(title: AppText.text("你的位置"), symbol: "location.fill", color: .blue) }
             Section {

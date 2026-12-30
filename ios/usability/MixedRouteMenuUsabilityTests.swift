@@ -375,6 +375,39 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         waitFor("Arrived") { !self.button("car-left").exists && !self.button("journey-call-taxi").exists }
         capture("taxi-\(name)-arrived")
     }
+    /// 55688 takes no places from another app: the page says what to tell the operator, and the trip starts once
+    /// the rider says that a car is coming.
+    func testTaiwanTaxiTellsWhatToSayAndStartsWhenACarIsFound() {
+        launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection","--test-taxi-opened"])
+        guard requireRouteMenu() else { return }
+        XCTAssertTrue(button("journey-taxi").waitForExistence(timeout:10)); button("journey-taxi").tap()
+        XCTAssertTrue(button("journey-call-taxi").waitForExistence(timeout:10)); button("journey-call-taxi").tap()
+        XCTAssertTrue(button("taxi-55688").waitForExistence(timeout:10), "Without Uber, 55688 stands first")
+        XCTAssertTrue(button("taxi-uber").exists)
+        capture("taxi-55688-choices")
+        button("taxi-55688").tap()
+        XCTAssertTrue(button("taxi-say-pickup").waitForExistence(timeout:10))
+        waitFor("The pickup has an address") { self.button("taxi-say-pickup").label.contains("市府路1號") }
+        XCTAssertTrue(button("taxi-phone").isHittable, "The call is on the screen without scrolling")
+        capture("taxi-55688-page")
+        button("taxi-phone").tap()
+        XCTAssertTrue(button("taxi-got-one").waitForExistence(timeout:10))
+        XCTAssertEqual(state()["started"] as? Bool, false, "Nobody has said yet that a car is coming")
+        capture("taxi-55688-asks")
+        button("taxi-not-yet").tap()
+        XCTAssertTrue(button("taxi-got-one").waitForNonExistence(timeout:5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(button("taxi-close").waitForExistence(timeout:10)); button("taxi-close").tap()
+        // The one taken last is one tap away from now on.
+        waitFor("The button names it") { self.button("journey-call-taxi").label.contains("55688") }
+        capture("taxi-55688-remembered")
+        button("journey-call-taxi").tap()
+        XCTAssertTrue(button("taxi-55688-app").waitForExistence(timeout:10)); button("taxi-55688-app").tap()
+        XCTAssertTrue(button("taxi-got-one").waitForExistence(timeout:10)); button("taxi-got-one").tap()
+        waitFor("The trip is under way") { self.state()["started"] as? Bool == true }
+        XCTAssertTrue(button("car-boarded").waitForExistence(timeout:10))
+        capture("taxi-55688-waiting")
+    }
     /// A car to the metro is a route like the others: first the car, then the train, never both at once.
     func testACarToTheMetroHandsOverToTheTrain() {
         launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection"])
