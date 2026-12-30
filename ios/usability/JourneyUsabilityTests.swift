@@ -47,7 +47,7 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         capture("metro-06-exit")
     }
     func testMetroTrainIsThreeDimensionalAndMapZoomRemainsResponsive() {
-        launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls"]); ready()
+        launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls", "--test-open-map"]); ready()
         waitCamera("Metro train geometry is rendered") { ($0["trainModels"] as? Int ?? 0) >= 1 }
         let follow = app.buttons["metro-track-arrival-QA-TRAIN-01"]
         XCTAssertTrue(follow.waitForExistence(timeout:10)); follow.tap()
@@ -63,8 +63,10 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         capture("metro-03-train-map")
         XCTAssertLessThan(camera()["trainEncodeMs"] as? Double ?? .infinity, 16)
         let closest = camera()["zoom"] as? Double ?? 0
-        nativeMap.pinch(withScale: 0.3, velocity: -1)
+        // Both fingers on open map: with one of them on the trip's panel it is a drag, which lets go of the train.
+        app.descendants(matching: .any)["open-map"].pinch(withScale: 0.3, velocity: -1)
         waitCamera("Can return from train zoom") { ($0["zoom"] as? Double ?? .infinity) < closest - 0.8 }
+        XCTAssertEqual(camera()["mapWasMoved"] as? Bool, false, "Looking from farther away is no drag")
         XCTAssertGreaterThanOrEqual(camera()["metroLines"] as? Int ?? 0, 16)
         capture("metro-04-overview")
     }

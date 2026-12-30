@@ -66,6 +66,14 @@ struct TaipeiBusApp: App {
             home.overlay(alignment: .topLeading) { MotionCostLabel() }.onAppear { MotionCostProbe.shared.start() }
         } else if TouchLog.enabled {
             home.overlay(alignment: .topLeading) { TouchLogLabel() }
+                .overlay(alignment: .topLeading) {
+                    // A check's two fingers land in the corners of what it pinches: for the whole map, one of them
+                    // is on the trip's panel. This marks open map between the panels, and takes no touches itself.
+                    if ProcessInfo.processInfo.arguments.contains("--test-open-map") {
+                        Color.clear.frame(width: 330, height: 255).contentShape(Rectangle()).accessibilityElement()
+                            .accessibilityIdentifier("open-map").offset(y: 190).allowsHitTesting(false)
+                    }
+                }
         } else { home }
 #elseif ISLAND_RENDER_AUDIT
         if ProcessInfo.processInfo.arguments.contains("--preview-island") {
