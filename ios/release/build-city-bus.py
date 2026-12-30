@@ -17,7 +17,7 @@ The prefix is the city's code in TDX (TXG, TAO, KEE); every id of the city start
 (THB) are split by where their stops are: --area keeps those of one area, or `between` those that join several, and
 --rename gives each part ids of its own.
 """
-import argparse, collections, gzip, hashlib, json, math, re
+import argparse, collections, datetime, gzip, hashlib, json, math, re
 from pathlib import Path
 
 PACE = (6.25, 25)  # metres a second and seconds a stop, as in regions.json
@@ -45,6 +45,63 @@ def spacing(times):
     low, high = gaps[len(gaps) // 4], gaps[(len(gaps) * 3) // 4]
     return (max(1, low), max(1, high)) if high <= 120 else None
 
+def announced(directory, expected):
+    """What the stops of a city announced through the day (collect-region-extras.py --watch): by direction and kind of day the
+    departures from the first stop, and the minutes from there to every stop. `expected`: about how many minutes each leg takes.
+
+    Each reading shows only the next bus of every stop, so where buses come more often than the readings some are never the
+    first stop's next one; a later stop still names them, and its times less the ride there are departures too."""
+    seen = collections.defaultdict(lambda: collections.defaultdict(collections.Counter)); dates = set()
+    for file in sorted(directory.rglob('watch-*.json.gz')):
+        for name, times in json.loads(gzip.decompress(file.read_bytes()))['seen'].items():
+            uid, direction, sequence, at = name.split('|')
+            if not sequence.isdigit() or direction not in ('0', '1'): continue
+            # What a bus announces is the same bus however often it was read.
+            moment = datetime.datetime.fromisoformat(at); minute = moment.hour * 60 + moment.minute
+            # A bus after midnight belongs to the evening before.
+            day = moment.date() - datetime.timedelta(days=minute < 180); dates.add(day)
+            seen[uid, int(direction)][int(sequence)][day.toordinal() * 1440 + minute + (1440 if minute < 180 else 0)] += times
+    departures, rides = collections.defaultdict(dict), {}
+    for key, stops in seen.items():
+        total = len(expected.get(key, [])) + 1
+        if total < 2 or 1 not in stops: continue
+        ride = [0.0]
+        for sequence in range(1, total):
+            here, there = stops.get(sequence), stops.get(sequence + 1)
+            if not here or not there: ride = None; break
+            # The lag at which most buses of this stop are the next one's as well, then the mean around it. Where a bus comes every
+            # few minutes many lags fit, and the one nearest to what the distance asks for is taken.
+            usual = expected[key][sequence - 1]
+            score, _, lag = max((sum((t + lag) in there for t in here) + 0.5 * sum((t + lag + 1) in there or (t + lag - 1) in there for t in here)
+                                 - 0.08 * len(here) * max(0, abs(lag - usual) - 1), -abs(lag - usual), -lag) for lag in range(45))
+            if score < 0.5 * min(len(here), 2): ride = None; break
+            gaps = [gap for t in here for gap in (-lag - 1, -lag, -lag + 1) if t + gap in there and gap >= 0]
+            ride.append(ride[-1] + (sum(gaps) / len(gaps) if gaps else -lag))
+        if ride: rides[key] = ride
+        votes = collections.Counter()
+        for sequence, times in stops.items():
+            if sequence == 1: votes.update({t: 100 for t in times})
+            elif ride and sequence <= total: votes.update({round(t - ride[sequence - 1]): 1 for t in times})
+        trips = []
+        for minute, _ in sorted(votes.items(), key=lambda item: (-sum(votes[item[0] + d] for d in (-1, 0, 1)), -item[1], item[0])):
+            near = sum(votes[minute + d] for d in (-1, 0, 1))
+            if near >= max(2, total * 0.2) and all(abs(minute - other) > 3 for other in trips): trips.append(minute)
+        for minute in trips:
+            # The hours before the first bus are the day before's in this count.
+            day = datetime.date.fromordinal(minute // 1440 if minute % 1440 >= 180 else minute // 1440 - 1)
+            if day not in dates or day in HOLIDAYS: continue
+            departures[key, int(day.weekday() >= 5)].setdefault(day, set()).add(minute % 1440)
+    chosen = {}
+    for key, days in departures.items():
+        # The fullest day, with what the others add: a watch begins and ends in the middle of one.
+        found = []
+        for day in sorted(days, key=lambda d: -len(days[d])):
+            found += [minute for minute in days[day] if all(abs(minute - other) > 3 for other in found)]
+        chosen[key] = sorted(found)
+    return chosen, rides
+
+HOLIDAYS = {datetime.date(2027, 1, 1)}
+
 def simplified(wkt, tolerance):
     """The line without points that lie within `tolerance` metres of it (Douglas–Peucker); None keeps every one."""
     if not tolerance: return wkt
@@ -69,7 +126,7 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ('--raw', '--out', '--provenance'): parser.add_argument(name, type=Path, required=True)
     parser.add_argument('--prefix', default='TXG'); parser.add_argument('--rename')
-    parser.add_argument('--area', choices=[*AREAS, 'between']); parser.add_argument('--simplify', type=float, default=0); parser.add_argument('--first-stop-only', action='store_true')
+    parser.add_argument('--area', choices=[*AREAS, 'between']); parser.add_argument('--simplify', type=float, default=0); parser.add_argument('--first-stop-only', action='store_true'); parser.add_argument('--watched', type=Path)
     args = parser.parse_args()
     city, own = args.prefix, args.rename or args.prefix
     def ident(uid): return own + uid[len(city):]
@@ -143,6 +200,18 @@ def main():
             count = len(listed[uids[0]])
             for index in range(count):
                 rides[key].append({q: listed[u][index] for q, u in enumerate(uids, 1) if len(listed.get(u, [])) == count})
+
+    if args.watched:
+        # Its own signs say more than a day of trips that may be months old.
+        found, spent = announced(args.watched, {key: [metres(a, b) * 1.15 / (PACE[0] if metres(a, b) < 2000 else 14) / 60 + 0.3 for a, b in zip(points, points[1:])]
+            for key, row in order.items() for points in [[(s['StopPosition']['PositionLat'], s['StopPosition']['PositionLon']) for s in row['Stops']]]})
+        for key, ride in spent.items():
+            if key in order: rides[key] = [dict(enumerate(ride, 1))]; skipped['rides announced'] += 1
+        for (key, day), runs in found.items():
+            if key not in order or times[key, day]: continue
+            times[key, day] = set(runs); skipped['departures announced'] += 1
+            # Of the other kind of day only the usual gap is assumed.
+            if ((key, 1 - day)) not in found: sampled[key] = runs
 
     lines = {}
     for row in raw['Shape']:
