@@ -70,6 +70,26 @@ final class BundledCitiesTests: XCTestCase {
         XCTAssertEqual(FareTable.shared.estimate([metro, short], metadata: value)?.total, 35)
     }
 
+    /// Along 臺灣大道 a dozen routes go the same way: the first to come is the one to take.
+    func testAnotherBusFromTheSameStopWillDo() throws {
+        let value = try Self.south.get(), stops = value.orderedStops(routeID: "TXG300", direction: "0")
+        let from = try XCTUnwrap(stops.first { $0.name.hasPrefix("澄清醫院") }), to = try XCTUnwrap(stops.first { $0.name.hasPrefix("忠明國小") })
+        let ride = TransitRide(route: value.routes["TXG300"]!, direction: "0", stops: stops.filter { $0.sequence >= from.sequence && $0.sequence <= to.sequence }, coordinates: [])
+        let others = value.companions(of: ride), names = others.map(\.route.name)
+        XCTAssertTrue(Set(["302", "304", "307"]).isSubset(of: names), names.joined(separator: " ")); XCTAssertFalse(names.contains("300"))
+        XCTAssertEqual(Set(others.map(\.route.parentID)).count, others.count)
+        for other in others { XCTAssertEqual(other.boarding.stationID, from.stationID); XCTAssertEqual(other.alighting.name, to.name); XCTAssertFalse(other.coordinates.isEmpty, other.route.name) }
+        let date = at("2026-12-30T10:00"), running = CompanionBus.list(others, metadata: value, estimates: .init(), at: date, reach: 240)
+        XCTAssertGreaterThan(running.count, 3)
+        XCTAssertTrue(running.compactMap(\.seconds).allSatisfy { $0 >= 240 }, "An earlier one is gone before the rider is there")
+        XCTAssertEqual(running.compactMap(\.seconds), running.compactMap(\.seconds).sorted())
+        XCTAssertLessThan(CompanionBus.list(others, metadata: value, estimates: .init(), at: at("2026-12-30T03:00")).count, 2)
+        // Whichever is taken, the others include the one left.
+        XCTAssertTrue(value.companions(of: others[0]).contains { $0.route.parentID == ride.route.parentID })
+        func trip(_ ride: TransitRide) -> TransitTrip { TransitTrip(rides: [ride], accessDistance: 0, egressDistance: 0, transferDistance: 0, score: 0, rideSeconds: [600]) }
+        XCTAssertEqual(trip(ride).corridorID, trip(others[0]).corridorID)
+    }
+
     func testBothCitiesHaveTheirRoutesStopsAndTimes() throws {
         let value = try Self.circle.get()
         for (source, routes, stations) in [("tyn", 440, 7_000), ("kel", 150, 900)] {

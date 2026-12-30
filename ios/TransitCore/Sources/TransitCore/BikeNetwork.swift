@@ -25,7 +25,7 @@ public struct BikeStation: Codable, Identifiable, Sendable, Equatable {
     public var localizedAddress: String { AppLanguage.current == .english && !englishAddress.isEmpty ? englishAddress : address }
 }
 
-/// The bundled YouBike station list of Taipei and New Taipei, with a cell index for nearby lookups.
+/// The bundled YouBike station list of Taipei, New Taipei, Taoyuan, Taichung and Kaohsiung, with a cell index for nearby lookups.
 public struct BikeNetwork: Codable, Sendable {
     public let schema: Int
     public let generatedAt: String
@@ -46,7 +46,7 @@ public struct BikeNetwork: Codable, Sendable {
     public init(data: Data) throws {
         guard data.count <= 8 * 1_024 * 1_024 else { throw FeedError.invalid("YouBike 站點") }
         self = try JSONDecoder().decode(Self.self, from: data)
-        guard schema == 1, (1...6_000).contains(stations.count),
+        guard schema == 1, (1...20_000).contains(stations.count),
               Set(stations.map(\.id)).count == stations.count,
               stations.allSatisfy({ !$0.id.isEmpty && !$0.name.isEmpty && (0...200).contains($0.capacity) && $0.coordinate.isInServiceArea })
         else { throw FeedError.invalid("YouBike 站點") }

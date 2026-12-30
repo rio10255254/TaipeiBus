@@ -1052,7 +1052,7 @@ final class JourneyPlannerModel: ObservableObject {
                 transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
                 transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense(at: date), coach: !option.coaches.isEmpty,
-                trunk: option.coaches.first?.route.parentID, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
+                trunk: option.coaches.first?.route.parentID, corridor: option.trip?.corridorID, ending: option.trip?.endingID, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })
         var ranked = JourneyChoiceRanking.recommended(metrics).compactMap { byID[$0] }
@@ -2418,7 +2418,23 @@ final class JourneyPlannerModel: ObservableObject {
     func chooseTrain(_ trip: TransitTrip, for option: JourneyOption) {
         guard !started || boardingRideIndex != nil, let next = onTrain(trip, instead: option), canUse(next) else { return }
         defer { onNavigationChange?() }
-        verifiedPool.removeAll { $0.id == option.id }; verifiedPool.append(next)
+        replace(option, with: next)
+    }
+    /// 「也可搭」: another bus from the same stop to the same stop, because it comes first. The streets on foot stay as they are.
+    func chooseBus(_ ride: TransitRide, insteadOf current: TransitRide) {
+        guard let option = selected, let trip = option.trip, let index = trip.rides.firstIndex(where: { $0.id == current.id }),
+              !started || boardingRideIndex.map({ $0 <= index }) == true,
+              let metadata = lastMetadata, let origin, let destination else { return }
+        var rides = trip.rides; rides[index] = ride
+        var next = self.option(trip.replacingRides(rides), metadata: metadata, origin: origin, destination: destination)
+        guard next.walks.count == option.walks.count else { return }
+        next.walks = option.walks; next.walkIssue = option.walkIssue
+        defer { onNavigationChange?() }
+        replace(option, with: next)
+    }
+    private func replace(_ option: JourneyOption, with next: JourneyOption) {
+        verifiedPool.removeAll { $0.id == option.id || $0.id == next.id }; verifiedPool.append(next)
+        options.removeAll { $0.id == next.id }
         if let index = options.firstIndex(where: { $0.id == option.id }) { options[index] = next }
         optionLabels[next.id] = optionLabels[option.id]; optionReasons[next.id] = optionReasons[option.id]
         if selectedID == option.id { selectedID = next.id; selectionConfirmed = true; selectionChosen = true }
@@ -2665,7 +2681,7 @@ extension TripConstraints {
         if avoidBike, option.cycles { return false }
         for ride in option.rides {
             if avoidBus, ride.route.mode == .bus { return false }
-            if avoidMetro, ride.route.mode.isMetro { return false }
+            if avoidMetro, ride.route.mode.isMetro, ride.route.mode != .ferry { return false }
             if avoidRoutes.contains(where: { Self.route(ride.route.name, isCalled: $0) }) { return false }
         }
         return true

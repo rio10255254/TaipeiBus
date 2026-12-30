@@ -64,7 +64,8 @@ final class MetroWaitEstimateTests: XCTestCase {
             let service = metro.combinedService(routeID: pattern.id, direction: pattern.direction, from: from, to: pattern.stationIDs[1], at: date.addingTimeInterval(1_800))
             let timing = TripRanking.assess(riding: [120], walking: [1_800, 0], arrivals: [nil], services: [service], at: date)
             XCTAssertEqual(timing.unknownWaits, 0, line.id)
-            XCTAssertGreaterThan(timing.waits[0].seconds, 3 * 3_600, line.id); XCTAssertLessThan(timing.waits[0].seconds, (line.mode == .gondola ? 12 : 9) * 3_600, line.id)
+            // The boat to Cijin sails until two and again at five.
+            XCTAssertGreaterThan(timing.waits[0].seconds, (line.mode == .ferry ? 2 : 3) * 3_600, line.id); XCTAssertLessThan(timing.waits[0].seconds, (line.mode == .gondola ? 12 : 9) * 3_600, line.id)
         }
     }
     func testTheEarlyTrainToTheAirportIsOfferedAtNight() throws {

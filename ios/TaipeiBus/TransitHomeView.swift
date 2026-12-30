@@ -185,7 +185,7 @@ struct TransitHomeView: View {
                                 "transfers": max(0, option.rides.count - 1),
                                 "bike_legs": option.walks.indices.filter { option.walks[$0].bike != nil },
                                 "bike_ride_minutes": option.walks.compactMap { $0.bike?.ridingMinutes },
-                                "modes": option.rides.map { $0.route.mode == .bus ? "bus" : $0.route.mode.isTrain ? "train" : "metro" },
+                                "modes": option.rides.map { $0.route.mode == .bus ? "bus" : $0.route.mode.isTrain ? "train" : $0.route.mode == .ferry ? "ferry" : "metro" },
                                 "boarding_name": option.rides.first?.boarding.name ?? "", "ride_stop_count": option.rides.first?.stopCount ?? 0,
                                 "total": timing?.totalSeconds ?? -1, "travel": timing?.travelSeconds ?? -1,
                                 "walking": timing?.walkingSeconds ?? -1, "waiting": timing?.waitingSeconds ?? -1,
@@ -2298,12 +2298,13 @@ private struct DataSourcesView: View {
             } header: { SectionHeader(title: AppText.text("捷運"), symbol: "tram.fill", color: .red) }
             Section {
                 Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，未含誤點；搭乘前請以車站公告為準。"))
-                Text(AppText.text("機場捷運、淡海與安坑輕軌、貓空纜車、高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX。"))
+                Text(AppText.text("機場捷運、淡海與安坑輕軌、貓空纜車、高雄捷運、高雄輕軌與臺中捷運的路線、班次與票價來自交通部 TDX；旗津渡輪依高雄市輪船公司公告的航班與票價。"))
                 Text(AppText.text("雙北以外各縣市公車與公路客運的路線、站牌與班次來自交通部 TDX，內建於 App，沒有即時位置；沒公布回程時刻的路線以去程班距推估。高雄市公車只公布單日班次，以其間隔估計；沒有公布班次的路線不列入。"))
+                Text(AppText.text("雙北以外的公車與客運車資來自 TDX 公布的官方票價；只公布部分站間票價的路線，以確定的最低金額標示「起」。臺中市沒有公布各站票價，以上車時電子票證先扣的全票 15 元標示「起」，市民卡 10 公里免費等優惠未計入。"))
                 Link(AppText.text("台鐵開放資料"), destination: URL(string: "https://ods.railway.gov.tw/tra-ods-web/ods")!)
             } header: { SectionHeader(title: AppText.text("火車與其他城市運輸"), symbol: "train.side.front.car", color: .orange) }
             Section {
-                Text(AppText.text("YouBike 站點內建於 App，含臺北市、新北市與桃園市。App 使用期間會預先載入雙北公開的車輛與空位資料，供自行車路線比較，並保留近期報告供再次開啟使用；桃園市在地圖或行程到那裡時才載入。臺北市資料約每分鐘更新，新北市約每 5 分鐘；實際借還以現場為準。"))
+                Text(AppText.text("YouBike 站點內建於 App，含臺北市、新北市、桃園市、臺中市與高雄市。App 使用期間會預先載入雙北公開的車輛與空位資料，供自行車路線比較，並保留近期報告供再次開啟使用；其他城市在地圖或行程到那裡時才載入。臺北市資料約每分鐘更新，新北市約每 5 分鐘；實際借還以現場為準。"))
                 Text(AppText.text("路線規劃會在借車站有車、還車站有空位時才提出 YouBike 方案；沒有即時車位資料就不提出。"))
                 Link(AppText.text("YouBike 資料說明"), destination: URL(string: "https://data.taipei/dataset/detail?id=c6bc8aed-557d-41d5-bfb1-8da24f78f2fb")!)
                 Link(AppText.text("新北市 YouBike 資料說明"), destination: URL(string: "https://data.ntpc.gov.tw/datasets/010e5b15-3823-4b20-b401-b1cf000550c5")!)

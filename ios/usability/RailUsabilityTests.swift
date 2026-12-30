@@ -113,6 +113,25 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("rail-taichung-metro-card")
         XCTAssertTrue(options.contains { self.modes($0).contains("metro") })
     }
+    /// Over the harbour to Cijin by the city's boat, and along Taichung's boulevard by whichever bus comes first.
+    func testTheFerryToCijinAndTheOtherBusesOfTheSameWay() {
+        plan("美麗島站,22.6314,120.3020", "旗津老街,22.6135,120.2680", depart: 10)
+        capture("ferry-card")
+        XCTAssertTrue(options.contains { self.modes($0).contains("ferry") }, "\(options)")
+        openSteps(); capture("ferry-steps")
+        app.terminate()
+        plan("東海大學,24.1815,120.6040", "台中車站,24.1371,120.6850", depart: 14)
+        capture("companions-card"); openSteps()
+        let row = app.descendants(matching: .any)["companion-buses"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "The other routes along the boulevard are named")
+        capture("companions-steps")
+        let other = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "companion-bus-")).firstMatch
+        let name = other.identifier.replacingOccurrences(of: "companion-bus-", with: "")
+        other.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "搭乘 \(name) 公車")).firstMatch.waitForExistence(timeout: 10), "The trip is now by " + name)
+        XCTAssertFalse(app.buttons["companion-bus-" + name].exists)
+        capture("companions-switched")
+    }
     /// Taichung's buses report nothing the app can read without paying, so they are planned by their timetable.
     func testTaichungBusesByTheTimetable() {
         plan("東海大學,24.1815,120.6040", "台中車站,24.1371,120.6850", depart: 14)

@@ -42,7 +42,11 @@ final class BikeStationTests: XCTestCase {
             XCTAssertLessThanOrEqual(station.capacity, 200, station.id)
         }
         // Both cities' stations, which never share a number (Taipei's 5001…, New Taipei's 5002…).
-        XCTAssertTrue(network.stations.allSatisfy { $0.district.hasSuffix("區") })
+        // The two cities whose list comes from TDX name no district.
+        XCTAssertTrue(network.stations.allSatisfy { $0.district.hasSuffix("區") || $0.district.isEmpty && $0.coordinate.latitude < 24.5 })
+        for (city, place, count) in [("Taichung", Coordinate(latitude: 24.15, longitude: 120.66), 1_700), ("Kaohsiung", Coordinate(latitude: 22.64, longitude: 120.31), 1_400)] {
+            XCTAssertGreaterThan(network.stations.filter { $0.coordinate.distance(to: place) < 45_000 }.count, count, city)
+        }
         XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5001") }.count, 1_200)
         XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5002") }.count, 1_000)
         XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5003") }.count, 700, "Taoyuan")

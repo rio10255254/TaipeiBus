@@ -2056,8 +2056,21 @@ final class TransitAppModel: ObservableObject {
         return duration
     }
 
+    /// 「也可搭」 of a ride, kept while the timetables stay the same: the views ask every few seconds.
+    private var companionRides: (revision: UUID, rides: [String: [TransitRide]]) = (UUID(), [:])
+    func companions(of ride: TransitRide) -> [TransitRide] {
+        if companionRides.revision != metadata.revision { companionRides = (metadata.revision, [:]) }
+        if let known = companionRides.rides[ride.id] { return known }
+        let found = metadata.companions(of: ride)
+        companionRides.rides[ride.id] = found
+        return found
+    }
+
     func boardCurrentRide(at date: Date = Date()) {
         clearJourneySuggestion()
+        // The bus picked on the map may be another route that goes there too.
+        if let ride = planner.activeRide, let bus = selectedVehicle, !metadata.canServe(ride, vehicle: bus),
+           let other = companions(of: ride).first(where: { metadata.canServe($0, vehicle: bus) }) { planner.chooseBus(other, insteadOf: ride) }
         guard let ride = planner.activeRide else { return }
         clearWalkingMap()
 #if DEBUG

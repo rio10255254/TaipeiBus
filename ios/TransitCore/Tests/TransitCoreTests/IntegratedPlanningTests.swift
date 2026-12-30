@@ -7,6 +7,18 @@ final class IntegratedPlanningTests: XCTestCase {
         private(set) var stages: [[TransitTrip]] = []
         func record(_ trips: [TransitTrip]) { lock.lock(); stages.append(trips); lock.unlock() }
     }
+    func testBusesBetweenTheSameStopsAreOneChoiceAndAHopToTheSameBusIsNone() {
+        func choice(_ id: String, _ elapsed: Double, walk: Double = 300, transfers: Int = 0, corridor: String, ending: String) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: elapsed, walking: walk, waiting: 120, transfers: transfers, rentals: 0, unknownWaits: 0, corridor: corridor, ending: ending)
+        }
+        let choices = [choice("300", 1_800, corridor: "a>b", ending: "300:0:b"), choice("302", 2_100, walk: 150, corridor: "a>b", ending: "302:0:b"),
+                       choice("37", 1_900, walk: 120, corridor: "c>d", ending: "37:0:d"), choice("12>37", 1_880, walk: 20, transfers: 1, corridor: "e>c|c>d", ending: "37:0:d")]
+        XCTAssertEqual(JourneyChoiceRanking.recommended(choices), ["300", "37"])
+        // A hop that really is quicker, or that spares a long walk, stays.
+        XCTAssertTrue(JourneyChoiceRanking.recommended([choices[2], choice("12>37", 1_500, walk: 20, transfers: 1, corridor: "e>c|c>d", ending: "37:0:d")]).contains("12>37"))
+        XCTAssertTrue(JourneyChoiceRanking.recommended([choice("37", 1_900, walk: 900, corridor: "c>d", ending: "37:0:d"), choices[3]]).contains("12>37"))
+    }
+
     func testProgressiveCandidatesDoNotChangeTheCompleteSearch() {
         let (metadata,bikes,counts) = fixture(), planner = MultimodalPlanner(metadata:metadata)
         let log = Preliminary()

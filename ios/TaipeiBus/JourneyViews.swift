@@ -1114,6 +1114,12 @@ private struct JourneyWaitingStage: View {
                     DockLine(symbol: leg.bike == nil ? "figure.walk" : "bicycle", text: planner.walkingStatus(at: index) ?? leg.timeLabel).accessibilityIdentifier("walking-live-status")
                 }
                 JourneyBoardingView(model: model, ride: ride)
+                if ride.route.mode == .bus {
+                    TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                        CompanionBusRow(model: model, planner: planner, ride: ride,
+                            reach: planner.stillWalking(at: index) ? leg.duration : 0, date: timeline.date)
+                    }
+                }
                 JourneyWaitingActions(model: model, planner: planner, index: index) { model.boardCurrentRide() }
             }
         }
@@ -2493,6 +2499,12 @@ private struct JourneyRideStep: View {
                             // 「末班已過」 is about tonight, not about a trip that sets out in the morning.
                             if (duration?.idleSeconds ?? 0) < TripRanking.longWait {
                                 JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: waitOnArrival(duration))
+                                // Minutes only for the first bus, setting out now: when the rider changes buses is a guess.
+                                if ride.route.mode == .bus {
+                                    CompanionBusRow(model: model, planner: planner, ride: ride,
+                                        reach: index == 0 && planner.scheduledDeparture == nil && !planner.started ? option.walks[0].duration : nil,
+                                        date: planner.clock(timeline.date).addingTimeInterval(duration?.idleSeconds ?? 0))
+                                }
                             }
                         }
                     }
@@ -3152,7 +3164,7 @@ struct MetroBoardingRows: View {
                                                   alightingStationID: ride.alighting.stationID, at: date)
                 if showsSource || next != nil { HStack {
                     Image(systemName: "tram.fill").foregroundStyle(MapChrome.secondaryText)
-                    Text(AppText.text("下一班列車")).liveFont(.subheadline, weight: .semibold)
+                    Text(AppText.text(ride.route.mode == .ferry ? "下一班船" : "下一班列車")).liveFont(.subheadline, weight: .semibold)
                     Spacer()
                     if showsSource {
                         let wait = model.metroWaitLabel(ride, at: date)
@@ -3172,7 +3184,7 @@ struct MetroBoardingRows: View {
                     // The first one is the banner's own; here it is only the button that follows it.
                     let repeated = index == 0 && !showsSource
                     if !repeated || arrival.trainID.map({ model.metroTrain($0) != nil }) == true { HStack {
-                        Text(index == 0 ? AppText.text("下一班列車") : AppText.text("後續班次")).liveFont(.subheadline)
+                        Text(index == 0 ? AppText.text(ride.route.mode == .ferry ? "下一班船" : "下一班列車") : AppText.text("後續班次")).liveFont(.subheadline)
                         Spacer()
                         let countdown = MetroCountdown.label(arrival.remaining(at: date))
                         if !repeated { Text(countdown).liveFont(.subheadline, weight: .semibold).monospacedDigit().liveNumericText(countdown, countsDown: true) }
@@ -3240,7 +3252,7 @@ private struct MetroApproachLine: View {
     private func button(_ train: Coming, leading: Bool) -> some View {
         let followed: Bool = train.train.map { model.isFollowingTrain($0) } ?? false
         let hint: String = train.train == nil ? "" : followed ? AppText.text("停止追蹤") : AppText.text("追蹤")
-        var spoken: String = leading ? AppText.text("下一班列車") : AppText.text("後續班次")
+        var spoken: String = leading ? AppText.text(ride.route.mode == .ferry ? "下一班船" : "下一班列車") : AppText.text("後續班次")
         spoken += "，" + train.label
         if followed { spoken += "，" + AppText.text("追蹤中") }
         return Button {

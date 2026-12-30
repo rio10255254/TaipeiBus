@@ -512,7 +512,7 @@ enum RouteTint {
         let metro = ["文湖線":"#b57a25", "板南線":"#0a59ae", "淡水信義線":"#d90023", "松山新店線":"#107547", "中和新蘆線":"#f5a818", "環狀線":"#fedb00", "三鶯線":"#47C1E1",
             "紅線":"#E20B65", "橘線":"#FAA73F", "環狀輕軌":"#5BA83B", "綠線":"#84BD00", "Red Line":"#E20B65", "Orange Line":"#FAA73F", "Circular Light Rail":"#5BA83B", "Green Line":"#84BD00",
             "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1",
-            "機場捷運普通車":"#8246AF", "機場捷運直達車":"#8246AF", "淡海輕軌":"#E63A1E", "安坑輕軌":"#9E925E", "貓空纜車":"#4E8A3C",
+            "機場捷運普通車":"#8246AF", "機場捷運直達車":"#8246AF", "淡海輕軌":"#E63A1E", "安坑輕軌":"#9E925E", "貓空纜車":"#4E8A3C", "旗津渡輪":"#0B6E99", "Cijin Ferry":"#0B6E99",
             "Airport MRT Commuter":"#8246AF", "Airport MRT Express":"#8246AF", "Danhai Light Rail":"#E63A1E", "Ankeng Light Rail":"#9E925E", "Maokong Gondola":"#4E8A3C"]
         if let color = metro[name] ?? train(name)?.color { return color }
         let value = name.trimmingCharacters(in: .whitespaces)

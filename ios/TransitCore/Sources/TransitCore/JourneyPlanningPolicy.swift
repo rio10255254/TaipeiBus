@@ -65,6 +65,10 @@ public struct JourneyChoice: Sendable {
     public let coach: Bool
     /// The line of that coach. The same coach reached by another feeder bus is hardly another choice.
     public let trunk: String?
+    /// The stops it goes between (`TransitTrip.corridorID`): another bus between the same ones is not another choice.
+    public let corridor: String?
+    /// Its last bus and where that is left (`TransitTrip.endingID`).
+    public let ending: String?
     /// Needs a car or taxi for a part of the way.
     public let drives: Bool
     /// A taxi taken by choice, where transit goes too: offered beside the others, and never what they are measured by.
@@ -74,7 +78,9 @@ public struct JourneyChoice: Sendable {
     public init(id: String, group: String, elapsed: Double, walking: Double, waiting: Double,
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
-                fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, drives: Bool = false, hailed: Bool = false, idle: Double = 0) {
+                fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, corridor: String? = nil, ending: String? = nil,
+                drives: Bool = false, hailed: Bool = false, idle: Double = 0) {
+        self.corridor = corridor; self.ending = ending
         self.coach = coach; self.trunk = trunk; self.drives = drives; self.hailed = hailed; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
@@ -191,7 +197,15 @@ public enum JourneyChoiceRanking {
     }
     /// Preserve meaningful time/effort/reliability tradeoffs across every travel mode.
     private static func transit(_ choices: [JourneyChoice]) -> [String] {
-        let ordered = choices.filter { $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }.sorted {
+        // One more bus has to be worth the change: it does not stand beside a simpler trip that takes no longer and asks for a
+        // few minutes more on foot. Least of all does riding a stop or two first only to meet the very bus of the simpler trip.
+        let ordered = choices.filter { a in
+            a.ending == nil || !choices.contains { b in
+                let same = b.ending == a.ending
+                return b.transfers < a.transfers && b.transitLed && !b.drives && b.rentals <= a.rentals && b.unknownWaits <= a.unknownWaits && b.expense <= a.expense &&
+                    b.elapsed <= a.elapsed + (same ? 60 : 0) && b.walking <= a.walking + (same ? 360 : 240)
+            }
+        }.filter { $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }.sorted {
             if $0.score != $1.score { return $0.score < $1.score }
             if $0.elapsed != $1.elapsed { return $0.elapsed < $1.elapsed }
             return $0.id < $1.id
@@ -226,9 +240,10 @@ public enum JourneyChoiceRanking {
         var result: [JourneyChoice] = []
         func append(_ choice: JourneyChoice?) {
             guard let choice, !result.contains(where: {
-                $0.id == choice.id || ($0.group == choice.group && abs($0.elapsed - choice.elapsed) <= 60 &&
-                    abs($0.walking - choice.walking) <= 120 && $0.rentals == choice.rentals &&
+                $0.id == choice.id || ($0.group == choice.group && abs($0.elapsed - choice.elapsed) <= 120 &&
+                    abs($0.walking - choice.walking) <= 300 && $0.rentals == choice.rentals &&
                     $0.unknownWaits == choice.unknownWaits && abs($0.supplyRisk - choice.supplyRisk) <= 30) ||
+                    ($0.corridor != nil && $0.corridor == choice.corridor && $0.rentals <= choice.rentals && $0.unknownWaits <= choice.unknownWaits) ||
                     ($0.trunk != nil && $0.trunk == choice.trunk && $0.rentals <= choice.rentals && $0.unknownWaits <= choice.unknownWaits &&
                     choice.transfers >= $0.transfers && choice.elapsed > $0.elapsed - 300 && choice.walking > $0.walking - 300)
             }) else { return }

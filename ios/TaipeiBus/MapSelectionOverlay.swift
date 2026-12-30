@@ -199,7 +199,7 @@ private struct MapContextLabelContent: View, Equatable {
                         }
                         HStack(spacing: 12) {
                             Button(action: showDetails) {
-                                Label(station.mode == .bus ? AppText.text("到站車輛") : AppText.text("下一班列車"), systemImage: station.mode == .bus ? "bus" : station.mode.symbol).font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
+                                Label(station.mode == .bus ? AppText.text("到站車輛") : AppText.text(station.mode == .ferry ? "下一班船" : "下一班列車"), systemImage: station.mode == .bus ? "bus" : station.mode.symbol).font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
                             }.buttonStyle(PhonePressStyle()).phoneGlass(in: Capsule()).accessibilityIdentifier("map-station-details")
                             Button { model.startStationWalk(station) } label: {
                                 Label(AppText.text("步行"), systemImage: "figure.walk").font(.caption.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 36)
