@@ -28,7 +28,7 @@ export function question(url: URL): Question | null {
   const filter = encodeURIComponent(`StopName/Zh_tw eq '${stop.replaceAll("'", "''")}'`);
   return {
     key: `bus:${city}:${stop}`, ttl: 45, read: arrivals,
-    path: `/api/basic/v2/Bus/EstimatedTimeOfArrival/${CITIES[city]}?$filter=${filter}&$select=RouteUID,SubRouteUID,Direction,StopSequence,EstimateTime,StopStatus,SrcUpdateTime,UpdateTime&$top=400&$format=JSON`,
+    path: `/api/basic/v2/Bus/EstimatedTimeOfArrival/${CITIES[city]}?$filter=${filter}&$select=RouteUID,SubRouteUID,Direction,StopSequence,EstimateTime,StopStatus,NextBusTime,SrcUpdateTime,UpdateTime&$top=400&$format=JSON`,
   };
 }
 
@@ -40,9 +40,13 @@ export function arrivals(rows: Record<string, unknown>[]): unknown[] {
     const route = text(row.RouteUID), status = Number(row.StopStatus ?? 0), seconds = row.EstimateTime;
     if (!route || ![0, 1].includes(Number(row.Direction))) return [];
     // 1 not yet left, 2 not stopping, 3 the last has gone, 4 no service today. One that has not left may have a time all the same.
-    const value = typeof seconds === 'number' && seconds >= 0 && seconds < 86_400 && status <= 1 ? Math.round(seconds) : status >= 1 && status <= 4 ? -status : null;
+    let value = typeof seconds === 'number' && seconds >= 0 && seconds < 86_400 && status <= 1 ? Math.round(seconds) : status >= 1 && status <= 4 ? -status : null;
+    const said = clock(row.SrcUpdateTime ?? row.DataTime ?? row.UpdateTime);
+    // Taichung, Kaohsiung and Taoyuan also say when the next one, not yet on the road, comes to this very stop.
+    const next = value === -1 && said > 0 ? clock(row.NextBusTime) - said : 0;
+    if (next > 0 && next < 86_400) value = next;
     if (value === null) return [];
-    return [[route, text(row.SubRouteUID) || route, Number(row.Direction), Number(row.StopSequence) || 0, value, clock(row.SrcUpdateTime ?? row.UpdateTime)]];
+    return [[route, text(row.SubRouteUID) || route, Number(row.Direction), Number(row.StopSequence) || 0, value, said]];
   });
 }
 

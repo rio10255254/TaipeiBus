@@ -34,6 +34,9 @@ Deno.test('arrivals become seconds or a status', () => {
   const row = { RouteUID: 'TXG1', SubRouteUID: 'TXG1', Direction: 0, StopSequence: 7, StopStatus: 0, EstimateTime: 125, SrcUpdateTime: '2026-12-30T12:00:00+08:00' };
   assertEquals(arrivals([row, { ...row, EstimateTime: undefined, StopStatus: 3 }, { ...row, StopStatus: 1, EstimateTime: 900 }, { ...row, StopStatus: 0, EstimateTime: null }, { ...row, Direction: 2 }]).map((r) => (r as number[])[4]), [125, -3, 900]);
   assertEquals((arrivals([row])[0] as number[])[5], 1_798_603_200);
+  // Not on the road yet, but the sign says when it comes; a time gone by says nothing.
+  const waiting = { ...row, StopStatus: 1, EstimateTime: undefined };
+  assertEquals(['2026-12-30T12:28:00+08:00', '2026-12-30T11:58:00+08:00', undefined].map((NextBusTime) => (arrivals([{ ...waiting, NextBusTime }])[0] as number[])[4]), [1_680, -1, -1]);
   assertEquals(trains([{ TrainNo: '123', StationID: '1000', TrainStationStatus: 2, DelayTime: 7, UpdateTime: 'x' }, { TrainNo: 'abc', DelayTime: 1 }, { TrainNo: '1', DelayTime: -3 }]), [['123', '1000', 2, 7, 0]]);
 });
 Deno.test('a kept answer costs nothing', async () => {
