@@ -73,7 +73,7 @@ public struct CompanionBus: Identifiable, Sendable {
                 }
             }
             guard live else {
-                let route = ride.route, service = route.servicePlans[ride.direction]?.service(at: date)
+                let route = ride.route, ride = metadata.timed(ride, at: date), service = route.servicePlans[ride.direction]?.service(at: date)
                 guard service?.rests != true, route.minimumServiceWait(direction: ride.direction, at: date, fullRouteSeconds: ride.fullRouteSeconds) < 600 else { return nil }
                 return CompanionBus(ride: ride, seconds: nil, live: false)
             }

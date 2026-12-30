@@ -2426,7 +2426,7 @@ final class JourneyPlannerModel: ObservableObject {
         guard let option = selected, let trip = option.trip, let index = trip.rides.firstIndex(where: { $0.id == current.id }),
               !started || boardingRideIndex.map({ $0 <= index }) == true,
               let metadata = lastMetadata, let origin, let destination else { return }
-        var rides = trip.rides; rides[index] = ride
+        var rides = trip.rides; rides[index] = metadata.timed(ride, at: clock(.now))
         var next = self.option(trip.replacingRides(rides), metadata: metadata, origin: origin, destination: destination)
         guard next.walks.count == option.walks.count else { return }
         next.walks = option.walks; next.walkIssue = option.walkIssue

@@ -79,15 +79,26 @@ extension TransitMetadata {
         return ScheduledArrival(kind: .every(headway), seconds: nil, at: nil)
     }
 
-    /// The ride from the first stop, at the pace the planner uses.
+    /// The ride from the first stop, by the rule the planner uses: the timetable's own times, else the city's pace.
     func secondsAlong(_ route: BusRoute, to stop: BusStop, at date: Date) -> Double {
         let stops = orderedStops(routeID: route.id, direction: stop.direction)
         guard let index = stops.firstIndex(where: { $0.id == stop.id }), index > 0 else { return 0 }
         let anchors = Dictionary((journey(routeID: route.id, direction: stop.direction)?.anchors ?? []).map { ($0.stop.id, $0.match.along) },
                                  uniquingKeysWith: { a, _ in a })
         let tuning = ForecastTuning.current
-        return (1...index).reduce(0) {
-            $0 + TravelTimeModel.cityPace(meters: TravelTimeModel.meters(from: stops[$1 - 1], to: stops[$1], along: anchors), route: route, tuning: tuning)
-        } * tuning.cityPaceFactor(at: date)
+        return (1...index).reduce(0) { sum, i in
+            sum + (TravelTimeModel.segment(route: route, meters: TravelTimeModel.meters(from: stops[i - 1], to: stops[i], along: anchors),
+                scheduled: TravelTimeModel.scheduled(from: stops[i - 1], to: stops[i]), pace: .city, travellingAt: date.addingTimeInterval(sum), tuning: tuning)?.seconds ?? 0)
+        }
+    }
+
+    /// A ride put together outside the planner, with what its waits are worked out from: how long the bus takes from
+    /// its first stop to this one, and over the whole route. Without them a bus seems to be here when it leaves there.
+    public func timed(_ ride: TransitRide, at date: Date) -> TransitRide {
+        guard ride.route.mode == .bus else { return ride }
+        var ride = ride
+        ride.boardingOffsetSeconds = secondsAlong(ride.route, to: ride.boarding, at: date)
+        if let last = orderedStops(routeID: ride.route.id, direction: ride.direction).last { ride.fullRouteSeconds = secondsAlong(ride.route, to: last, at: date) }
+        return ride
     }
 }

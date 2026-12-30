@@ -87,6 +87,14 @@ final class BundledCitiesTests: XCTestCase {
         // For a stop reached at ten past, the first named is the first to come after that.
         let later = CompanionBus.list(others, metadata: value, estimates: .init(), at: date.addingTimeInterval(600), live: false)
         XCTAssertEqual(later.first?.ride.route.name, CompanionBus.list(others, metadata: value, estimates: .init(), at: date, reach: 600).first?.ride.route.name)
+        // The trip that takes one of them boards it when the row says it comes, not when it leaves its first stop.
+        let clock = at("2026-12-30T10:10"), seconds = BusServiceWindow.secondsOfDay(at: clock)
+        for bus in later.prefix(5) {
+            let taken = value.timed(bus.ride, at: clock), wait = BoardingTime.wait(official: nil, readyAt: 0, buffer: 0,
+                service: taken.route.servicePlans[taken.direction]?.service(at: clock), secondsOfDay: seconds, boardingOffset: taken.boardingOffsetSeconds)
+            XCTAssertGreaterThan(taken.fullRouteSeconds, taken.boardingOffsetSeconds)
+            if let said = bus.seconds { XCTAssertEqual(wait.seconds, said, accuracy: 1, taken.route.name) }
+        }
         // Whichever is taken, the others include the one left.
         XCTAssertTrue(value.companions(of: others[0]).contains { $0.route.parentID == ride.route.parentID })
         func trip(_ ride: TransitRide) -> TransitTrip { TransitTrip(rides: [ride], accessDistance: 0, egressDistance: 0, transferDistance: 0, score: 0, rideSeconds: [600]) }
