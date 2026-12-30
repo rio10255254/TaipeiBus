@@ -163,21 +163,21 @@ actor ScheduleStore {
     private var board: (key: String, value: ScheduleBoard, complete: Bool, builtAt: Date)?
 
     /// `more` is true while the railways' trains are still to come: the metros do not wait for that download.
-    func running(metro: MetroNetwork, rail: RailNetwork, at date: Date) async -> (trains: [RunningTrain], more: Bool) {
+    func running(metro: MetroNetwork, rail: RailNetwork, at date: Date, news: [String: LiveTrainNews] = [:]) async -> (trains: [RunningTrain], more: Bool) {
         let early = BusServiceWindow.secondsOfDay(at: date) < 4 * 3_600, store = RailTimetableStore.shared
         let days = early ? [date.addingTimeInterval(-86_400), date] : [date]
         let key = await ([metro.generatedAt, String(metro.heightProfiles.count), String(rail.stations.count), String(store.revision)] + days.map { RailTimetable.day($0) }).joined(separator: "|")
         // Without the railways' timetable the metros still run; it is asked for again every few minutes.
-        if let board, board.key == key, board.complete || date.timeIntervalSince(board.builtAt) < 300 { return (board.value.running(at: date), false) }
+        if let board, board.key == key, board.complete || date.timeIntervalSince(board.builtAt) < 300 { return (board.value.running(at: date, news: news), false) }
         if board == nil, !rail.stations.isEmpty, !(await store.keeps(at: date)) {
             let value = ScheduleBoard(metro: metro, rail: rail, timetables: [], days: days)
             board = (key, value, false, .distantPast)
-            return (value.running(at: date), true)
+            return (value.running(at: date, news: news), true)
         }
         let tables = rail.stations.isEmpty ? [] : await store.tables(at: date)
         let value = ScheduleBoard(metro: metro, rail: rail, timetables: tables, days: days)
         board = (key, value, tables.contains { $0.day == RailTimetable.day(date) }, date)
-        return (value.running(at: date), false)
+        return (value.running(at: date, news: news), false)
     }
 }
 

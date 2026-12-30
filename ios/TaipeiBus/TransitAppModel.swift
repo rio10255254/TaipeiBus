@@ -387,7 +387,7 @@ final class TransitAppModel: ObservableObject {
                 target = now.addingTimeInterval(Double(seconds)); status = AppText.text("官方下一班列車")
             } else if let estimate = metroPlatformEstimate(ride, at: now) {
                 if estimate.entering { status = AppText.text("進站中") }
-                else { target = now.addingTimeInterval(estimate.seconds); status = AppText.text("依列車進站紀錄推估") }
+                else { target = now.addingTimeInterval(estimate.seconds); status = metroWaitSource(ride, at: now) }
             } else if let headway = metroHeadway(ride, at: now) {
                 target = now.addingTimeInterval(MetroNetwork.expectedWait(headway).typical); status = AppText.text("班距推估")
             } else { status = AppText.text("營運時間外") }
@@ -877,6 +877,65 @@ final class TransitAppModel: ObservableObject {
             if self.platformGeneration == token { self.platformTask = nil }
         }
     }
+    // MARK: The airport line, live
+    /// Taoyuan Metro says each minute where every train of its line is and how full. The trains on the map keep running by
+    /// their timetable; this tells how late each one is.
+    private var airportTracker: AirportLineTracker?
+    private var airportNews: [String: LiveTrainNews] = [:]
+    private var airportTask: Task<Void, Never>?
+    private var airportStations: [Coordinate] = []
+    /// Only for those near the line, or on their way with it.
+    private var needsAirportLine: Bool {
+        let line = AirportLineFeed.operatorID
+        guard scheduledTrains.contains(where: { $0.train.lineID.contains(line) }) else { return false }
+        if planner.selected?.rides.contains(where: { $0.route.id.contains(line) }) == true || selectedTrainID?.contains(line) == true { return true }
+        if airportStations.isEmpty { airportStations = metadata.metro.stations.filter { $0.operatorID == line }.map(\.coordinate) }
+        let places = [mapCenter, location.usableCoordinate].compactMap { $0 }
+        return airportStations.contains { station in places.contains { $0.distance(to: station) < 6_000 } }
+    }
+    private func pollAirportLineInBackground() {
+        guard runsLiveWork, airportTask == nil, needsAirportLine else { return }
+        let token = platformGeneration
+        airportTask = Task { [weak self] in
+            guard let self else { return }
+            let reports = await self.service.airportTrains()
+            if !Task.isCancelled, self.runsLiveWork, self.platformGeneration == token, let reports { self.placeAirportTrains(reports) }
+            self.airportTask = nil
+        }
+    }
+    private func placeAirportTrains(_ seen: [AirportTrainReport]) {
+        let now = ScheduleClock.now
+        var reports = seen
+#if DEBUG
+        // Pictures and interface checks at any hour: every train three minutes late, seen a minute ago.
+        if ProcessInfo.processInfo.arguments.contains("--preview-airport-live") {
+            reports = scheduledTrains.filter { $0.train.lineID.contains(AirportLineFeed.operatorID) }.compactMap { running in
+                var bare = running; bare.news = nil
+                guard let place = bare.position(at: now.addingTimeInterval(-240)), let from = AirportLineFeed.order(running.train.stops[place.previousIndex].stationID),
+                      let to = AirportLineFeed.order(running.train.stops[place.atPlatform ? place.previousIndex : place.nextIndex].stationID) else { return nil }
+                return AirportTrainReport(car: running.id, express: running.train.lineID.hasSuffix("AE"), direction: running.train.direction, from: from, to: to,
+                                          observedAt: now.addingTimeInterval(-60), crowding: [.roomy, .some, .busy, .roomy])
+            }
+        }
+#endif
+        var tracker = airportTracker ?? AirportLineTracker(network: metadata.metro)
+        tracker.ingest(reports, schedule: scheduledTrains.map(\.train).filter { $0.lineID.contains(AirportLineFeed.operatorID) }, at: now)
+        airportTracker = tracker
+        let news = tracker.news(after: airportNews, at: now)
+        guard news != airportNews else { return }
+        airportNews = news
+        scheduledTrains = scheduledTrains.map { var train = $0; train.news = news[train.id]; return train }
+    }
+    /// The next train of the airport line a rider can take, when it is one whose place is known.
+    func nextReportedTrain(routeID: String, direction: String, from: String, to: String?, at date: Date) -> (train: RunningTrain, seconds: Double)? {
+        guard !airportNews.isEmpty, let pattern = metadata.metro.pattern(routeID, direction: direction), pattern.lineID.contains(AirportLineFeed.operatorID),
+              let service = metadata.metro.combinedService(routeID: routeID, direction: direction, from: from, to: to, at: date) else { return nil }
+        return AirportLineTracker.next(from: from, to: to, lineIDs: [pattern.lineID], direction: direction, departures: service.departures, running: scheduledTrains, at: date)
+            .map { ($0.train, $0.date.timeIntervalSince(date)) }
+    }
+    func nextReportedTrain(_ ride: TransitRide, at date: Date) -> (train: RunningTrain, seconds: Double)? {
+        nextReportedTrain(routeID: ride.route.id, direction: ride.direction, from: ride.boarding.stationID, to: ride.alighting.stationID, at: date)
+    }
     private func updateEstimatedTrains(with sightings: [MetroPlatformEvent]?) {
         let now = Date()
         if let sightings { trainTracker.ingest(sightings, network: metadata.metro, at: now) } else { trainTracker.prune(network: metadata.metro, at: now) }
@@ -923,7 +982,7 @@ final class TransitAppModel: ObservableObject {
 #if DEBUG
                     if let self, self.scheduleSeconds["network"] == nil { self.scheduleSeconds["network"] = Date().timeIntervalSince(began) }
 #endif
-                    let found = await ScheduleStore.shared.running(metro: network.metro, rail: network.rail, at: ScheduleClock.now), running = found.trains
+                    let found = await ScheduleStore.shared.running(metro: network.metro, rail: network.rail, at: ScheduleClock.now, news: self?.airportNews ?? [:]), running = found.trains
                     more = found.more
                     guard !Task.isCancelled, let self else { return }
 #if DEBUG
@@ -935,7 +994,7 @@ final class TransitAppModel: ObservableObject {
                         if self.scheduledTrain(self.selectedTrainID) != nil, !running.contains(where: { $0.id == self.selectedTrainID }) {
                             self.selectedTrainID = nil; self.followingTrain = false
                         }
-                        self.scheduledTrains = running
+                        self.scheduledTrains = running.map { var train = $0; train.news = self.airportNews[train.id]; return train }
                     }
                 }
                 if more { continue }
@@ -954,7 +1013,7 @@ final class TransitAppModel: ObservableObject {
         return scheduledTrains.compactMap { running -> (RunningTrain, Date)? in
             let train = running.train
             guard train.lineID == pattern.lineID, train.direction == ride.direction,
-                  let next = train.departure(from: ride.boarding.stationID, at: date), train.calls(at: ride.alighting.stationID, after: next.index) else { return nil }
+                  let next = running.departure(from: ride.boarding.stationID, at: date), train.calls(at: ride.alighting.stationID, after: next.index) else { return nil }
             return (running, next.date)
         }.min { $0.1 < $1.1 }?.0
     }
@@ -1392,6 +1451,7 @@ final class TransitAppModel: ObservableObject {
                     let requestStartedAt = ProcessInfo.processInfo.systemUptime
                     async let rail = service.metroRealtime(network: metadata.metro)
                     pollPlatformInBackground()
+                    pollAirportLineInBackground()
                     pollBikesInBackground()
                     let result = await service.refresh(onPartial: { [weak self] value in await self?.receivePartialSnapshot(value) })
                     guard !Task.isCancelled else { return }
@@ -2278,6 +2338,10 @@ final class TransitAppModel: ObservableObject {
     /// headway an unseen earlier train is likely, so the caller falls back to the headway.
     private func sightingWait(routeID: String, direction: String, boardingStationID: String, alightingStationID: String?,
                               at date: Date, longestGap: Double) -> MetroPlatformEstimate? {
+        if let next = nextReportedTrain(routeID: routeID, direction: direction, from: boardingStationID, to: alightingStationID, at: date) {
+            let standing = next.train.position(at: ScheduleClock.now).map { $0.atPlatform && next.train.train.stops[$0.previousIndex].stationID == boardingStationID } == true
+            return MetroPlatformEstimate(seconds: next.seconds, entering: standing && next.seconds < 60, observedAt: next.train.news?.observedAt ?? date)
+        }
         if let tracked = nextTrackedTrain(routeID: routeID, direction: direction, boardingStationID: boardingStationID,
                                           alightingStationID: alightingStationID, at: date), tracked.seconds <= max(120, longestGap) {
             return MetroPlatformEstimate(seconds: tracked.seconds, entering: tracked.entering, observedAt: tracked.train.plan?.lastSeen ?? tracked.train.observedAt)
@@ -2315,6 +2379,7 @@ final class TransitAppModel: ObservableObject {
     func metroWaitSource(_ ride: TransitRide, at date: Date, brief: Bool = false) -> String {
         if ride.train != nil { return brief ? AppText.text("依時刻表") : AppText.text("時刻表時間，未含誤點") }
         if metroArrival(ride, at: date) != nil { return AppText.text("官方下一班列車") }
+        if nextReportedTrain(ride, at: date) != nil { return brief ? AppText.text("即時位置") : AppText.text("依列車即時位置推估") }
         if metroPlatformEstimate(ride, at: date) != nil { return brief ? AppText.text("進站推估") : AppText.text("依列車進站紀錄推估") }
         if timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date) != nil { return AppText.text("依時刻表") }
         // 「營運時間外」 is no estimate: nothing stands under it.

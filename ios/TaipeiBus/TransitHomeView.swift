@@ -2295,6 +2295,8 @@ private struct DataSourcesView: View {
             Section {
                 Text(AppText.text("捷運路線、出口與車程採用官方資料。即時列車資料未啟用時，候車標示為班距估計。"))
                 Link(AppText.text("捷運資料說明"),destination:URL(string:"https://www.metro.taipei/cp.aspx?n=BDEB860F2BE3E249")!)
+                Text(AppText.text("機場捷運的列車位置與車廂擁擠程度來自桃園捷運公司開放資料，約每分鐘更新，依政府資料開放授權條款使用；連不上時改用公告時刻。"))
+                Link(AppText.text("桃園捷運列車即時資訊"), destination: URL(string: "https://data.gov.tw/dataset/179391")!)
             } header: { SectionHeader(title: AppText.text("捷運"), symbol: "tram.fill", color: .red) }
             Section {
                 Text(AppText.text("高鐵時刻與票價來自交通部 TDX，台鐵時刻與票價來自臺灣鐵路公司開放資料，每天更新未來四週。顯示的是時刻表時間，未含誤點；搭乘前請以車站公告為準。"))

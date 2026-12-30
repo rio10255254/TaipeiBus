@@ -298,6 +298,26 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
             app.terminate()
         }
     }
+    /// The airport line says where its trains are: the card tells how late one runs and how full its cars are.
+    func testAnAirportTrainTellsItsDelayAndItsRoom() {
+        func map() -> [String: Any] {
+            guard let data = app.staticTexts["map-camera-state"].label.data(using: .utf8) else { return [:] }
+            return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
+        launch(["--test-map-controls", "--preview-camera", "25.0930,121.2650,12.0", "--preview-train-hour", "9", "--preview-airport-live"])
+        XCTAssertTrue(app.staticTexts["map-camera-state"].waitForExistence(timeout: 60))
+        let live = app.descendants(matching: .any)["map-train-live"].firstMatch, began = Date()
+        // The nearest train may be a train of another line: another one is tried until one of the airport's is found.
+        while !live.exists, Date().timeIntervalSince(began) < 150 {
+            let state = map()
+            guard let id = state["trainHitID"] as? String, id.contains("TYMC"), let x = state["trainHitX"] as? Double, let y = state["trainHitY"] as? Double else { sleep(3); continue }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+            _ = live.waitForExistence(timeout: 30)
+        }
+        XCTAssertTrue(live.exists, "\(map().filter { $0.key.lowercased().contains("train") })")
+        XCTAssertTrue(app.descendants(matching: .any)["train-crowding"].firstMatch.exists)
+        capture("rail-airport-live")
+    }
     private func openSteps() {
         let steps = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch
         XCTAssertTrue(steps.waitForExistence(timeout: 15))

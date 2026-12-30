@@ -1314,5 +1314,17 @@
   "先到": "Sooner",
   "改搭 %@": "Take %@ instead",
   "在 %@ 上車": "Board at %@",
-  "送出": "Send"
+  "送出": "Send",
+  "依列車即時位置推估": "Estimated from live train positions",
+  "即時位置 · 準點": "Live · On time",
+  "即時位置 · 晚約 %@ 分": "Live · About %@ min late",
+  "即時位置 · 早約 %@ 分": "Live · About %@ min early",
+  "寬鬆": "Roomy",
+  "普通": "Moderate",
+  "較擠": "Busy",
+  "很擠": "Packed",
+  "車廂擁擠程度：%@": "Car crowding: %@",
+  "機場捷運的列車位置與車廂擁擠程度來自桃園捷運公司開放資料，約每分鐘更新，依政府資料開放授權條款使用；連不上時改用公告時刻。": "Airport MRT train positions and car crowding come from Taoyuan Metro open data, updated about every minute, used under the Open Government Data License. When it cannot be reached, published times are used.",
+  "桃園捷運列車即時資訊": "Taoyuan Metro live train information",
+  "即時位置": "Live position"
 }

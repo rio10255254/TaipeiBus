@@ -75,9 +75,13 @@ public struct RunningTrain: Identifiable, Sendable {
     public let train: ScheduledTrain
     public var id: String { train.id }
     let legs: [TrackLeg]
+    /// Where its operator reports it, how far behind its times it runs.
+    public var news: LiveTrainNews?
+    /// Seconds of its service day by its own clock: a train three minutes late is where it should have been then.
+    private func clock(_ date: Date) -> Double { date.timeIntervalSince(train.midnight) - (news?.lag.value(at: date) ?? 0) }
 
     public func position(at date: Date) -> ScheduledPosition? {
-        let now = date.timeIntervalSince(train.midnight), stops = train.stops
+        let now = clock(date), stops = train.stops
         guard train.runs(at: now) else { return nil }
         // The last stop it has reached.
         var low = 0, high = stops.count
@@ -96,7 +100,7 @@ public struct RunningTrain: Identifiable, Sendable {
     }
     public func place(at date: Date) -> Place? {
         guard let position = position(at: date), !legs.isEmpty else { return nil }
-        let index = min(position.previousIndex, legs.count - 1), stops = train.stops, now = date.timeIntervalSince(train.midnight)
+        let index = min(position.previousIndex, legs.count - 1), stops = train.stops, now = clock(date)
         // At its last stop it stands at the end of the last leg, doors open.
         if position.nextIndex == position.previousIndex {
             return Place(leg: index, along: legs[index].length, speed: 0, doors: TrainPhysics.doors(sinceArrival: now - stops[position.previousIndex].arrival, untilDeparture: .infinity))
@@ -122,7 +126,8 @@ public struct RunningTrain: Identifiable, Sendable {
     public func pose(at date: Date, offset: Double = 0) -> VehiclePose? { place(at: date).map { pose($0, at: date, offset: offset) } }
     /// Its next departure from a station it has not left yet.
     public func departure(from stationID: String, at date: Date) -> (index: Int, date: Date)? {
-        train.departure(from: stationID, at: date)
+        let lag = news?.lag.value(at: date) ?? 0
+        return train.departure(from: stationID, at: date.addingTimeInterval(-lag)).map { ($0.index, $0.date.addingTimeInterval(lag)) }
     }
 }
 extension ScheduledTrain {
@@ -296,15 +301,17 @@ public final class ScheduleBoard: @unchecked Sendable {
                               direction: "", basis: .timetable, midnight: table.midnight, stops: stops)
     }
     /// The trains on the move at `date`, and those about to be within `ahead` seconds.
-    public func running(at date: Date, ahead: Double = 60) -> [RunningTrain] {
+    public func running(at date: Date, ahead: Double = 60, news: [String: LiveTrainNews] = [:]) -> [RunningTrain] {
         lock.lock(); defer { lock.unlock() }
         let wanted = trains.filter { train in
-            let now = date.timeIntervalSince(train.midnight); return train.runs(at: now) || train.runs(at: now + ahead)
+            let now = date.timeIntervalSince(train.midnight) - (news.isEmpty ? 0 : news[train.id]?.lag.value(at: date) ?? 0); return train.runs(at: now) || train.runs(at: now + ahead)
         }
         var result: [String: RunningTrain] = [:]
         for train in wanted { if let ready = laid[train.id] ?? lay(train) { result[train.id] = ready } }
         laid = result
-        return wanted.compactMap { result[$0.id] }
+        return wanted.compactMap { train in
+            var running = result[train.id]; running?.news = news[train.id]; return running
+        }
     }
     private func lay(_ train: ScheduledTrain) -> RunningTrain? {
         var legs: [TrackLeg] = []

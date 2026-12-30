@@ -46,6 +46,27 @@ actor TransitService {
             return events
         } catch { return nil }
     }
+    private var airportFetchedAt = Date.distantPast
+    private var airportBody: Data?
+    /// The airport line's trains, rewritten each minute: a few kilobytes. Nil when there is nothing new.
+    func airportTrains() async -> [AirportTrainReport]? {
+        guard Date().timeIntervalSince(airportFetchedAt) >= 25 else { return nil }
+        airportFetchedAt = Date()
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-airport-live") { return [] }
+#endif
+        var request = URLRequest(url: AirportLineFeed.url)
+        request.timeoutInterval = 8; request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (bytes, response) = try? await URLSession.shared.data(for: request), let http = response as? HTTPURLResponse,
+              http.statusCode == 200, bytes != airportBody else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        let server = http.value(forHTTPHeaderField: "Date").flatMap(formatter.date(from:))
+        guard let reports = try? AirportLineFeed.parse(bytes, serverDate: server, receivedAt: Date()) else { return nil }
+        airportBody = bytes
+        return reports
+    }
     private var bikeNetworkValue: BikeNetwork?
     private var checkedBundledBikes = false
     /// The bundled station list: names, addresses, coordinates and dock counts, which change

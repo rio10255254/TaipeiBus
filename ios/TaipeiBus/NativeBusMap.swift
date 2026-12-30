@@ -924,7 +924,7 @@ struct NativeBusMap: UIViewRepresentable {
         private var lastScheduleKey = ""
         private func updateScheduledTrains(network: MetroNetwork, focusKey: String, focusLines: Set<String>, own: String?) {
             let running = model.scheduledTrains, chosen = model.selectedTrainID
-            var hasher = Hasher(); for train in running { hasher.combine(train.id) }
+            var hasher = Hasher(); for train in running { hasher.combine(train.id); hasher.combine(train.news?.lag.to); hasher.combine(train.news?.lag.since) }
             let key = "\(hasher.finalize()):\(focusKey):\(own ?? ""):\(chosen ?? ""):\(model.selectedRouteID ?? ""):\(network.generatedAt):\(darkMode)"
             guard key != lastScheduleKey else { return }; lastScheduleKey = key
             // As with the live ones: a trip keeps its own train and the lines it rides, a line keeps its trains.

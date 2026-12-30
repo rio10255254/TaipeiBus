@@ -284,6 +284,12 @@ private struct ScheduledTrainLabel: View {
         if let station = model.railways.rail.station(id) { return station.localizedName }
         return model.railways.metro.station(id).map { AppLanguage.current == .english ? $0.englishName : $0.name } ?? ""
     }
+    /// 「準點」, or by how much it is not.
+    private static func punctuality(_ seconds: Double) -> String {
+        let minutes = Int((abs(seconds) / 60).rounded())
+        if minutes < 2 { return AppText.text("即時位置 · 準點") }
+        return seconds > 0 ? AppText.text("即時位置 · 晚約 %@ 分", minutes) : AppText.text("即時位置 · 早約 %@ 分", minutes)
+    }
     private var destination: String {
         let train = running.train
         // A circle line is told by the way round it runs.
@@ -330,12 +336,49 @@ private struct ScheduledTrainLabel: View {
                             Text(countdown).font(.subheadline).monospacedDigit().liveNumericText(countdown, countsDown: true)
                         }
                     }
-                    Text(train.kind != nil ? AppText.text("時刻表時間，未含誤點")
+                    if let news = running.news, news.fresh(at: ScheduleClock.now) {
+                        HStack(spacing: 8) {
+                            Label(Self.punctuality(news.lag.to), systemImage: "dot.radiowaves.left.and.right").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            CrowdingCars(cars: news.crowding)
+                        }.font(.caption2).accessibilityIdentifier("map-train-live")
+                    } else { Text(train.kind != nil ? AppText.text("時刻表時間，未含誤點")
                          : train.basis == .timetable ? AppText.text("依公告時刻推算，非即時位置") : AppText.text("依公告班距推算，非即時位置"))
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(.caption2).foregroundStyle(.secondary) }
                 }.mapLabelSurface().animation(reduceMotion ? nil : .smooth(duration: 0.3), value: stationIndex)
                 .accessibilityElement(children: .contain).accessibilityIdentifier("map-scheduled-train-label")
             }
+        }
+    }
+}
+
+/// How full each car is: a little train, its cars in the operator's colours and filled as far as they are full.
+struct CrowdingCars: View {
+    let cars: [CarCrowding]
+    var height = 11.0
+    private static func color(_ value: CarCrowding) -> Color {
+        switch value { case .roomy: .green; case .some: .yellow; case .busy: .orange; case .packed: .red }
+    }
+    private static func word(_ value: CarCrowding) -> String {
+        switch value { case .roomy: AppText.text("寬鬆"); case .some: AppText.text("普通"); case .busy: AppText.text("較擠"); case .packed: AppText.text("很擠") }
+    }
+    var body: some View {
+        if !cars.isEmpty {
+            HStack(spacing: 4) {
+                HStack(spacing: 1.5) {
+                    ForEach(cars.indices, id: \.self) { index in
+                        let shape = RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        shape.fill(Self.color(cars[index]).opacity(0.25)).frame(width: height * 1.7, height: height)
+                            .overlay(alignment: .bottom) { Self.color(cars[index]).frame(height: height * Double(cars[index].rawValue + 1) / 4) }
+                            .clipShape(shape).overlay { shape.stroke(Self.color(cars[index]), lineWidth: 1) }
+                    }
+                }
+                // Told in words by the fullest car, so that nobody has to know the colours.
+                if let fullest = cars.max(by: { $0.rawValue < $1.rawValue }) { Text(Self.word(fullest)).fixedSize() }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AppText.text("車廂擁擠程度：%@", cars.map(Self.word).joined(separator: AppLanguage.current == .english ? ", " : "、")))
+            .accessibilityIdentifier("train-crowding")
         }
     }
 }

@@ -3187,7 +3187,12 @@ struct MetroBoardingRows: View {
                             .accessibilityHint(model.isFollowingTrain(tracked.train.id) ? AppText.text("停止追蹤") : "")
                     }
                 } }
-                if showsSource, case let source = model.metroWaitSource(ride, at: date), !source.isEmpty { Text(source).liveFont(.caption).foregroundStyle(MapChrome.secondaryText) }
+                let crowding = model.nextReportedTrain(ride, at: date)?.train.news?.crowding ?? []
+                if showsSource || !crowding.isEmpty { HStack(spacing: 8) {
+                    if showsSource, case let source = model.metroWaitSource(ride, at: date), !source.isEmpty { Text(source).foregroundStyle(MapChrome.secondaryText) }
+                    Spacer(minLength: 4)
+                    CrowdingCars(cars: crowding)
+                }.liveFont(.caption) }
             } else {
                 ForEach(Array(arrivals.prefix(3).enumerated()), id: \.offset) { index, arrival in
                     // The first one is the banner's own; here it is only the button that follows it.
