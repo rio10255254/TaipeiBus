@@ -935,7 +935,7 @@ final class TransitAppModel: ObservableObject {
     private var railNews: [String: LiveTrainNews] = [:]
     @Published private(set) var railDelays: [String: RailDelay] = [:]
     private var railDelaysAt = Date.distantPast
-    private var cityTask: Task<Void, Never>?
+    private var cityLiveTask: Task<Void, Never>?
     /// Only what somebody is waiting for: the stop on screen, and the next ride of the trip.
     private var cityQuestions: [CityLiveQuestion] {
         var stops: [BusStop] = [], railway = selectedStation?.mode == .rail || selectedTrainID?.hasPrefix("rail:TRA") == true
@@ -952,11 +952,11 @@ final class TransitAppModel: ObservableObject {
         return Array(CityLiveQuestion.about(stops, metadata: metadata).prefix(2)) + (railway ? [.railway] : [])
     }
     private func pollCityLiveInBackground() {
-        guard runsLiveWork, cityTask == nil else { return }
+        guard runsLiveWork, cityLiveTask == nil else { return }
         let questions = cityQuestions
         guard !questions.isEmpty else { return }
         let token = platformGeneration
-        cityTask = Task { [weak self] in
+        cityLiveTask = Task { [weak self] in
             for question in questions {
 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--preview-city-live") { self?.previewCityLive(question); continue }
@@ -965,7 +965,7 @@ final class TransitAppModel: ObservableObject {
                 guard !Task.isCancelled, let self, self.runsLiveWork, self.platformGeneration == token else { break }
                 self.take(data, for: question)
             }
-            self?.cityTask = nil
+            self?.cityLiveTask = nil
         }
     }
     private func take(_ data: Data, for question: CityLiveQuestion) {
@@ -1486,7 +1486,7 @@ final class TransitAppModel: ObservableObject {
             updateTask?.cancel(); updateTask = nil; settingsTask?.cancel(); settingsTask = nil
             metadataTask?.cancel(); metadataTask = nil; metadataGeneration = UUID()
             platformTask?.cancel(); platformTask = nil; platformGeneration = UUID()
-            cityTask?.cancel(); cityTask = nil; bikeTask?.cancel(); bikeTask = nil; bikeGeneration = UUID()
+            cityLiveTask?.cancel(); cityLiveTask = nil; bikeTask?.cancel(); bikeTask = nil; bikeGeneration = UUID()
             scheduleTask?.cancel(); scheduleTask = nil
             return
         }
@@ -1568,7 +1568,7 @@ final class TransitAppModel: ObservableObject {
                         // The trip ended behind the Lock Screen: stop like a normal suspension.
                         location.setBackgroundNavigation(false)
                         platformTask?.cancel(); platformTask = nil; platformGeneration = UUID()
-                        cityTask?.cancel(); cityTask = nil; bikeTask?.cancel(); bikeTask = nil; bikeGeneration = UUID()
+                        cityLiveTask?.cancel(); cityLiveTask = nil; bikeTask?.cancel(); bikeTask = nil; bikeGeneration = UUID()
                         metadataTask?.cancel(); metadataTask = nil; metadataGeneration = UUID()
                         updateTask = nil; return
                     }
@@ -2539,7 +2539,7 @@ final class TransitAppModel: ObservableObject {
         let lower = max(1, Int((headway.lowerSeconds / 60).rounded())), upper = max(lower, Int((headway.upperSeconds / 60).rounded()))
         return lower == upper ? AppText.text("每 %@ 分一班", lower) : AppText.text("每 %@–%@ 分一班", lower, upper)
     }
-    enum MetroPositionSource { case official, sightings, schedule, timetable(delay: Int?) }
+    enum MetroPositionSource: Equatable { case official, sightings, schedule, timetable(delay: Int?) }
     func metroPositionLabel(_ source: MetroPositionSource, detailed: Bool) -> String {
         switch source {
         case .official: return detailed ? AppText.text("官方列車訊號 · 位置為估計") : AppText.text("官方列車訊號")
