@@ -6,7 +6,7 @@ on:
       operation:
         description: 'Check account, register App ID, upload, or finish an existing upload'
         type: choice
-        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-preview', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-rail-data', 'collect-rail-checks', 'collect-rail-north', 'collect-city-bus', 'collect-region-extras', 'watch-kaohsiung-bus', 'check-bike-feeds', 'publish-rail-timetables', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
+        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-preview', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-rail-data', 'collect-rail-checks', 'collect-rail-north', 'collect-city-bus', 'collect-region-extras', 'watch-kaohsiung-bus', 'check-live-arrivals', 'check-bike-feeds', 'publish-rail-timetables', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
         default: 'check-only'
       metro_endpoints:
         description: 'Optional bounded metro metadata endpoint subset'
@@ -60,7 +60,7 @@ env:
 
 jobs:
   release:
-    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-rail-data' && inputs.operation != 'collect-rail-checks' && inputs.operation != 'collect-rail-north' && inputs.operation != 'collect-city-bus' && inputs.operation != 'collect-region-extras' && inputs.operation != 'watch-kaohsiung-bus' && inputs.operation != 'check-bike-feeds' && inputs.operation != 'publish-rail-timetables' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
+    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-rail-data' && inputs.operation != 'collect-rail-checks' && inputs.operation != 'collect-rail-north' && inputs.operation != 'collect-city-bus' && inputs.operation != 'collect-region-extras' && inputs.operation != 'watch-kaohsiung-bus' && inputs.operation != 'check-live-arrivals' && inputs.operation != 'check-bike-feeds' && inputs.operation != 'publish-rail-timetables' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -458,6 +458,21 @@ jobs:
           path: ${{ runner.temp }}/extras
           if-no-files-found: ignore
           retention-days: 30
+
+  # What the live relay reads from TDX, asked once for each kind of question: six calls. Nothing is deployed.
+  live-arrivals-check:
+    if: inputs.operation == 'check-live-arrivals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno run --no-lock --allow-net=tdx.transportdata.tw --allow-env=TDX_CLIENT_ID,TDX_CLIENT_SECRET --config supabase/functions/live/deno.json supabase/functions/live/check.ts
 
   # The departures Kaohsiung's signs announce through one day, about 160 calls; no positions.
   watch-kaohsiung-bus:
