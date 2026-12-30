@@ -34,9 +34,18 @@ def read(url, headers=None, data=None):
 def authorize():
     payload = urllib.parse.urlencode({'grant_type': 'client_credentials', 'client_id': os.environ['TDX_CLIENT_ID'],
                                       'client_secret': os.environ['TDX_CLIENT_SECRET']}).encode()
-    token = json.loads(read(BASE + '/auth/realms/TDXConnect/protocol/openid-connect/token',
-                            {'Content-Type': 'application/x-www-form-urlencoded'}, payload))['access_token']
-    return {'Authorization': 'Bearer ' + token, 'Accept-Encoding': 'gzip'}
+    for attempt in range(3):
+        try:
+            token = json.loads(read(BASE + '/auth/realms/TDXConnect/protocol/openid-connect/token',
+                                    {'Content-Type': 'application/x-www-form-urlencoded'}, payload))['access_token']
+            return {'Authorization': 'Bearer ' + token, 'Accept-Encoding': 'gzip'}
+        except urllib.error.HTTPError as error:
+            # Only the two fields that say why; the answer to a refused sign-in holds no key.
+            try: why = json.loads(error.read(4096)); why = {key: str(why.get(key, ''))[:200] for key in ('error', 'error_description')}
+            except (ValueError, AttributeError): why = {}
+            print('sign-in refused', error.code, why, flush=True)
+            if attempt == 2: raise
+        time.sleep(20)
 
 
 def ask(path, headers): return read(f'{BASE}/api/basic/{path}?%24format=JSON', headers)
