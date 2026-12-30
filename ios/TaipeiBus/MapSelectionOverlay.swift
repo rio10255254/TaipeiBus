@@ -338,10 +338,12 @@ private struct ScheduledTrainLabel: View {
                     }
                     if let news = running.news, news.fresh(at: ScheduleClock.now) {
                         HStack(spacing: 8) {
-                            Label(train.kind != nil ? TransitAppModel.trainNote(delay: max(0, Int(news.lag.to / 60))) : Self.punctuality(news.lag.to), systemImage: "dot.radiowaves.left.and.right").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+                            let note = train.kind != nil ? TransitAppModel.trainNote(delay: max(0, Int(news.lag.to / 60))) : Self.punctuality(news.lag.to)
+                            Label(note, systemImage: "dot.radiowaves.left.and.right").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+                                .accessibilityElement(children: .ignore).accessibilityLabel(note).accessibilityIdentifier("map-train-live")
                             Spacer(minLength: 4)
                             CrowdingCars(cars: news.crowding)
-                        }.font(.caption2).accessibilityIdentifier("map-train-live")
+                        }.font(.caption2)
                     } else { Text(train.kind != nil ? AppText.text("時刻表時間，未含誤點")
                          : train.basis == .timetable ? AppText.text("依公告時刻推算，非即時位置") : AppText.text("依公告班距推算，非即時位置"))
                         .font(.caption2).foregroundStyle(.secondary) }
