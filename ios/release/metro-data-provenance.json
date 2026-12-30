@@ -41,7 +41,8 @@
     "https://tdx.transportdata.tw/api-service/swagger",
     "https://data.taipei/dataset/detail?id=513e97fe-6a98-4a0d-b7dc-11122c8638d4",
     "https://data.taipei/dataset/detail?id=782c2b71-8f5a-4575-9bf2-e86999be2863",
-    "https://www.hackrail.tw/info/dataguide"
+    "https://www.hackrail.tw/info/dataguide",
+    "https://data.gov.tw/dataset/131737"
   ],
   "collectionRuns": [
     37665089435,
@@ -49,5 +50,6 @@
     37668310116
   ],
   "dwellSemantics": "TDX StopTime is FromStationID dwell; terminal boarding and final alighting dwell are excluded",
-  "profilePriority": "TRTC published effective-20260830 directed pair, then official TDX pair/reverse where not published"
+  "profilePriority": "TRTC published effective-20260830 directed pair, then official TDX pair/reverse where not published",
+  "taipeiStationTimetables": "Every departure of the red, green, blue and orange lines, from the operator's station timetables (add-taipei-metro-times.py); patterns R-4 and BL-3 are cut from the whole lines for the services that turn back at Beitou and Kunyang. Brown and yellow keep their headways."
 }

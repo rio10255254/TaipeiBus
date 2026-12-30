@@ -542,9 +542,16 @@ public struct MultimodalPlanner: Sendable {
             let key = "\(index):\(from):\(to ?? -1):\(Int(ready / 60))"
             if let value = railCache[key] { return value }
             let pattern = patterns[index]
-            let value = metadata.metro.combinedService(routeID: pattern.route.id, direction: pattern.direction,
-                from: pattern.stops[from].stationID, to: to.map { pattern.stops[$0].stationID },
-                at: date.addingTimeInterval(ready)) ?? .init()
+            let moment = date.addingTimeInterval(ready)
+            var value = metadata.metro.combinedService(routeID: pattern.route.id, direction: pattern.direction,
+                from: pattern.stops[from].stationID, to: to.map { pattern.stops[$0].stationID }, at: moment) ?? .init()
+            // Of the hundreds of trains of three days, a wait looks at the next few.
+            if value.departures.count > 40 {
+                let now = Int(BusServiceWindow.secondsOfDay(at: moment) / 60), next = value.departures.filter { $0 >= now - 2 }.prefix(20)
+                // Counted from the midnight before setting out, as every wait of this search is.
+                let later = Int((TaipeiClock.midnight(moment).timeIntervalSince(TaipeiClock.midnight(date)) / 60).rounded())
+                if !next.isEmpty { value.departures = next.map { $0 + later } }
+            }
             railCache[key] = value; return value
         }
         // Bike transfers are street connections in the same search, not a later rewrite

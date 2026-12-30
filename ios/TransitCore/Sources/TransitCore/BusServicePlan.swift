@@ -57,6 +57,12 @@ public struct BusDayService: Sendable {
         guard since <= ahead(last, first), since > (atStop ? 60 : max(0, offset) * 1.33 + 900) else { return nil }
         return ahead(time, first)
     }
+    /// Whether another train follows within a quarter of an hour of the one met at this platform: then just missing it
+    /// costs minutes, and a change needs no more margin than the walk to the doors.
+    func followedSoon(secondsOfDay time: Double) -> Bool {
+        guard atStop, let next = departures.firstIndex(where: { Double($0 * 60) >= time }), next + 1 < departures.count else { return false }
+        return departures[next + 1] - departures[next] <= 15 && Double(departures[next] * 60) - time <= 900
+    }
     /// 「例假日停駛」, 「假日及寒、暑假停駛」 or 「平常日停駛」 as a remark of its own. One about a detour or a single
     /// stop (「繞駛芳蘭路例假日停駛」) says nothing about the route.
     public static func rests(_ notes: [String], holiday: Bool) -> Bool {
@@ -190,6 +196,7 @@ public enum BoardingTime {
             let today = service.departures.map { Double($0 * 60) + (service.atStop ? 0 : boardingOffset) - secondsOfDay }
             let times = service.atStop ? today : today.map { $0 - 86_400 } + today + today.map { $0 + 86_400 }
             // The bus that is about to leave without the rider is one of these; the next one is the one after it.
+            let safe = service.followedSoon(secondsOfDay: secondsOfDay + ready) ? min(safe, ready + 60) : safe
             let gone = missed ? times.min { abs($0 - Double(official!)) < abs($1 - Double(official!)) } : nil
             if let arrival = times.first(where: { $0 >= safe && $0 > (gone ?? -.infinity) }) {
                 let wait = arrival - ready

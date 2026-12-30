@@ -102,6 +102,17 @@ public struct MetroNetwork: Codable, Sendable {
     private var timetables: [MetroTimetable]? = nil
     /// Departures by station and direction, unpacked once: the days they run and their minutes.
     private var departures: [String: [(patternID: String?, days: [(weekdays: Set<Int>, holiday: Bool, minutes: [Int])])]] = [:]
+    /// A platform's trains of several services in one list, put together once: a search asks for the same few thousands of times.
+    private final class Merged: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lists: [String: [Int]] = [:]
+        func list(_ key: String, _ make: () -> [Int]) -> [Int] {
+            lock.lock(); defer { lock.unlock() }
+            if let known = lists[key] { return known }
+            let value = make(); lists[key] = value; return value
+        }
+    }
+    private var merged = Merged()
     /// For each line, those that run on its track as well: the airport line's express and ordinary trains.
     private var companions: [String: Set<String>] = [:]
     /// These lines and any others on their track.
@@ -195,8 +206,9 @@ public struct MetroNetwork: Codable, Sendable {
     public func departures(stationID: String, direction: String, patterns: Set<String>? = nil, serviceDay day: Date) -> [Int] {
         guard let tables = departures[stationID + "|" + direction]?.filter({ Self.wanted($0.patternID, patterns) }), !tables.isEmpty else { return [] }
         let weekday = RailTimetable.calendar.component(.weekday, from: day) - 1, holiday = TransitServiceCalendar.isHoliday(day) && !(weekday == 0 || weekday == 6)
-        let found = tables.compactMap { table in ((holiday ? table.days.first { $0.holiday } : nil) ?? table.days.first { $0.weekdays.contains(weekday) })?.minutes }
-        return found.count == 1 ? found[0] : Array(Set(found.joined())).sorted()
+        func own() -> [[Int]] { tables.compactMap { table in ((holiday ? table.days.first { $0.holiday } : nil) ?? table.days.first { $0.weekdays.contains(weekday) })?.minutes } }
+        if tables.count == 1 { return own().first ?? [] }
+        return merged.list("\(stationID)|\(direction)|\(weekday)|\(holiday)|\(tables.map { $0.patternID ?? "" })") { Array(Set(own().joined())).sorted() }
     }
     public func station(_ id: String) -> MetroStation? {
         guard let station = stations.first(where: { $0.id == id }) else { return nil }
@@ -360,7 +372,14 @@ public struct MetroNetwork: Codable, Sendable {
         let open = first <= last ? t >= first && t <= last : t >= first || t <= last
         guard hasTimetable(stationID: stationID, direction: direction, patterns: [patternID]) else { return open }
         // A train at 23:23 is one to wait for at 23:20, though it is the first of its kind.
-        return departures(stationID: stationID, direction: direction, patterns: [patternID], at: date).contains { (t...(t + (open ? 5_400 : 1_800))).contains(Double($0 * 60)) }
+        // Yesterday's last trains and tomorrow's first are near only around midnight.
+        let near = t...(t + (open ? 5_400 : 1_800))
+        return (t < 14_400 ? [0, -1] : near.upperBound > 86_400 ? [0, 1] : [0]).contains { offset in
+            guard let day = offset == 0 ? date : RailTimetable.calendar.date(byAdding: .day, value: offset, to: date) else { return false }
+            let list = departures(stationID: stationID, direction: direction, patterns: [patternID], serviceDay: day), shift = offset * 1_440
+            let next = list.partitioningIndex { Double(($0 + shift) * 60) >= near.lowerBound }
+            return next < list.count && Double((list[next] + shift) * 60) <= near.upperBound
+        }
     }
     /// How riders tell the other cities' lines from Taipei's of the same colour: 「高捷紅線」, 「中捷綠線」.
     private static let cityNames = ["KRTC": "高捷", "KLRT": "高雄", "TMRT": "中捷", "TYMC": "機捷"]
@@ -425,5 +444,14 @@ public struct MetroNetwork: Codable, Sendable {
             }
         }
         metadata.buildIndexes()
+    }
+}
+
+private extension Array {
+    /// The first index whose element meets a condition that holds from some point of the ordered list on.
+    func partitioningIndex(where meets: (Element) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high { let middle = (low + high) / 2; if meets(self[middle]) { high = middle } else { low = middle + 1 } }
+        return low
     }
 }

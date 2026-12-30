@@ -103,11 +103,13 @@ public enum TripRanking {
             // rider gets there, and adding the whole delay too made every trip with a transfer look slower than it is.
             var ready = index > 0 && upper - lower > 120 ? upper : elapsed
             var result = boarding(readyAt: ready)
+            var followed = false
             if ready > elapsed, (arrival ?? -1) < 0 {
                 // By day a rare bus that the usual run catches is what the trip is for, not the one of tomorrow; the last
                 // one at night is not to be counted on.
                 let usual = boarding(readyAt: elapsed), delay = result.seconds + ready - usual.seconds - elapsed
-                if result.evidence != .timetable || delay <= 900 || (delay > longWait && !Night.late(at: date.addingTimeInterval(elapsed))) { ready = elapsed; result = usual }
+                followed = result.evidence == .timetable && services.indices.contains(index) && services[index]?.followedSoon(secondsOfDay: timeOfDay + elapsed) == true
+                if result.evidence != .timetable || followed || delay <= 900 || (delay > longWait && !Night.late(at: date.addingTimeInterval(elapsed))) { ready = elapsed; result = usual }
             }
             if index == 0 && result.missedNext { missed = true }
             if result.isEstimated { unknown += 1 }
@@ -122,6 +124,12 @@ public enum TripRanking {
                 lower = ready + result.lowerSeconds + ride; upper = ready + result.upperSeconds + ride
                 // Catching that departure absorbs how early or late the earlier rides ran.
                 spread = rideSpread
+            } else if followed {
+                // Early or late, the rider is on the train met then: the trains themselves run to the minute.
+                spread += rideSpread
+                elapsed = ready + result.seconds + ride
+                lower = beforeLower + boarding(readyAt: beforeLower).seconds + ride
+                upper = beforeUpper + boarding(readyAt: beforeUpper).seconds + 60 + ride
             } else if result.evidence == .timetable || result.missedNext {
                 spread += rideSpread
                 elapsed = ready + result.seconds + ride
