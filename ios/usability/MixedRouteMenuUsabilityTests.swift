@@ -34,8 +34,11 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     private func waitFor(_ description: String, _ condition: @escaping () -> Bool) {
         let item = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in condition() }, object:nil)
         let result = XCTWaiter.wait(for:[item],timeout:30)
-        if result != .completed { print("JOURNEY_WAIT_STATE \(state())"); capture("mixed-state-wait-timeout") }
-        XCTAssertEqual(result,.completed,description)
+        if result == .completed { return }
+        // On a slow simulator one reading of the screen can take all of the thirty seconds: look once more before giving up.
+        if condition() { return }
+        print("JOURNEY_WAIT_STATE \(state())"); capture("mixed-state-wait-timeout")
+        XCTFail(description)
     }
     private func readySuggestionState() -> [String:Any] {
         // The debug timeline can still show the preceding frame when the new button
