@@ -110,15 +110,24 @@ final class BusSchedulesTests: XCTestCase {
 
     func testTheCitysFilesAreReadWithTheOthers() throws {
         func feed(_ rows: String) -> Data { Data(#"{"EssentialInfo":{"UpdateTime":"2026/12/25 21:43:31"},"BusInfo":[\#(rows)]}"#.utf8) }
+        func planned(_ time: String, _ day: String, _ status: String) -> String {
+            #"{"stopTimes":{"stopTime":[{"stopSequence":1,"departureTime":"\#(time)"}]},"specialDays":{"specialDay":[{"dates":{"date":["\#(day)"]},"serviceStatus":"\#(status)"}]}}"#
+        }
         var city = try FeedDecoder.metadata(sources: [(source: "tpe", feeds: [
             "GetRoute": feed(#"{"Id":10001,"pathAttributeId":100011,"nameZh":"1","pathAttributeName":"1","departureZh":"甲","destinationZh":"乙"}"#),
             "GetStop": feed(#"{"Id":1,"routeId":10001,"nameZh":"甲","goBack":"0","seqNo":1,"latitude":"25.04","longitude":"121.5","stopLocationId":1},{"Id":2,"routeId":10001,"nameZh":"乙","goBack":"0","seqNo":2,"latitude":"25.04","longitude":"121.52","stopLocationId":2}"#),
             "GetPathDetail": feed(#"{"pathAttributeId":100011,"stopId":1,"sequenceNo":1},{"pathAttributeId":100011,"stopId":2,"sequenceNo":2}"#),
             "GetTimeTable": feed(#"{"Id":1,"PathAttributeId":100011,"DateType":"0","DateValue":"2","DepartureTime":"0810","IsLastBus":"0"},{"Id":2,"PathAttributeId":100011,"DateType":"1","DateValue":"20250101","DepartureTime":"0900","IsLastBus":"0"}"#),
+            "GetSpecTimeTable": Data(#"{"specificTimeTables":{"specificTimeTable":[{"subRouteID":"100011","direction":"null","timeTables":{"timeTable":[\#(planned("06:00", "2026-12-31", "1")),\#(planned("23:50", "2026-12-31", "1")),\#(planned("09:00", "2026-12-31", "2")),\#(planned("07:30", "2027-01-05", "1"))]}}]}}"#.utf8),
             "GetSemiTimeTable": Data("broken".utf8)])])
         city.applySchedules()
         let plan = try XCTUnwrap(city.routes["100011"]?.servicePlans["0"])
         XCTAssertEqual(plan.service(at: date("2026-12-28T08:00")).departures, [490])
         XCTAssertTrue(plan.service(at: date("2026-12-29T08:00")).rests)
+        // The dates with a plan of their own, and only those; its last bus is still under way after midnight.
+        XCTAssertEqual(plan.service(at: date("2026-12-31T08:00")).departures, [360, 1_430])
+        XCTAssertEqual(plan.service(at: date("2027-01-05T07:00")).departures, [450])
+        XCTAssertTrue(plan.service(at: date("2027-01-01T00:20")).departures.contains(1_430))
+        XCTAssertTrue(plan.service(at: date("2027-01-01T08:00")).rests)
     }
 }

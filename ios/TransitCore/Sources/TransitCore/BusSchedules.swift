@@ -3,6 +3,7 @@ import Foundation
 /// When Taipei's and New Taipei's buses leave their terminal, from the cities' own GetTimeTable (departures) and
 /// GetSemiTimeTable (headways by time of day), refreshed with their other files.
 /// GetRoute gives the first and last bus of a route; seven routes in ten say nothing there about the ones between.
+/// Beside them GetSpecTimeTable has the next days' departures of some two hundred routes, one by one.
 /// The planner took eight minutes for those, when half of them take over twenty to come (2026-12-23 07:46, 14,400 stops).
 /// With the departures, the same stops were predicted to about four minutes on the way out.
 public struct BusSchedules: Sendable {
@@ -37,6 +38,9 @@ public struct BusSchedules: Sendable {
             return service
         }
     }
+    /// What Taipei's operators have planned for the next few days, bus by bus (GetSpecTimeTable, rewritten daily). The
+    /// trunk routes publish only headways otherwise. Every departure of the day is in it, so it stands for that day alone.
+    private(set) var dated: [String: [Int: Set<Int>]] = [:]
     /// A variant's days from Sunday. A day left empty has no service.
     private(set) var variants: [String: [Day]] = [:]
     public init() {}
@@ -65,7 +69,32 @@ public struct BusSchedules: Sendable {
             edit(row) { if !$0.bands.contains(band) { $0.bands.append(band) } }
         }
     }
+    init(dated tables: [[String: Any]]) {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX"); format.timeZone = TimeZone(identifier: "Asia/Taipei"); format.dateFormat = "yyyy-MM-dd"
+        var days: [String: Int?] = [:]
+        func number(_ text: String) -> Int? {
+            if let known = days[text] { return known }
+            let value = format.date(from: text).map(TaipeiClock.dayNumber); days[text] = value; return value
+        }
+        for table in tables {
+            let id = FeedDecoder.text(table["subRouteID"])
+            // The times are of the terminal the way out starts from, as in the other two files.
+            guard !id.isEmpty, FeedDecoder.text(table["direction"]) != "1",
+                  let trips = (table["timeTables"] as? [String: Any])?["timeTable"] as? [[String: Any]] else { continue }
+            for trip in trips {
+                guard let stop = ((trip["stopTimes"] as? [String: Any])?["stopTime"] as? [[String: Any]])?.first,
+                      let minute = Self.minute(FeedDecoder.text(stop["departureTime"]).replacingOccurrences(of: ":", with: "")),
+                      let special = (trip["specialDays"] as? [String: Any])?["specialDay"] as? [[String: Any]] else { continue }
+                // Status 1 is a bus that runs.
+                for entry in special where FeedDecoder.text(entry["serviceStatus"]) == "1" {
+                    for day in (entry["dates"] as? [String: Any])?["date"] as? [String] ?? [] { if let day = number(day) { dated[id, default: [:]][day, default: []].insert(minute % 1_440) } }
+                }
+            }
+        }
+    }
     mutating func add(_ other: BusSchedules) {
+        dated.merge(other.dated) { a, _ in a }
         for (id, days) in other.variants {
             guard let own = variants[id] else { variants[id] = days; continue }
             variants[id] = zip(own, days).map { a, b in Day(departures: a.departures.union(b.departures), bands: a.bands + b.bands) }
@@ -83,7 +112,11 @@ extension TransitMetadata {
         let noon = ISO8601DateFormatter().date(from: "2026-12-23T12:00:00+08:00")!
         for (id, days) in schedules.variants {
             guard let route = routes[id], route.mode == .bus else { continue }
-            func plan(_ approach: Double) -> BusServicePlan { BusServicePlan(week: days.map { $0.service(approach: approach) }) }
+            func plan(_ approach: Double) -> BusServicePlan {
+                var plan = BusServicePlan(week: days.map { $0.service(approach: approach) })
+                plan.dated = (schedules.dated[id] ?? [:]).mapValues { BusSchedules.Day(departures: $0).service(approach: approach) }
+                return plan
+            }
             let out = orderedStops(routeID: id, direction: "0")
             let own = out.isEmpty ? "1" : "0"
             routes[id]?.servicePlans[own] = plan(0)

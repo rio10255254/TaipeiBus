@@ -93,6 +93,8 @@ public struct BusServicePlan: Sendable {
     public var holiday: BusDayService
     /// Every day of the week from Sunday, when they are published one by one. A public holiday runs as a Sunday.
     public private(set) var week: [BusDayService] = []
+    /// Single dates whose own departures are published, by the number of the day.
+    var dated: [Int: BusDayService] = [:]
     init(week: [BusDayService]) {
         precondition(week.count == 7)
         weekday = week[3]; holiday = week[0]; self.week = week
@@ -104,6 +106,7 @@ public struct BusServicePlan: Sendable {
         guard !week.isEmpty else { return TransitServiceCalendar.isHoliday(date) ? holiday : weekday }
         let seconds = Int(date.timeIntervalSince1970.rounded(.down)) + 28_800, minute = seconds % 86_400 / 60
         func service(on date: Date, _ day: Int) -> BusDayService {
+            if let own = dated[day] { return own }
             // 1 January 1970 was a Thursday.
             let index = (day + 4) % 7
             return week[(1...5).contains(index) && TransitServiceCalendar.isHoliday(date) ? 0 : index]

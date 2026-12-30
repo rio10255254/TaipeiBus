@@ -34,7 +34,8 @@ public enum FeedDecoder {
         if bytes.starts(with: [0xef, 0xbb, 0xbf]) { bytes.removeFirst(3) }
         let root = try JSONSerialization.jsonObject(with: bytes)
         if let array = root as? [[String: Any]] { return (array, nil) }
-        guard let object = root as? [String: Any], let rows = object["BusInfo"] as? [[String: Any]] else {
+        guard let object = root as? [String: Any], let rows = object["BusInfo"] as? [[String: Any]]
+                ?? (object["specificTimeTables"] as? [String: Any])?["specificTimeTable"] as? [[String: Any]] else {
             throw FeedError.invalid("公開來源")
         }
         let essential = object["EssentialInfo"] as? [String: Any]
@@ -132,7 +133,7 @@ public enum FeedDecoder {
             case "GetStop": metadata.stops = part.stops; metadata.stations = part.stations
             case "GetPathDetail": metadata.paths = part.paths
             case "GetBusShape": metadata.lines = part.lines; metadata.directionalLines = part.directionalLines
-            case "GetTimeTable", "GetSemiTimeTable": metadata.schedules.add(part.schedules)
+            case "GetTimeTable", "GetSemiTimeTable", "GetSpecTimeTable": metadata.schedules.add(part.schedules)
             default: break
             }
         }
@@ -262,6 +263,7 @@ public enum FeedDecoder {
             }
         case "GetTimeTable": metadata.schedules = BusSchedules(departures: rows)
         case "GetSemiTimeTable": metadata.schedules = BusSchedules(headways: rows)
+        case "GetSpecTimeTable": metadata.schedules = BusSchedules(dated: rows)
         case "GetBusShape":
             for row in rows {
                 guard let line = RouteLine.parse(wkt: text(row["wkt"])) else { continue }

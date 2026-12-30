@@ -265,6 +265,9 @@ actor TransitService {
         await withCheckedContinuation { done in cityQueue.addOperation { done.resume(returning: work()) } }
     }
     private static let timetableNames = ["GetTimeTable", "GetSemiTimeTable"]
+    /// Taipei's planned departures of the next days: only online, and only Taipei has them.
+    private static let datedName = "GetSpecTimeTable"
+    private func feedNames(_ source: TransitSource) -> [String] { Self.metadataNames + (source == busSources.first ? [Self.datedName] : []) }
     private static let essentialNames: Set<String> = ["GetRoute", "GetStop", "GetPathDetail"]
     func railways() -> TransitMetadata {
         var result = TransitMetadata(); installMetro(in: &result); return result
@@ -282,7 +285,7 @@ actor TransitService {
     func cachedMetadata() -> TransitMetadata? {
         func recent(_ source: TransitSource) -> [String: Data]? {
             var feeds: [String: Data] = [:]
-            for name in Self.metadataNames {
+            for name in feedNames(source) {
                 let file = cacheFile(name, source)
                 guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
                       let modified = attributes[.modificationDate] as? Date,
@@ -323,13 +326,13 @@ actor TransitService {
         // Independent metadata requests; failure of shapes does not disable station arrivals.
         await withTaskGroup(of: (String, String, Data?, String?).self) { group in
             for source in busSources {
-                for name in Self.metadataNames {
+                for name in feedNames(source) {
                     group.addTask { await self.metadataFeed(name, source: source, force: force) }
                 }
             }
             for await (source, name, data, notice) in group {
                 if let data { feeds[source, default: [:]][name] = data }
-                if let notice, !Self.timetableNames.contains(notice) { notices.append(notice) }
+                if let notice, !Self.timetableNames.contains(notice), notice != Self.datedName { notices.append(notice) }
             }
         }
         try Task.checkCancellation()
