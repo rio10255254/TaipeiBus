@@ -149,7 +149,7 @@ public enum MetroSchedule {
 
     public static func trains(network: MetroNetwork, day: Date, operators: Set<String>) -> [ScheduledTrain] {
         let midnight = RailTimetable.calendar.startOfDay(for: day)
-        return network.lines.filter { operators.contains($0.operatorID) && $0.mode != .gondola }.flatMap { line -> [ScheduledTrain] in
+        return network.lines.filter { operators.contains($0.operatorID) && $0.mode != .gondola && $0.mode != .ferry }.flatMap { line -> [ScheduledTrain] in
             ["0", "1"].flatMap { direction -> [ScheduledTrain] in
                 let patterns = network.patterns.filter { $0.lineID == line.id && $0.direction == direction }
                 guard let main = patterns.max(by: { $0.stationIDs.count < $1.stationIDs.count }) else { return [] }

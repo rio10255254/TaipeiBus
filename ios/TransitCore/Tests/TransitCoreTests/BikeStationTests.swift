@@ -82,9 +82,22 @@ final class BikeStationTests: XCTestCase {
         XCTAssertEqual(dock.observedAt, FeedDecoder.taipeiDate("2026/12/25 23:50:05"))
         XCTAssertThrowsError(try BikeAvailability(data: Data(#"{"success":false,"code":500}"#.utf8), network: network, at: now))
         // Its file is asked for only where it is of use.
-        XCTAssertEqual(RegionCatalog.shared.bikes.map(\.id), ["bike-tpe", "bike-ntpc", "bike-tyn"])
+        XCTAssertEqual(RegionCatalog.shared.bikes.map(\.id), ["bike-tpe", "bike-ntpc", "bike-tyn", "bike-txg", "bike-khh"])
         XCTAssertTrue(RegionCatalog.shared.bikes(around: [.taipei]).isEmpty)
         XCTAssertEqual(RegionCatalog.shared.bikes(around: [Coordinate(latitude: 24.9537, longitude: 121.2256)]).map(\.id), ["bike-tyn"])
+    }
+
+    func testTaichungsAndKaohsiungsRowsAreReadHoweverTheyAreWrapped() throws {
+        let now = FeedDecoder.taipeiDate("2026/12/30 08:01:00")!
+        let network = BikeNetwork(stations: [BikeStation(id: "501201001", name: "捷運美麗島站(10號出口)", district: "", coordinate: Coordinate(latitude: 22.63213, longitude: 120.30212), capacity: 23)])
+        let row = #"{"sna":"YouBike2.0_捷運美麗島站(10號出口)","sno":"501201001","tot":"23","sbi":"9","mday":"20261230075402","bemp":"13","act":"1","sbi_detail":{"yb2":"9","eyb":"0"}}"#
+        for json in [row.asRows, #"{"retCode":1,"retVal":\#(row.asRows)}"#, #"{"contentType":"application/json","data":{"retCode":1,"retVal":\#(row.asRows)}}"#,
+                     #"{"success":true,"data":\#(row.asRows)}"#, #"{"retCode":1,"retVal":{"501201001":\#(row)}}"#] {
+            let dock = try XCTUnwrap(BikeAvailability(data: Data(json.utf8), network: network, at: now).dock("501201001"), json)
+            XCTAssertEqual([dock.rentable, dock.returnable, dock.capacity], [9, 13, 23])
+        }
+        XCTAssertEqual(RegionCatalog.shared.bikes(around: [Coordinate(latitude: 22.6313, longitude: 120.302)]).map(\.id), ["bike-khh"])
+        XCTAssertEqual(RegionCatalog.shared.bikes(around: [Coordinate(latitude: 24.137, longitude: 120.685)]).map(\.id), ["bike-txg"])
     }
 
     func testMalformedStationFilesAreRejectedInsteadOfPartlyLoaded() throws {
@@ -194,3 +207,5 @@ final class BikeStationTests: XCTestCase {
         print("BIKE_CITY_DECODE stations=\(network.stations.count) seconds=\(elapsed)")
     }
 }
+
+private extension String { var asRows: String { "[" + self + "]" } }

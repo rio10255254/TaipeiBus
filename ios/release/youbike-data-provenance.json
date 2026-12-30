@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "collectedAt": "2026-12-25T15:53:00Z",
+  "collectedAt": "2026-12-30T00:03:11Z",
   "feeds": [
     {
       "source": "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
@@ -16,11 +16,21 @@
       "source": "https://opendata.tycg.gov.tw/api/dataset/5ca2bfc7-9ace-4719-88ae-4034b9a5a55c/resource/08274d61-edbe-419d-8fcc-7a643831283d/download",
       "sha256": "432ba76cb305e04dc7f97d347bf269bf465d1b22d9528681d10555b150046506",
       "stations": 767
+    },
+    {
+      "source": "https://tdx.transportdata.tw/api/basic/v2/Bike/Station/City/Taichung",
+      "sha256": "48551443180cbac6a6abeed36eb44722b3e3b191d340a0251620e6b9a069f0ee",
+      "stations": 1868
+    },
+    {
+      "source": "https://tdx.transportdata.tw/api/basic/v2/Bike/Station/City/Kaohsiung",
+      "sha256": "dad9cac7ee6e21ddac0650ce12190f3906294de7bbb1a8119c7e6b2de558d03f",
+      "stations": 1535
     }
   ],
   "license": "Open Government Data License 1.0",
-  "outputSha256": "1a3ded17b456eaa79d1c8bb2d82caab9011c512fc6c7d42e70afbc9e39518698",
-  "stations": 4247,
-  "skipped": 0,
+  "outputSha256": "1766338514ef03b41bd47fdc31e11743d59e0d1b12c1d2e264b58eda0fe7a799",
+  "stations": 7650,
+  "skipped": 10,
   "note": "Static fields only; live bike and dock counts are never bundled."
 }

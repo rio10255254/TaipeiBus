@@ -1,13 +1,13 @@
 import Foundation
 
 public enum TransportMode: String, Codable, Sendable {
-    case bus, metro, lightRail, gondola, train, highSpeed
-    /// 捷運, 輕軌 and 貓空纜車: a frequent service one simply walks onto.
-    public var isMetro: Bool { self == .metro || self == .lightRail || self == .gondola }
+    case bus, metro, lightRail, gondola, ferry, train, highSpeed
+    /// 捷運, 輕軌, 貓空纜車 and 旗津渡輪: a frequent service one simply walks onto.
+    public var isMetro: Bool { self == .metro || self == .lightRail || self == .gondola || self == .ferry }
     /// 台鐵 and 高鐵: one particular train of the timetable.
     public var isTrain: Bool { self == .train || self == .highSpeed }
     /// The SF Symbol of the vehicle.
-    public var symbol: String { self == .bus ? "bus.fill" : isTrain ? "train.side.front.car" : self == .gondola ? "cablecar.fill" : "tram.fill" }
+    public var symbol: String { self == .bus ? "bus.fill" : isTrain ? "train.side.front.car" : self == .gondola ? "cablecar.fill" : self == .ferry ? "ferry.fill" : "tram.fill" }
 }
 
 public struct BusRoute: Identifiable, Sendable {
@@ -181,6 +181,8 @@ public struct TransitMetadata: Sendable {
     public var stations: [String: Station] = [:]
     public var paths: [String: [StopReference]] = [:]
     public var providers: [String: String] = [:]
+    /// Each timetabled city's bus fares, by its source.
+    var cityFares: [String: CityBusFares] = [:]
     public var englishProviders: [String: String] = [:]
     public var lines: [String: RouteLine] = [:]
     public var directionalLines: [String: RouteLine] = [:]
@@ -220,7 +222,7 @@ public struct TransitMetadata: Sendable {
             target.merge(values) { current, _ in current }
         }
         add(other.routes, to: &routes); add(other.paths, to: &paths); schedules.add(other.schedules)
-        add(other.providers, to: &providers); add(other.englishProviders, to: &englishProviders)
+        add(other.cityFares, to: &cityFares); add(other.providers, to: &providers); add(other.englishProviders, to: &englishProviders)
         add(other.lines, to: &lines); add(other.directionalLines, to: &directionalLines)
         let added = Set(other.stops.keys.filter { stops[$0] == nil })
         add(other.stops, to: &stops)

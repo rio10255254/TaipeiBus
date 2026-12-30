@@ -114,7 +114,8 @@
         "txg",
         "cha",
         "nan",
-        "thbc"
+        "thbc",
+        "bike-txg"
       ]
     },
     {
@@ -154,7 +155,8 @@
       "sources": [
         "khh",
         "pif",
-        "thbk"
+        "thbk",
+        "bike-khh"
       ]
     },
     {
@@ -589,6 +591,20 @@
       "kind": "bike",
       "feed": "https://opendata.tycg.gov.tw/api/dataset/5ca2bfc7-9ace-4719-88ae-4034b9a5a55c/resource/08274d61-edbe-419d-8fcc-7a643831283d/download",
       "refreshSeconds": 180
+    },
+    {
+      "id": "bike-txg",
+      "name": "臺中市 YouBike 2.0",
+      "kind": "bike",
+      "feed": "https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=bf0fee92-9980-418c-a095-2eacf2eb49f6",
+      "refreshSeconds": 120
+    },
+    {
+      "id": "bike-khh",
+      "name": "高雄市 YouBike 2.0",
+      "kind": "bike",
+      "feed": "https://openapi.kcg.gov.tw/Api/Service/Get/b4dd9c40-9027-4125-8666-06bef1756092",
+      "refreshSeconds": 120
     }
   ]
 }

@@ -67,6 +67,8 @@ actor TransitService {
     private struct BikeFeed {
         var fetchedAt = Date.distantPast
         var retryAt = Date.distantPast
+        /// Failures in a row: a city whose file cannot be reached is asked less and less often, so it never holds up the others.
+        var failures = 0
         var tag: String?
         var packet: BikeAvailability?
         var request: Task<Void, Never>?
@@ -124,19 +126,21 @@ actor TransitService {
         bikeFeeds[source.id]?.request = nil
     }
     private func fetchBikeAvailability(_ source: TransitSource, network: BikeNetwork) async {
-        bikeFeeds[source.id, default: BikeFeed()].retryAt = bikeNow().addingTimeInterval(10)
+        let failures = bikeFeeds[source.id]?.failures ?? 0
+        bikeFeeds[source.id, default: BikeFeed()].retryAt = bikeNow().addingTimeInterval(min(300, 10 * pow(2, Double(max(0, failures - 1)))))
+        bikeFeeds[source.id]?.failures = min(8, failures + 1)
         var request = URLRequest(url: source.feed)
         request.timeoutInterval = 12; request.cachePolicy = .reloadIgnoringLocalCacheData
         if let tag = bikeFeeds[source.id]?.tag, bikeFeeds[source.id]?.packet != nil { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
         do {
             let (bytes, response) = try await bikeSession.data(for: request)
             guard let http = response as? HTTPURLResponse else { return }
-            if http.statusCode == 304 { bikeFeeds[source.id]?.fetchedAt = bikeNow(); return }
+            if http.statusCode == 304 { bikeFeeds[source.id]?.fetchedAt = bikeNow(); bikeFeeds[source.id]?.failures = 0; return }
             guard http.statusCode == 200 else { return }
             let received = bikeNow()
             let packet = try BikeAvailability(data: bytes, network: network, at: received)
             bikeFeeds[source.id]?.tag = http.value(forHTTPHeaderField: "ETag")
-            bikeFeeds[source.id]?.packet = packet; bikeFeeds[source.id]?.fetchedAt = received
+            bikeFeeds[source.id]?.packet = packet; bikeFeeds[source.id]?.fetchedAt = received; bikeFeeds[source.id]?.failures = 0
             try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
             let file = bikeCacheFile(source)
             if (try? bytes.write(to: file, options: .atomic)) != nil {
@@ -218,7 +222,7 @@ actor TransitService {
         for city in missing where cityLoads[city.id] == nil {
             cityLoads[city.id] = Task {
                 await Self.offPool {
-                    let feeds = Self.bundledFeeds(folder: "BusMetadata/" + city.id)
+                    let feeds = Self.bundledFeeds(folder: "BusMetadata/" + city.id, names: Self.metadataNames + ["GetFare"])
                     return try? FeedDecoder.metadata(sources: [(source: city.id, feeds: feeds)])
                 }
             }

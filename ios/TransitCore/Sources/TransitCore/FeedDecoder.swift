@@ -89,6 +89,7 @@ public enum FeedDecoder {
             do {
                 var part = try parts[index].get()
                 for id in part.routes.keys { part.routes[id]?.source = entry.source }
+                if let fares = part.cityFares.removeValue(forKey: "") { part.cityFares[entry.source] = fares }
                 if index == 0 { metadata = part } else { metadata.absorb(part) }
             } catch { if index == 0 { throw error } }
         }
@@ -125,6 +126,7 @@ public enum FeedDecoder {
                 continue
             }
             switch name {
+            case "GetFare": metadata.cityFares = part.cityFares
             case "GetProvider": metadata.providers = part.providers; metadata.englishProviders = part.englishProviders
             case "GetRoute": metadata.routes = part.routes
             case "GetStop": metadata.stops = part.stops; metadata.stations = part.stations
@@ -142,6 +144,8 @@ public enum FeedDecoder {
     private static func feed(_ name: String, _ data: Data) throws -> TransitMetadata {
         var metadata = TransitMetadata()
         let required = name == "GetRoute" || name == "GetStop"
+        // Fares are a table of their own, not rows.
+        if name == "GetFare" { metadata.cityFares[""] = try JSONDecoder().decode(CityBusFares.self, from: data); return metadata }
         let (rows, _) = try rows(data)
         guard !rows.isEmpty else { if required { throw FeedError.invalid(name) }; return metadata }
         switch name {

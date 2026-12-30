@@ -47,7 +47,7 @@ struct TaxiCall {
         case .lightRail: system = "輕軌"
         case .gondola: system = "貓空纜車"
         case .highSpeed: system = "高鐵"
-        case .train, .bus: system = ""
+        case .train, .bus, .ferry: system = ""
         }
         let name = (stop.name.hasPrefix(system) ? "" : system) + stop.name + (stop.name.hasSuffix("站") ? "" : "站")
         return exit.map { name + " " + $0 + " 號出口" } ?? name

@@ -278,7 +278,7 @@ public struct MetroNetwork: Codable, Sendable {
         guard !near.isEmpty else { return [] }
         // A line opens with its first train of the day; one that runs only in the afternoon or late at night opens nothing.
         var opening: [String: Int] = [:]
-        for pattern in patterns where line(pattern.lineID)?.mode != .gondola {
+        for pattern in patterns where ![.gondola, .ferry].contains(line(pattern.lineID)?.mode) {
             for id in pattern.stationIDs.dropLast() where near.contains(id) {
                 guard let window = boardingWindow(routeID: pattern.id, direction: pattern.direction, stationID: id) else { continue }
                 opening[pattern.lineID] = min(opening[pattern.lineID] ?? .max, window.firstMinute)

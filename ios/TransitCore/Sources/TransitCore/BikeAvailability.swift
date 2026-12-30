@@ -60,8 +60,15 @@ public struct BikeAvailability: Sendable, Equatable {
         var bytes = data
         if bytes.starts(with: [0xef, 0xbb, 0xbf]) { bytes.removeFirst(3) }
         // Taoyuan wraps its rows, which otherwise read like Taipei's first ones: {"retVal": [{"sno", "sbi", "bemp", "tot", "mday"}]}.
+        // Taichung and Kaohsiung publish the same rows, in one more wrapper or keyed by station.
+        func rows(_ value: Any, depth: Int = 0) -> [[String: Any]]? {
+            if let rows = value as? [[String: Any]] { return rows.first?["sno"] == nil ? nil : rows }
+            guard depth < 3, let wrapper = value as? [String: Any] else { return nil }
+            if (wrapper.first?.value as? [String: Any])?["sno"] != nil { return wrapper.values.compactMap { $0 as? [String: Any] } }
+            return wrapper.values.lazy.compactMap { rows($0, depth: depth + 1) }.first
+        }
         let value = try JSONSerialization.jsonObject(with: bytes)
-        guard let rows = value as? [[String: Any]] ?? (value as? [String: Any])?["retVal"] as? [[String: Any]],
+        guard let rows = rows(value),
               !rows.isEmpty, rows.count <= 20_000 else { throw FeedError.invalid("YouBike 即時資料") }
         var result: [String: BikeDock] = [:]
         // Most stations share the same few timestamp strings. Parse each once using one

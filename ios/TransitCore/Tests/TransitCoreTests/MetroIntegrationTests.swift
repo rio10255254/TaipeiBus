@@ -20,11 +20,11 @@ final class MetroIntegrationTests: XCTestCase {
     func testActualOfficialNetworkIsCompleteAndSearchable() throws {
         let metro = try network(); var metadata = TransitMetadata(); metro.attach(to: &metadata)
         let taipei = metro.stations.filter { ["TRTC", "NTMC"].contains($0.operatorID) }
-        XCTAssertEqual(metro.lines.count, 16); XCTAssertEqual(metro.stations.count, 292)
+        XCTAssertEqual(metro.lines.count, 17); XCTAssertEqual(metro.stations.count, 294)
         XCTAssertEqual(taipei.count, 148); XCTAssertEqual(taipei.flatMap(\.exits).count, 486)
         XCTAssertTrue(metadata.stationSearch.search("BR19", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
         XCTAssertTrue(metadata.stationSearch.search("Neihu", near: .taipei).contains { $0.mode == .metro && $0.name == "內湖" })
-        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,16)
+        XCTAssertEqual(metadata.routeCatalog.search("mrt").count,17)
         XCTAssertEqual(metadata.routeCatalog.search("Brown Line").first?.route.lineCode,"BR")
         XCTAssertEqual(metadata.routeCatalog.search("紅線").first?.route.lineCode,"R")
         for pattern in metro.patterns {

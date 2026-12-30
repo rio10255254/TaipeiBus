@@ -97,7 +97,8 @@ public enum BikeRouting {
             let access = from.distance(to: pickup.station.coordinate)
             for (d, dropoff) in dropoffs.enumerated() where dropoff.station.id != pickup.station.id {
                 let straight = pickup.station.coordinate.distance(to: dropoff.station.coordinate)
-                guard straight >= preferences.bikeMinimumRideMeters, straight <= preferences.bikeMaximumRideMeters else { continue }
+                guard straight >= preferences.bikeMinimumRideMeters, straight <= preferences.bikeMaximumRideMeters,
+                      !OpenWater.lies(between: pickup.station.coordinate, and: dropoff.station.coordinate) else { continue }
                 let egress = egresses[d]
                 // Two detours around the direct line are a walk with extra steps, not a shortcut.
                 guard access + straight + egress <= direct * 1.6 + 600 else { continue }

@@ -222,7 +222,7 @@ public struct TripPlanner: Sendable {
             var cycling: [(id: String, distance: Double)] = []
             for station in stations.values {
                 let distance = station.coordinate.distance(to: point)
-                if distance <= maximumWalk { matches.append((station.id, distance)) }
+                if distance <= maximumWalk, !OpenWater.lies(between: station.coordinate, and: point) { matches.append((station.id, distance)) }
                 else if connections[station.id] != nil { cycling.append((station.id, distance)) }
             }
             cycling.sort {

@@ -1,4 +1,4 @@
-"""Bundled YouBike 2.0 station list for the cities whose live counts need no key (Taipei, New Taipei, Taoyuan).
+"""Bundled YouBike 2.0 station list for the cities whose live counts need no key (Taipei, New Taipei, Taoyuan, Taichung, Kaohsiung).
 
 Each city's public immediate feed carries both the static station record (name, address,
 coordinate, dock count) and the live counts. Only the static half is bundled; the app reads
@@ -8,8 +8,11 @@ wraps its rows in `retVal`.
 
 Python 3.13 refuses New Taipei's certificate chain (its CA certificates carry no key identifier,
 which phones and curl do not require). Save each feed with curl and pass the copies with --input.
+
+Taichung's and Kaohsiung's files answer in Taiwan only, so their stations come from TDX, which publishes the same list
+(collect-region-extras.py): `--tdx <directory>` adds them to the list already in --out, leaving its other stations as they are.
 """
-import argparse, datetime, hashlib, json, urllib.request
+import argparse, datetime, gzip, hashlib, json, re, urllib.request
 from pathlib import Path
 
 import service_area
@@ -37,8 +40,10 @@ def main():
     parser.add_argument('--provenance', type=Path)
     parser.add_argument('--input', type=Path, action='append', default=[],
                         help='A saved copy of each feed, in the order of Regions/regions.json, instead of the network')
+    parser.add_argument('--tdx', type=Path, help='A directory of collect-region-extras.py: adds the cities in TDX to --out')
     args = parser.parse_args()
-    feeds = service_area.sources('bike')
+    if args.tdx: return add_tdx(args)
+    feeds = [feed for feed in service_area.sources('bike') if feed['id'] not in TDX]
     if args.input and len(args.input) != len(feeds): raise ValueError('One saved copy per YouBike feed')
     stations, skipped, records = {}, 0, []
     for index, feed in enumerate(feeds):
@@ -73,6 +78,34 @@ def main():
             'skipped': skipped,
             'note': 'Static fields only; live bike and dock counts are never bundled.',
         }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+
+TDX = {'bike-txg': 'Taichung', 'bike-khh': 'Kaohsiung'}
+
+
+def add_tdx(args):
+    network, record = json.loads(args.out.read_text(encoding='utf-8')), json.loads(args.provenance.read_text(encoding='utf-8'))
+    stations, skipped = {}, 0
+    for source, city in TDX.items():
+        raw = gzip.decompress((args.tdx / f'bike-{city}.json.gz').read_bytes()); before = len(stations)
+        rows = []
+        for row in json.loads(raw):
+            address = str(row['StationAddress'].get('Zh_tw') or '').strip()
+            district = re.match(r'(?:臺中市|台中市|高雄市)?(\w{1,3}區)', address)
+            rows.append({'sno': row['StationID'], 'sna': row['StationName'].get('Zh_tw'), 'snaen': row['StationName'].get('En'), 'ar': address,
+                         'aren': row['StationAddress'].get('En'), 'sarea': district and district[1], 'lat': row['StationPosition']['PositionLat'],
+                         'lng': row['StationPosition']['PositionLon'], 'tot': row['BikesCapacity']})
+        skipped += collect(rows, stations)
+        if len(stations) - before < 500: raise ValueError('YouBike station count too low: ' + city)
+        record['feeds'] = [feed for feed in record['feeds'] if not feed['source'].endswith('/' + city)] + [
+            {'source': 'https://tdx.transportdata.tw/api/basic/v2/Bike/Station/City/' + city, 'sha256': hashlib.sha256(raw).hexdigest(), 'stations': len(stations) - before}]
+    network['stations'] = sorted([s for s in network['stations'] if s['id'] not in stations] + list(stations.values()), key=lambda s: s['id'])
+    network['source'] = 'Taipei, New Taipei, Taoyuan, Taichung and Kaohsiung YouBike 2.0 open data'
+    text = json.dumps(network, ensure_ascii=False, separators=(',', ':')); args.out.write_text(text, encoding='utf-8')
+    record.update(collectedAt=datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z'),
+                  outputSha256=hashlib.sha256(text.encode()).hexdigest(), stations=len(network['stations']), skipped=record['skipped'] + skipped)
+    args.provenance.write_text(json.dumps(record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print('stations', len(network['stations']), 'skipped', skipped, 'bytes', len(text.encode()))
 
 
 def collect(rows, stations):

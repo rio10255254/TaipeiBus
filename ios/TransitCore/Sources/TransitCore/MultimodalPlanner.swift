@@ -232,8 +232,9 @@ public struct MultimodalPlanner: Sendable {
         let maximumWalk = maximumWalk * 1.4
         func street(_ stop: BusStop, _ place: Coordinate) -> Double {
             let direct = stop.coordinate.distance(to: place)
-            guard stop.mode != .bus, direct <= maximumWalk + 600 else { return direct }
-            return (metadata.metro.nearestExit(stationID: stop.stationID, to: place)?.coordinate ?? stop.coordinate).distance(to: place)
+            guard direct <= maximumWalk + 600 else { return direct }
+            guard stop.mode != .bus else { return stop.coordinate.distanceOnFoot(to: place) }
+            return (metadata.metro.nearestExit(stationID: stop.stationID, to: place)?.coordinate ?? stop.coordinate).distanceOnFoot(to: place)
         }
         func add(_ value: Reach, to pool: inout [Reach], keeping limit: Int) {
             if pool.contains(where: { $0.elapsed <= value.elapsed && $0.cost <= value.cost }) { return }
@@ -497,7 +498,7 @@ public struct MultimodalPlanner: Sendable {
         var previous: [String: [Label]] = [:]
         for (id, stop) in stationStops {
             let distance = streetDistance(stop, to: origin)
-            if distance <= maximumWalk {
+            if distance <= maximumWalk, !OpenWater.lies(between: stop.coordinate, and: origin) {
                 let walking = distance * 1.25 / 1.2 + (stop.mode != .bus ? 120 : 0)
                 let label = Label(segments: [], access: distance, distances: [], transferSeconds: [], elapsed: walking,
                     walking: walking, cost: walking * (preferences.walkingWeight + 0.35), lastStation: id, hasRail: false, family: "")
@@ -840,7 +841,7 @@ public struct MultimodalPlanner: Sendable {
             for (id, labels) in arrived {
                 guard let stop = stationStops[id] else { continue }
                 let egress = streetDistance(stop, to: destination)
-                if egress <= maximumWalk {
+                if egress <= maximumWalk, !OpenWater.lies(between: stop.coordinate, and: destination) {
                     for label in labels where label.hasRail || !label.bikes.isEmpty {
                         let finalAccess = stop.mode != .bus ? 90.0 : 0
                         candidates.append(Candidate(label:label,egress:egress,score:label.cost + (egress * 1.25 / 1.2 + finalAccess) * (preferences.walkingWeight + 0.35), supplyRisk: label.supplyRisk))

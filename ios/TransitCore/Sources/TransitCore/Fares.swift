@@ -105,7 +105,7 @@ public struct FareTable: Sendable {
     /// when the route has no official fare; `located` is false when a zone's stops were not found.
     public func busFare(_ ride: TransitRide, metadata: TransitMetadata, fareClass: FareClass = .adult) -> (price: Int, located: Bool)? {
         guard let route = bus[ride.route.parentID] ?? bus[ride.route.id], busFares.indices.contains(route.fare),
-              let price = busFares[route.fare][fareClass.rawValue] else { return nil }
+              let price = busFares[route.fare][fareClass.rawValue] else { return cityBusFare(ride, metadata: metadata, fareClass: fareClass) }
         if route.free { return (0, true) }
         let zones = route.zones.filter { $0.count == 5 && $0[0] == ride.direction }
         guard !zones.isEmpty else { return (price, true) }
@@ -120,6 +120,20 @@ public struct FareTable: Sendable {
             if from < min(a, b), to > max(a, b) { sections += 1 }
         }
         return (price * sections, located)
+    }
+
+    /// The other cities charge by distance, so TDX gives a price for the two stops. Half fare is half of it, rounded up.
+    /// Kaohsiung's students pay NT$10 a section with a card (since 2026-03-01, when a section became NT$15). Taichung's table is
+    /// empty: its bureau names what the card is charged on boarding, NT$15 or half fare NT$11, and more beyond the base distance.
+    private func cityBusFare(_ ride: TransitRide, metadata: TransitMetadata, fareClass: FareClass) -> (price: Int, located: Bool)? {
+        let half = [.child, .elderly, .disabled].contains(fareClass)
+        func place(_ stop: BusStop) -> Int { stop.id.split(separator: ":").last.flatMap { Int($0) } ?? 0 }
+        guard let found = metadata.cityFares[ride.route.source]?.price(route: ride.route.id, direction: ride.direction, from: place(ride.boarding), to: place(ride.alighting)) else {
+            return ride.route.source == "txg" ? (half ? 11 : 15, false) : nil
+        }
+        if half { return ((found.price + 1) / 2, found.exact) }
+        if fareClass == .student, ride.route.source == "khh", [15, 30].contains(found.price) { return (found.price / 15 * 10, found.exact) }
+        return (found.price, found.exact)
     }
 
     /// Whether a TPASS 基北北桃 pass covers a metro ride: Taipei Metro, New Taipei Metro with its light rails, and the airport line,
@@ -165,8 +179,10 @@ public struct FareTable: Sendable {
             } else if pass, ride.route.mode == .bus, Self.passSources.contains(ride.route.source) {
                 units.append((.bus, 0, true, index, index)); index += 1
             } else if ride.route.mode == .bus, let fare = busFare(ride, metadata: metadata, fareClass: fareClass) {
-                // Every route in the table is a Taipei or New Taipei city bus, which the pass covers.
-                units.append(pass ? (.bus, 0, true, index, index) : (.bus, fare.price, fare.located, index, index)); index += 1
+                // Every route in the table is a Taipei or New Taipei city bus, which the pass covers. The transfer discount is
+                // these two cities' as well, so another city's bus is not one that gets it.
+                let table = bus[ride.route.parentID] != nil || bus[ride.route.id] != nil
+                units.append(pass && table ? (.bus, 0, true, index, index) : (table ? .bus : .other, fare.price, fare.located, index, index)); index += 1
             } else {
                 units.append((ride.route.mode == .bus ? .bus : .other, nil, false, index, index)); index += 1
             }

@@ -14,7 +14,7 @@ final class BundledCitiesTests: XCTestCase {
     }
     private static func city(_ id: String) throws -> TransitMetadata {
         var feeds: [String: Data] = [:]
-        for name in ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape"] {
+        for name in ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape", "GetFare"] {
             feeds[name] = try inflated(app.appendingPathComponent("BusMetadata/\(id)/\(name).gz"))
         }
         return try FeedDecoder.metadata(sources: [(source: id, feeds: feeds)])
@@ -24,6 +24,51 @@ final class BundledCitiesTests: XCTestCase {
         return value.adding(try city("tyn"), id: "tyn").adding(try city("kel"), id: "kel")
     }
     private func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text + ":00+08:00")! }
+
+    private static let south: Result<TransitMetadata, Error> = Result {
+        var value = TransitMetadata(); try MetroNetwork(data: Data(contentsOf: app.appendingPathComponent("MetroNetwork.json"))).attach(to: &value)
+        return value.adding(try city("khh"), id: "khh").adding(try city("txg"), id: "txg")
+    }
+
+    /// Kaohsiung's harbour is crossed by boat: no plan has the rider walk over the water, and the boat is one of its lines.
+    func testCijinIsReachedByFerry() throws {
+        let planner = MultimodalPlanner(metadata: try Self.south.get()), date = at("2026-12-30T10:00")
+        let pier = Coordinate(latitude: 22.6206, longitude: 120.2712), street = Coordinate(latitude: 22.6135, longitude: 120.2680)
+        let trips = TripRanking.recommended(planner.plan(from: pier, to: street, at: date), estimates: .init(), at: date)
+        let first = try XCTUnwrap(trips.first)
+        XCTAssertEqual(first.rides.map(\.route.parentID), ["metro:KCS:F"]); XCTAssertEqual(first.rides[0].route.mode, .ferry)
+        XCTAssertLessThan(TripRanking.assessment(first, estimates: .init(), at: date).elapsedSeconds, 35 * 60)
+        XCTAssertEqual(FareTable.shared.estimate(first.rides, metadata: TransitMetadata())?.total, 30)
+        XCTAssertEqual(FareTable.shared.estimate(first.rides, metadata: TransitMetadata(), fareClass: .elderly)?.total, 15)
+        for trip in planner.plan(from: Coordinate(latitude: 22.6394, longitude: 120.3022), to: Coordinate(latitude: 22.6110, longitude: 120.2650), at: date) {
+            let last = try XCTUnwrap(trip.rides.last)
+            XCTAssertFalse(OpenWater.lies(between: last.alighting.coordinate, and: street), last.route.name + " " + last.alighting.name)
+        }
+        // At three in the morning no boat runs.
+        XCTAssertFalse(planner.plan(from: pier, to: street, at: at("2026-12-30T03:00")).contains { trip in
+            trip.rides.contains { $0.route.mode == .ferry } && TripRanking.assessment(trip, estimates: .init(), at: at("2026-12-30T03:00")).elapsedSeconds < 3_600 })
+    }
+
+    func testBusFaresOfKaohsiungAndTaichung() throws {
+        let value = try Self.south.get()
+        func ride(_ route: String, _ direction: String, _ from: Int, _ to: Int) throws -> TransitRide {
+            let stops = value.orderedStops(routeID: route, direction: direction)
+            return TransitRide(route: try XCTUnwrap(value.routes[route]), direction: direction, stops: Array(stops[(from - 1)...(to - 1)]), coordinates: [])
+        }
+        func fare(_ ride: TransitRide, _ kind: FareClass = .adult, pass: Bool = false) -> FareTable.Estimate? { FareTable.shared.estimate([ride], metadata: value, fareClass: kind, pass: pass) }
+        let short = try ride("KHH100", "0", 4, 10), long = try ride("KHH100", "0", 4, 40)
+        XCTAssertEqual(fare(short), .init(total: 15, complete: true)); XCTAssertEqual(fare(short, .student)?.total, 10); XCTAssertEqual(fare(short, .elderly)?.total, 8)
+        XCTAssertEqual(fare(long), .init(total: 30, complete: true)); XCTAssertEqual(fare(long, .student)?.total, 20)
+        // Between two known prices only the least is said, and the way back has its own.
+        XCTAssertEqual(fare(try ride("KHH100", "0", 4, 32)), .init(total: 15, complete: false))
+        XCTAssertEqual(fare(try ride("KHH100", "1", 30, 35)), .init(total: 15, complete: true))
+        XCTAssertEqual(fare(short, pass: true)?.total, 15, "The northern pass is no use here")
+        XCTAssertEqual(fare(try ride("TXG300", "0", 2, 9)), .init(total: 15, complete: false)); XCTAssertEqual(fare(try ride("TXG300", "0", 2, 9), .child)?.total, 11)
+        // The metro and a bus in Kaohsiung: no Taipei discount.
+        var line = BusRoute(id: "metro:KRTC:O-1", parentID: "metro:KRTC:O", name: "橘線", variantName: "", departure: "", destination: ""); line.mode = .metro
+        let metro = TransitRide(route: line, direction: "0", stops: ["O1", "O4"].map { var stop = BusStop(id: $0, routeID: line.id, stationID: "metro:KRTC:" + $0, name: $0, direction: "0", sequence: 1, coordinate: .init(latitude: 22.62, longitude: 120.28)); stop.mode = .metro; return stop }, coordinates: [])
+        XCTAssertEqual(FareTable.shared.estimate([metro, short], metadata: value)?.total, 35)
+    }
 
     func testBothCitiesHaveTheirRoutesStopsAndTimes() throws {
         let value = try Self.circle.get()
