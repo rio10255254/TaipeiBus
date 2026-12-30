@@ -1003,7 +1003,7 @@ struct NativeBusMap: UIViewRepresentable {
             guard !tintedTripIcons.contains(name), let style = map?.style else { return name }
             let color = UIColor(liveHex: hex)
             let image = kind == "waypoint" ? journeyStopIcon(color: color)
-                : journeyEndpointIcon(symbol: kind == "alighting" ? "arrow.down" : RouteTint.train(route) != nil ? "train.side.front.car" : model.metadata.metro.lines.contains(where: { $0.name == route }) ? "tram.fill" : "bus.fill", color: color)
+                : journeyEndpointIcon(symbol: kind == "alighting" ? "arrow.down" : RouteTint.train(route) != nil ? "train.side.front.car" : model.metadata.metro.lines.first(where: { $0.name == route }).map { $0.mode == .ferry ? "ferry.fill" : "tram.fill" } ?? "bus.fill", color: color)
             style.setImage(image, forName: name); tintedTripIcons.insert(name)
             return name
         }
@@ -1100,6 +1100,7 @@ struct NativeBusMap: UIViewRepresentable {
             }
             style.setImage(stationIcon(size: 22), forName: "station-marker")
             style.setImage(stationIcon(size: 22, symbol: "tram.fill"), forName: "metro-station-marker")
+            style.setImage(stationIcon(size: 22, symbol: "ferry.fill"), forName: "pier-station-marker")
             style.setImage(stationIcon(size: 22, symbol: "train.side.front.car"), forName: "rail-station-marker")
             style.setImage(pinIcon(symbol: "train.side.front.car", color: markerBlue), forName: "selected-rail-station-marker")
             style.setImage(pinIcon(symbol: "bus.fill", color: markerBlue), forName: "selected-station-marker")
@@ -1448,7 +1449,7 @@ struct NativeBusMap: UIViewRepresentable {
                 let feature = MLNPointFeature()
                 feature.coordinate = station.coordinate.locationCoordinate
                 feature.attributes = ["stationID": station.id, "name": station.id == model.mapLabelStation?.id ? "" : station.bilingualName + (station.mode == .bus ? " · " + station.localizedBearing : ""),
-                    "icon": station.mode == .bus ? "station-marker" : station.mode.isTrain ? "rail-station-marker" : "metro-station-marker"]
+                    "icon": station.mode == .bus ? "station-marker" : station.mode.isTrain ? "rail-station-marker" : station.mode == .ferry ? "pier-station-marker" : "metro-station-marker"]
                 return feature
             }
             nearbySource?.shape = MLNShapeCollectionFeature(shapes: features)

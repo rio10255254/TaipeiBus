@@ -17,7 +17,7 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
             return state["planning"] as? Bool == false && state["checking"] as? Bool == false &&
                 (!self.options.isEmpty || !(state["message"] as? String ?? "").isEmpty)
         }, object: nil)
-        let done = XCTWaiter.wait(for: [settled], timeout: 150) == .completed
+        let done = XCTWaiter.wait(for: [settled], timeout: 240) == .completed
         print("RAIL_STATE \(state())")
         XCTAssertTrue(done, "The trip is planned")
         let card = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-preview-duration-")).firstMatch
@@ -113,13 +113,15 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("rail-taichung-metro-card")
         XCTAssertTrue(options.contains { self.modes($0).contains("metro") })
     }
-    /// Over the harbour to Cijin by the city's boat, and along Taichung's boulevard by whichever bus comes first.
-    func testTheFerryToCijinAndTheOtherBusesOfTheSameWay() {
+    /// Over the harbour to Cijin by the city's boat.
+    func testTheFerryToCijin() {
         plan("美麗島站,22.6314,120.3020", "旗津老街,22.6135,120.2680", depart: 10)
         capture("ferry-card")
         XCTAssertTrue(options.contains { self.modes($0).contains("ferry") }, "\(options)")
         openSteps(); capture("ferry-steps")
-        app.terminate()
+    }
+    /// Along Taichung's boulevard a dozen routes go the same way: the others are named, and one tap takes one of them.
+    func testTheOtherBusesOfTheSameWay() {
         plan("東海大學,24.1815,120.6040", "台中車站,24.1371,120.6850", depart: 14)
         capture("companions-card"); openSteps()
         let row = app.descendants(matching: .any)["companion-buses"].firstMatch

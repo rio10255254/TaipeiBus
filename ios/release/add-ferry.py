@@ -32,7 +32,7 @@ def main():
     network['lines'].append({'id': LINE, 'operatorID': 'KCS', 'code': 'F', 'name': '旗津渡輪', 'englishName': 'Cijin Ferry', 'color': '#0B6E99', 'mode': 'ferry', 'coordinates': [point(p) for p in PATH]})
     for code, name, english, place in STATIONS:
         network['stations'].append({'id': PREFIX + code, 'operatorID': 'KCS', 'code': code, 'name': name, 'englishName': english, 'coordinate': point(place),
-                                    'exits': [{'id': f'{PREFIX}{code}:exit:0', 'name': name + '入口', 'englishName': english + ' entrance', 'coordinate': point(place), 'accessible': True}]})
+                                    'exits': []})
     # Sizihwan station's first exit is four hundred metres from the pier, a little more than stations count as neighbours.
     for other, name, metres in (('metro:KRTC:O1', '哈瑪星', 440), ('metro:KLRT:C14', '哈瑪星', 646)):
         for a, b, to in ((other, PREFIX + 'F1', '鼓山輪渡站'), (PREFIX + 'F1', other, name)):
