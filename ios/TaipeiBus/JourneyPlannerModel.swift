@@ -814,7 +814,7 @@ final class JourneyPlannerModel: ObservableObject {
         }
         if walkingLegIndex == index, let progress = walkingProgress, progress.hasConfirmedProgress,
            progress.remainingDistance <= 30 {
-            if ride.route.mode != .bus { return leg.stationInstruction ?? AppText.text("前往 %@ 月台", ride.route.localizedName) }
+            if ride.route.mode != .bus, ride.route.mode != .ferry { return leg.stationInstruction ?? AppText.text("前往 %@ 月台", ride.route.localizedName) }
             return nil
         }
         return AppText.text(leg.drives ? "前往 %@" : "步行至 %@", ride.boarding.localizedName)
@@ -1684,7 +1684,8 @@ final class JourneyPlannerModel: ObservableObject {
                 walks.append(WalkingLeg(from: entrance(a, toward: b.coordinate), to: entrance(b, toward: a.coordinate),
                     stationSeconds: trip.rides[index - 1].alightingAccessSeconds + trip.rides[index].boardingAccessSeconds,
                     stationAccess: b.mode.isTrain ? metadata.nearestExit(stationID: b.stationID, to: a.coordinate).map(StationAccess.entering).flatMap { $0.exit == nil ? nil : $0 }
-                        : b.mode != .bus
+                        // A pier is walked onto from the street: it has neither gates nor platforms.
+                        : b.mode != .bus && b.mode != .ferry
                         ? metadata.nearestExit(stationID: b.stationID, to: a.coordinate).map(StationAccess.entering) ?? StationAccess(text: AppText.text("進站至月台"))
                         : a.mode != .bus ? metadata.nearestExit(stationID: a.stationID, to: b.coordinate).map(StationAccess.leaving) : nil,
                     minimumDuration: transfer?.seconds ?? 0))

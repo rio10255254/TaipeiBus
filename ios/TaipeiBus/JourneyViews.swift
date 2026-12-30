@@ -1117,7 +1117,7 @@ private struct JourneyWaitingStage: View {
                 if ride.route.mode == .bus {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         CompanionBusRow(model: model, planner: planner, ride: ride,
-                            reach: planner.stillWalking(at: index) ? leg.duration : 0, date: timeline.date)
+                            reach: planner.stillWalking(at: index) ? leg.duration ?? 0 : 0, date: timeline.date)
                     }
                 }
                 JourneyWaitingActions(model: model, planner: planner, index: index) { model.boardCurrentRide() }
@@ -2447,6 +2447,13 @@ private struct JourneyRideStep: View {
         guard let times = duration.rideTimes(walking: option.walks.map { $0.duration ?? 0 }, riding: riding), times.indices.contains(index) else { return nil }
         return (duration.clockLabel(after: times[index].board), duration.clockLabel(after: times[index].alight))
     }
+    /// When the rider gets to this ride's stop, before any wait there.
+    private func reachesStop(at date: Date) -> Date? {
+        guard !planner.started, let duration = model.journeyDuration(option, at: date), duration.waits.indices.contains(index),
+              let times = duration.rideTimes(walking: option.walks.map { $0.duration ?? 0 }, riding: planner.ridingEstimates(option, at: duration.referenceDate).map(\.seconds)),
+              times.indices.contains(index) else { return nil }
+        return duration.referenceDate.addingTimeInterval(max(0, times[index].board - duration.waits[index].seconds))
+    }
     /// How long the rider will wait once they are there. What is pulling in now is worth telling only to
     /// someone who could be on it: with ten minutes left to walk, 「進站中」 was about a train long gone.
     private func waitOnArrival(_ duration: JourneyDuration?) -> String? {
@@ -2501,9 +2508,11 @@ private struct JourneyRideStep: View {
                                 JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: waitOnArrival(duration))
                                 // Minutes only for the first bus, setting out now: when the rider changes buses is a guess.
                                 if ride.route.mode == .bus {
-                                    CompanionBusRow(model: model, planner: planner, ride: ride,
-                                        reach: index == 0 && planner.scheduledDeparture == nil && !planner.started ? option.walks[0].duration : nil,
-                                        date: planner.clock(timeline.date).addingTimeInterval(duration?.idleSeconds ?? 0))
+                                    if index == 0, planner.scheduledDeparture == nil, !planner.started, let walk = option.walks[0].duration {
+                                        CompanionBusRow(model: model, planner: planner, ride: ride, reach: walk, date: timeline.date)
+                                    } else {
+                                        CompanionBusRow(model: model, planner: planner, ride: ride, now: false, date: reachesStop(at: timeline.date) ?? planner.clock(timeline.date))
+                                    }
                                 }
                             }
                         }

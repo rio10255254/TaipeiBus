@@ -9,22 +9,24 @@ struct CompanionBusRow: View {
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     let ride: TransitRide
-    /// Seconds until the rider can be at the stop; nil where that is not known yet, and then only the routes are named.
-    let reach: Double?
+    /// Seconds from `date` until the rider can be at the stop.
+    var reach: Double = 0
+    /// For a stop reached later, `date` is when; then the routes are named in the order they come, without minutes.
+    var now = true
     let date: Date
 
     private func minutes(_ bus: CompanionBus) -> String? {
-        guard reach != nil, let seconds = bus.seconds, seconds < 3_600 else { return nil }
+        guard now, let seconds = bus.seconds, seconds < 3_600 else { return nil }
         if seconds < 60 { return AppText.text("即將到站") }
         return bus.live ? AppText.minutes(Int(seconds / 60)) : AppText.text("約 %@ 分", Int((seconds / 60).rounded()))
     }
 
     var body: some View {
-        let buses = Array(CompanionBus.list(model.companions(of: ride), metadata: model.metadata, estimates: model.snapshot.estimates, at: date, reach: reach ?? 0).prefix(12))
+        let buses = Array(CompanionBus.list(model.companions(of: ride), metadata: model.metadata, estimates: model.snapshot.estimates, at: date, reach: reach, live: now).prefix(12))
         if !buses.isEmpty {
-            let own = CompanionBus.list([ride], metadata: model.metadata, estimates: model.snapshot.estimates, at: date, reach: reach ?? 0).first?.seconds
+            let own = CompanionBus.list([ride], metadata: model.metadata, estimates: model.snapshot.estimates, at: date, reach: reach, live: now).first?.seconds
             // Only the first can be worth pointing at, and only when it saves a real wait.
-            let sooner = reach == nil ? nil : buses.first.flatMap { bus in bus.seconds.flatMap { $0 + 90 <= (own ?? .infinity) ? bus.id : nil } }
+            let sooner = !now ? nil : buses.first.flatMap { bus in bus.seconds.flatMap { $0 + 90 <= (own ?? .infinity) ? bus.id : nil } }
             HStack(spacing: 8) {
                 Text(AppText.text("也可搭")).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).fixedSize().accessibilityHidden(true)
                 ScrollView(.horizontal, showsIndicators: false) {

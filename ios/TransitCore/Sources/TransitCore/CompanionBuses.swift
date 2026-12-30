@@ -59,8 +59,9 @@ public struct CompanionBus: Identifiable, Sendable {
     public let live: Bool
 
     /// Those that run at `date`, the soonest first. `reach` is how long the rider needs to the stop: an earlier bus is
-    /// gone, and nobody knows when the one after it comes.
-    public static func list(_ rides: [TransitRide], metadata: TransitMetadata, estimates: EstimateFeed, at date: Date, reach: Double = 0) -> [CompanionBus] {
+    /// gone, and nobody knows when the one after it comes. Without `live`, for a stop reached later, what is on the road now
+    /// says nothing, and a route is named when it runs at that hour.
+    public static func list(_ rides: [TransitRide], metadata: TransitMetadata, estimates: EstimateFeed, at date: Date, reach: Double = 0, live: Bool = true) -> [CompanionBus] {
         rides.compactMap { ride -> CompanionBus? in
             if let scheduled = metadata.scheduledArrival(ride.boarding, at: date.addingTimeInterval(reach)) {
                 switch scheduled.kind {
@@ -70,6 +71,11 @@ public struct CompanionBus: Identifiable, Sendable {
                 case .next: return CompanionBus(ride: ride, seconds: scheduled.seconds.map { $0 + reach }, live: false)
                 case .every: return CompanionBus(ride: ride, seconds: nil, live: false)
                 }
+            }
+            guard live else {
+                let route = ride.route, service = route.servicePlans[ride.direction]?.service(at: date)
+                guard service?.rests != true, route.minimumServiceWait(direction: ride.direction, at: date, fullRouteSeconds: ride.fullRouteSeconds) < 600 else { return nil }
+                return CompanionBus(ride: ride, seconds: nil, live: false)
             }
             guard let seconds = estimates.value(routeID: ride.route.parentID, stopID: ride.boarding.id, at: date), seconds >= 0 else { return nil }
             return CompanionBus(ride: ride, seconds: Double(seconds) >= reach ? Double(seconds) : nil, live: true)

@@ -84,6 +84,9 @@ final class BundledCitiesTests: XCTestCase {
         XCTAssertTrue(running.compactMap(\.seconds).allSatisfy { $0 >= 240 }, "An earlier one is gone before the rider is there")
         XCTAssertEqual(running.compactMap(\.seconds), running.compactMap(\.seconds).sorted())
         XCTAssertLessThan(CompanionBus.list(others, metadata: value, estimates: .init(), at: at("2026-12-30T03:00")).count, 2)
+        // For a stop reached at ten past, the first named is the first to come after that.
+        let later = CompanionBus.list(others, metadata: value, estimates: .init(), at: date.addingTimeInterval(600), live: false)
+        XCTAssertEqual(later.first?.ride.route.name, CompanionBus.list(others, metadata: value, estimates: .init(), at: date, reach: 600).first?.ride.route.name)
         // Whichever is taken, the others include the one left.
         XCTAssertTrue(value.companions(of: others[0]).contains { $0.route.parentID == ride.route.parentID })
         func trip(_ ride: TransitRide) -> TransitTrip { TransitTrip(rides: [ride], accessDistance: 0, egressDistance: 0, transferDistance: 0, score: 0, rideSeconds: [600]) }

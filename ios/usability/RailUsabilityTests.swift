@@ -129,9 +129,11 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("companions-steps")
         let other = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "companion-bus-")).firstMatch
         let name = other.identifier.replacingOccurrences(of: "companion-bus-", with: "")
+        let before = options.first?["total"] as? Double ?? 0
         other.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "搭乘 \(name) 公車")).firstMatch.waitForExistence(timeout: 10), "The trip is now by " + name)
         XCTAssertFalse(app.buttons["companion-bus-" + name].exists)
+        XCTAssertLessThan(options.first?["total"] as? Double ?? .infinity, before + 720, "The first named is one the rider can catch")
         capture("companions-switched")
     }
     /// Taichung's buses report nothing the app can read without paying, so they are planned by their timetable.
