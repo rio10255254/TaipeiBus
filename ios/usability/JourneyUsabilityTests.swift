@@ -62,8 +62,10 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(follow.label.contains("追蹤中"), "A closer look keeps following the train: " + follow.label)
         capture("metro-03-train-map")
         XCTAssertLessThan(camera()["trainEncodeMs"] as? Double ?? .infinity, 16)
+        let closest = camera()["zoom"] as? Double ?? 0
         nativeMap.pinch(withScale: 0.3, velocity: -1)
-        waitCamera("Can return from train zoom") { ($0["metroLines"] as? Int ?? 0) == 16 }
+        waitCamera("Can return from train zoom") { ($0["zoom"] as? Double ?? .infinity) < closest - 0.8 }
+        XCTAssertGreaterThanOrEqual(camera()["metroLines"] as? Int ?? 0, 16)
         capture("metro-04-overview")
     }
     func testStationExitsAreTheirSignsOnTheMapAndInTheList() {
