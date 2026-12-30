@@ -225,7 +225,7 @@ struct RailStationBoard: View {
         }
         .task(id: "\(station.id)|\(attempt)") {
             departures = nil; shown = 8
-            departures = await RailTimetableStore.shared.departures(from: station.id, after: Date().addingTimeInterval(station.mode == .rail ? -3_600 : 0), limit: 90)
+            departures = await RailTimetableStore.shared.departures(from: station.id, after: Date().addingTimeInterval(station.mode == .train ? -3_600 : 0), limit: 90)
         }
     }
 }

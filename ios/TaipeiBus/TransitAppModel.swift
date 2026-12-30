@@ -938,7 +938,7 @@ final class TransitAppModel: ObservableObject {
     private var cityLiveTask: Task<Void, Never>?
     /// Only what somebody is waiting for: the stop on screen, and the next ride of the trip.
     private var cityQuestions: [CityLiveQuestion] {
-        var stops: [BusStop] = [], railway = selectedStation?.mode == .rail || selectedTrainID?.hasPrefix("rail:TRA") == true
+        var stops: [BusStop] = [], railway = selectedStation?.mode == .train || selectedTrainID?.hasPrefix("rail:TRA") == true
         if let station = selectedStation, station.mode == .bus { stops += station.stopIDs.compactMap { metadata.stops[$0] } }
         if let stop = routeBoardingStop { stops.append(stop) }
         if planner.scheduledDeparture == nil, let option = planner.selected {
@@ -992,7 +992,7 @@ final class TransitAppModel: ObservableObject {
     /// The cities' answers beside the home region's own feed, while they are worth anything.
     private func withCities(_ home: EstimateFeed) -> EstimateFeed {
         cityFeeds = cityFeeds.filter { Date().timeIntervalSince($0.value.updatedAt ?? .distantPast) < 120 }
-        return cityFeeds.isEmpty ? home : EstimateFeed.combining([home] + cityFeeds.values)
+        return cityFeeds.isEmpty ? home : EstimateFeed.combining(Array(cityFeeds.values) + [home])
     }
     /// Minutes behind its timetable, as TRA has announced it; nil when nothing is known.
     func delay(number: String, operatorID: String, departure: Date, at date: Date = Date()) -> Int? {
