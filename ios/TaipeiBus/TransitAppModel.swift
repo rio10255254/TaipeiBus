@@ -942,7 +942,7 @@ final class TransitAppModel: ObservableObject {
         if let station = selectedStation, station.mode == .bus { stops += station.stopIDs.compactMap { metadata.stops[$0] } }
         if let stop = routeBoardingStop { stops.append(stop) }
         if planner.scheduledDeparture == nil, let option = planner.selected {
-            let waiting = !planner.started ? option.rides.first : onboard ? nil : planner.activeRide
+            let waiting = planner.boardingRideIndex.flatMap { option.rides.indices.contains($0) ? option.rides[$0] : nil }
             if let waiting, waiting.route.mode == .bus { stops.append(waiting.boarding) }
             // On the train, how late it is says when to get off.
             let rides = planner.started ? planner.activeRide.map { [$0] } ?? [] : option.rides
