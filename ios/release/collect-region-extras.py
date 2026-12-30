@@ -68,7 +68,7 @@ def watch(city, hours, out):
             rows = json.loads(ask(f'v2/Bus/EstimatedTimeOfArrival/City/{city}', headers))
             for row in rows:
                 if row.get('NextBusTime'):
-                    seen['|'.join(str(row.get(key, '')) for key in ('SubRouteUID', 'Direction', 'StopSequence', 'StopUID', 'EstimateTime', 'NextBusTime'))] += 1
+                    seen['|'.join(str(row.get(key, '')) for key in ('SubRouteUID', 'Direction', 'StopSequence', 'NextBusTime'))] += 1
             reads.append({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), 'rows': len(rows)})
         except (urllib.error.HTTPError, ValueError, OSError) as error:
             failed += 1; print('missed', type(error).__name__, flush=True)

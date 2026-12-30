@@ -459,7 +459,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The departures Kaohsiung's signs announce through one day, about 125 calls; no positions.
+  # The departures Kaohsiung's signs announce through one day, about 160 calls; no positions.
   watch-kaohsiung-bus:
     if: inputs.operation == 'watch-kaohsiung-bus'
     runs-on: ubuntu-latest
@@ -468,7 +468,7 @@ jobs:
       max-parallel: 1
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     env:
       TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
       TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
