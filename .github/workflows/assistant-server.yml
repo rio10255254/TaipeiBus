@@ -179,7 +179,10 @@ jobs:
           SUPABASE_PROJECT_REF="$(trim "$SUPABASE_PROJECT_REF")"
           SUPABASE_DB_PASSWORD="$(printf '%s' "$SUPABASE_DB_PASSWORD" | tr -d '\r\n')"; export SUPABASE_DB_PASSWORD
           supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-          supabase db push --linked --password "$SUPABASE_DB_PASSWORD"
+          # The production project asks for a yes. It is given only for the relay's own migration.
+          pending=$(supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD" 2>&1 | tee /dev/stderr | grep -oE '[0-9]{14}_[a-z_]+\.sql' | sort -u || true)
+          if [ -n "$pending" ] && [ "$pending" != "20261230000000_live_relay.sql" ]; then echo "::error::Other migrations are waiting too: $pending"; exit 1; fi
+          if [ -n "$pending" ]; then supabase db push --linked --password "$SUPABASE_DB_PASSWORD" --yes; fi
           umask 077
           printf 'TDX_CLIENT_ID=%s\nTDX_CLIENT_SECRET=%s\n' "$(trim "$TDX_CLIENT_ID")" "$(trim "$TDX_CLIENT_SECRET")" > "$RUNNER_TEMP/live.env"
           if [ -n "$LIVE_MONTHLY_CALLS" ]; then printf 'LIVE_MONTHLY_CALLS=%s\n' "$(trim "$LIVE_MONTHLY_CALLS")" >> "$RUNNER_TEMP/live.env"; fi
