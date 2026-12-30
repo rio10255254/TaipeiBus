@@ -10,6 +10,9 @@ actor CityLiveRelay {
     private static let pause: TimeInterval = 55
     private var askedAt: [CityLiveQuestion: Date] = [:]
     private var silentUntil = Date.distantPast
+    /// Refusals in a row. The account may ask only a few times a minute, so the first is likely over in moments;
+    /// when they go on, the day's or the month's calls are spent.
+    private var refusals = 0
 
     func answer(_ question: CityLiveQuestion) async -> Data? {
         let now = Date()
@@ -20,11 +23,14 @@ actor CityLiveRelay {
         var request = URLRequest(url: url)
         request.timeoutInterval = 12; request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await URLSession.shared.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
-        if status == 200 { return data }
+        if status == 200 { refusals = 0; return data }
         let reason = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String
-        // Not there, or the month's calls are spent: no use asking at the next stop either.
+        // Not there: no use asking at the next stop either.
         if status == 404 || reason == "not_configured" { silentUntil = Date().addingTimeInterval(1_800) }
-        else if reason == "spent" { silentUntil = Date().addingTimeInterval(180) }
+        else if reason == "spent" {
+            refusals += 1; askedAt[question] = nil
+            silentUntil = Date().addingTimeInterval(min(900, 15 * pow(2, Double(min(refusals, 8)))))
+        } else if reason == "busy" { askedAt[question] = now.addingTimeInterval(10 - Self.pause) } // Somebody else's answer is on its way.
         return nil
     }
 }
