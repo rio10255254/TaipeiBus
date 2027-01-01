@@ -106,6 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 ios/release-check.py
+          python3 ios/structure-check.py
           ruby ios/release/apple_client_test.rb
           ruby ios/release/review_bundle_test.rb
           ruby ios/release/subscription_draft_test.rb

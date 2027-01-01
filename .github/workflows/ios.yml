@@ -190,6 +190,7 @@ jobs:
           python3 ios/release/rail_timetable_test.py
           python3 ios/release-check.py
           python3 ios/localization-check.py
+          python3 ios/structure-check.py
           python3 ios/live-update.py validate runtime/settings.json
           ios/verify-turn-recording.sh
       - name: Audit exact bundled catalog and release-mode routing
