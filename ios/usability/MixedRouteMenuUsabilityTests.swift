@@ -503,6 +503,31 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
             XCTAssertEqual(state()["started"] as? Bool,false)
         }
     }
+    /// A trip for later has nothing to start yet. In the same place stands 「提醒我」; the map keeps it in sight until its time.
+    func testATripForLaterOffersAReminderThatStaysOnTheMap() {
+        launch(["--preview-mixed-planning","--preview-later","--usability-fixture","--test-journey-selection","--test-notifications-allowed"])
+        guard requireRouteMenu() else { return }
+        let id = state()["selected"] as? String ?? "", remind = button("journey-remind-"+id)
+        XCTAssertFalse(id.isEmpty); XCTAssertTrue(remind.waitForExistence(timeout:10))
+        XCTAssertFalse(button("journey-go-"+id).exists, "Nothing can start hours ahead")
+        capture("later-offers-a-reminder")
+        remind.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        if !remind.wait(for:\.isSelected, toEqual:true, timeout:8) {
+            // The first touch of a launch may be taken back by the simulator.
+            remind.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+            XCTAssertTrue(remind.wait(for:\.isSelected, toEqual:true, timeout:8))
+        }
+        capture("later-reminder-set")
+        button("journey-steps-"+id).tap()
+        XCTAssertTrue(button("journey-remind").waitForExistence(timeout:10)); XCTAssertTrue(button("journey-remind").isSelected, "The steps know of it too")
+        XCTAssertFalse(button("journey-start-navigation").exists)
+        capture("later-reminder-steps")
+        button("journey-back").tap(); XCTAssertTrue(button("journey-close").waitForExistence(timeout:10)); button("journey-close").tap()
+        XCTAssertTrue(button("home-destination-search").waitForExistence(timeout:10))
+        XCTAssertTrue(button("departure-reminder").waitForExistence(timeout:10)); capture("later-reminder-on-the-map")
+        button("departure-reminder-cancel").tap()
+        XCTAssertTrue(button("departure-reminder").waitForNonExistence(timeout:10)); capture("later-reminder-cancelled")
+    }
     func testUnavailablePickupStillAllowsPreviewButCannotStartNavigation() {
         launch(["--preview-youbike-planning","--preview-youbike-empty","--usability-fixture","--test-journey-selection","--test-language","en"])
         guard requireRouteMenu() else { return }

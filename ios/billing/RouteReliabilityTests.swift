@@ -1,5 +1,6 @@
 import XCTest
 import MapKit
+import UserNotifications
 @testable import TransitCore
 @testable import TaipeiBus
 
@@ -7,6 +8,32 @@ import MapKit
 /// preverified options or fabricated pedestrian geometry may make this test pass.
 @MainActor final class RouteReliabilityTests: XCTestCase {
     let campus = Coordinate(latitude: 25.01945, longitude: 121.53955)
+
+    func testOneReminderIsKeptUntilItsTimeOrTheTripBegins() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:"departure-reminder-test")); defaults.removePersistentDomain(forName:"departure-reminder-test")
+        var added: [UNNotificationRequest] = [], removed = 0, allowed = false
+        let notices = DepartureReminders.Notices(allowed:{ allowed }, add:{ added.append($0) }, remove:{ _ in removed += 1 })
+        let now = Date(), place = TravelPlace(name:"內湖站",address:"",coordinate:campus)
+        func reminder(_ id: String, hours: Double) -> DepartureReminder {
+            let leave = now.addingTimeInterval(hours * 3_600)
+            return DepartureReminder(optionID:id,destination:place,origin:nil,leave:leave,fires:DepartureNotice.fires(leave:leave,now:now)!,arrival:nil,line:"630")
+        }
+        let store = DepartureReminders(defaults:defaults,notices:notices,now:now)
+        let refused = await store.set(reminder("a",hours:2),now:now)
+        XCTAssertFalse(refused,"Nothing is promised while iOS keeps notifications off"); XCTAssertNil(store.current); XCTAssertTrue(added.isEmpty)
+        allowed = true
+        for id in ["a","b"] { let set = await store.set(reminder(id,hours:2),now:now); XCTAssertTrue(set) }
+        XCTAssertEqual(store.current?.optionID,"b","The newer one takes the place of the older"); XCTAssertEqual(Set(added.map(\.identifier)).count,1)
+        let trigger = try XCTUnwrap(added.last?.trigger as? UNTimeIntervalNotificationTrigger)
+        XCTAssertEqual(trigger.timeInterval,2 * 3_600 - DepartureNotice.lead,accuracy:1)
+        XCTAssertTrue(added.last?.content.title.contains("10") == true); XCTAssertTrue(added.last?.content.body.contains("630") == true)
+        XCTAssertTrue(store.current?.isFor("b",leaving:now.addingTimeInterval(2 * 3_600 + 240)) == true,"Live times move it by minutes")
+        // Another launch of the app still has it; an hour after its time it is gone, and so it is once the rider set out.
+        XCTAssertEqual(DepartureReminders(defaults:defaults,notices:notices,now:now.addingTimeInterval(7_500)).current,store.current)
+        XCTAssertNil(DepartureReminders(defaults:defaults,notices:notices,now:now.addingTimeInterval(3 * 3_600 + 5)).current)
+        store.departed(to:TravelPlace(name:"別處",address:"",coordinate:campus)); XCTAssertNotNil(store.current)
+        store.departed(to:place); XCTAssertNil(store.current); XCTAssertNil(defaults.data(forKey:"departureReminder")); XCTAssertGreaterThan(removed,2)
+    }
 
     func testTemporaryStreetFailureDoesNotEnterUnreachableCache() async throws {
         let p = JourneyPlannerModel(); defer { p.finish() }

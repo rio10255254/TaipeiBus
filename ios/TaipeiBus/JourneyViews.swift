@@ -155,10 +155,12 @@ struct JourneyPlanningView: View {
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { barWidth = $0 } }
             .modifier(BetterRouteAlerts(planner: planner))
-            .bottomActionBar(!searchingPlaces && showingItinerary && !planner.started && planner.selected != nil && planner.scheduledDeparture == nil) {
+            .bottomActionBar(!searchingPlaces && showingItinerary && !planner.started && planner.selected != nil) {
                 VStack(spacing: 10) {
                 betterRouteOffer
-                if model.tripStartsElsewhere {
+                if let option = planner.selected, let leave = model.laterDeparture(option) {
+                    DepartureReminderButton(model: model, reminders: model.departures, option: option, leave: leave, wide: true)
+                } else if model.tripStartsElsewhere {
                     Button(action: startFromHere) {
                         Label(AppText.text("從目前位置出發"), systemImage: "location.fill")
                             .liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 52)

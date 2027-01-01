@@ -359,6 +359,12 @@ extension TransitAppModel {
             from:TravelPlace(name:startStation.name,address:"",coordinate:startStation.coordinate,englishName:startStation.englishName),
             to:TravelPlace(name:endStation.name,address:"",coordinate:endStation.coordinate,englishName:endStation.englishName))
         if ProcessInfo.processInfo.arguments.contains("--preview-taxi") { planner.addTaxiPreview() }
+        if ProcessInfo.processInfo.arguments.contains("--preview-later") {
+            // The coming noon at least three hours from now: everything runs then, at whatever hour the test does.
+            let soonest = Date().addingTimeInterval(3 * 3_600), past = BusServiceWindow.secondsOfDay(at: soonest)
+            let noon = soonest.addingTimeInterval((past > 43_200 ? 129_600 : 43_200) - past)
+            planner.fixtureClock = noon; planner.schedule(noon)
+        }
         if ProcessInfo.processInfo.arguments.contains("--preview-journey-suggestion"),
            var active = planner.options.first, var alternative = planner.options.dropFirst().first {
             let point = location.usableCoordinate ?? Coordinate(latitude:25.0377,longitude:121.56)

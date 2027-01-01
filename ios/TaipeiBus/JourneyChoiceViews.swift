@@ -421,7 +421,7 @@ struct JourneyOptionsView: View {
     }
     /// A trip planned for later, or one whose train leaves hours from now, is started when it is time, from the same route.
     private func startable(_ option: JourneyOption) -> Bool {
-        planner.scheduledDeparture == nil && usable(option) && (planner.duration(option, at: Date())?.idleSeconds ?? 0) < 5_400
+        usable(option) && model.laterDeparture(option) == nil
     }
     /// Trips with six rides are rare, so their test has the room of four taken away instead.
     private static let chainWidth: CGFloat? = {
@@ -440,7 +440,8 @@ struct JourneyOptionsView: View {
         VStack(spacing: 6) {
             if away {
                 previewButton(option).frame(width: 66, height: 46)
-                startHereButton(option).frame(width: 66, height: 64)
+                if let leave = model.laterDeparture(option) { remindButton(option, leave).frame(width: 66, height: 64) }
+                else { startHereButton(option).frame(width: 66, height: 64) }
             } else {
                 goButton(option).frame(width: 66, height: 60)
                 stepsButton(option).frame(width: 66, height: 48)
@@ -470,6 +471,9 @@ struct JourneyOptionsView: View {
             .accessibilityLabel(AppText.text("從目前位置出發"))
             .accessibilityIdentifier("journey-start-here-" + option.id)
     }
+    private func remindButton(_ option: JourneyOption, _ leave: Date) -> some View {
+        DepartureReminderButton(model: model, reminders: model.departures, option: option, leave: leave)
+    }
     @ViewBuilder private func goButton(_ option: JourneyOption) -> some View {
         if option.taxiOnly {
             let call = TaxiCall(planner, option: option, index: 0)
@@ -479,6 +483,8 @@ struct JourneyOptionsView: View {
             }.buttonStyle(MapTileStyle(prominent: true, tint: MapChrome.go))
                 .disabled(!option.verified)
                 .accessibilityIdentifier("journey-call-taxi")
+        } else if let leave = model.laterDeparture(option) {
+            remindButton(option, leave)
         } else {
         Button { if !planner.justMoved { go(option) } } label: {
             Text(AppText.text("出發")).liveFont(.body, weight: .bold)

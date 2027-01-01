@@ -1364,5 +1364,18 @@
   "正在查地址…": "Finding the address…",
   "已複製": "Copied",
   "點兩下複製": "Double-tap to copy",
-  "查上車與下車的門牌時，兩端的座標由 Apple 處理；App 不會把行程傳給 55688。": "To find the address of each end, its coordinates are handled by Apple. The app sends nothing about the trip to 55688."
+  "查上車與下車的門牌時，兩端的座標由 Apple 處理；App 不會把行程傳給 55688。": "To find the address of each end, its coordinates are handled by Apple. The app sends nothing about the trip to 55688.",
+  "%@ 分鐘後出發去「%@」": "Leave in %@ min for %@",
+  "該出發去「%@」了": "Time to leave for %@",
+  "最晚 %@ 出發，搭 %@。": "Leave by %@ and take %@.",
+  "最晚 %@ 出發。": "Leave by %@.",
+  "點一下看最新班次。": "Tap for the latest times.",
+  "%@ 提醒我出發": "Remind me at %@",
+  "%@ 會提醒你": "Reminder set for %@",
+  "提醒我": "Remind me",
+  "再按一次取消提醒": "Press again to cancel the reminder",
+  "通知未開啟": "Notifications are off",
+  "在「設定」允許「一路」的通知，才能提醒你出發。": "Allow notifications for OneRoad in Settings so it can tell you when to leave.",
+  "取消出發提醒": "Cancel the reminder",
+  "出發提醒只記在這支手機，時間過了就刪除。": "A reminder to leave is kept on this phone only and deleted once its time has passed."
 }

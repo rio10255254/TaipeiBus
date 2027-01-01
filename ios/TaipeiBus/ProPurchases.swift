@@ -236,6 +236,8 @@ final class AlightReminder: NSObject, UNUserNotificationCenterDelegate {
     var onOpenJourney: (() -> Void)?
     /// A commute reminder was tapped: the saved journey it named.
     var onOpenCommute: ((UUID) -> Void)?
+    /// 「10 分鐘後出發」 was tapped.
+    var onOpenDeparture: (() -> Void)?
     private var permissionGeneration = 0
 
     private func applyPermission(_ value: NavigationPermission) {
@@ -326,6 +328,10 @@ final class AlightReminder: NSObject, UNUserNotificationCenterDelegate {
         let info = response.notification.request.content.userInfo
         if let commute = (info["commute"] as? String).flatMap(UUID.init(uuidString:)) {
             await MainActor.run { self.onOpenCommute?(commute) }
+            return
+        }
+        if info["departure"] != nil {
+            await MainActor.run { self.onOpenDeparture?() }
             return
         }
         guard info["navigation"] as? String == "journey" else { return }

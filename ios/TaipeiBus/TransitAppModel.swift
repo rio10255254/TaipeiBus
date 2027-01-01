@@ -54,6 +54,8 @@ final class TransitAppModel: ObservableObject {
     let purchases = ProPurchases()
     let commutes = CommuteLibrary()
     let commuteHabits = CommuteHabitStore()
+    /// 「提醒我出發」: the one trip that waits for its time.
+    let departures = DepartureReminders()
     var recordedCommuteStart = false
 
     // MARK: Pro features and free daily trials
@@ -88,6 +90,8 @@ final class TransitAppModel: ObservableObject {
 #endif
     /// A widget link that arrived before routes were loaded; opened once they are.
     var pendingSavedJourneyID: UUID?
+    /// Its notice was tapped before the network was ready.
+    var pendingDepartureReminder = false
     var synchronizingNavigation = false
     @Published var resumeJourneyRequested = false
 
@@ -464,7 +468,12 @@ final class TransitAppModel: ObservableObject {
             await self?.withCities(metadata, around: [from, to], sources: RegionCatalog.shared.timetables(from: from, to: to)) ?? metadata
         }
         commuteHabits.savedJourneys = { [weak self] in self?.commutes.journeys ?? [] }
-        planner.onNavigationChange = { [weak self] in self?.synchronizeNavigationState() }
+        planner.onNavigationChange = { [weak self] in
+            guard let self else { return }
+            if self.planner.started { self.departures.departed(to: self.planner.destination) }
+            self.synchronizeNavigationState()
+        }
+        alightReminder.onOpenDeparture = { [weak self] in self?.openDepartureReminder() }
         planner.onCarStarted = { [weak self] in self?.showWalkOnMap($0) }
         planner.startsElsewhere = { [weak self] in self?.tripStartsElsewhere ?? false }
         purchases.onAccessChange = { [weak self] in self?.synchronizeNavigationState() }

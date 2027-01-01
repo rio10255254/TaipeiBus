@@ -45,6 +45,7 @@ struct TransitHomeView: View {
     @ObservedObject private var planner: JourneyPlannerModel
     @ObservedObject private var purchases: ProPurchases
     @ObservedObject private var commutes: CommuteLibrary
+    @ObservedObject private var departures: DepartureReminders
     @ObservedObject private var stationWalk: StationWalkingNavigation
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -101,7 +102,7 @@ struct TransitHomeView: View {
         sheetHeight = model.sheetHeight
         location = model.location
         planner = model.planner
-        purchases = model.purchases; commutes = model.commutes
+        purchases = model.purchases; commutes = model.commutes; departures = model.departures
         stationWalk = model.stationWalk
     }
 
@@ -376,6 +377,10 @@ struct TransitHomeView: View {
         .smoothChanges(model.lapsedOffer)
         .smoothChanges(planner.selectedID)
         .smoothChanges(model.language)
+        if let reminder = departures.current, DepartureNotice.shows(leave: reminder.leave, now: Date()), !hasSelection, planner.selected == nil, !stationWalk.isActive {
+            DepartureReminderCard(reminder: reminder, open: { model.openDepartureReminder() }, cancel: { departures.cancel() })
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
         if let bike = model.selectedBikeStation, !hasSelection {
             BikeStationCard(model: model, station: bike,
                             distance: location.usableCoordinate.map { $0.distance(to: bike.coordinate) },
@@ -423,6 +428,7 @@ struct TransitHomeView: View {
     .animation(reduceMotion ? nil : InterfaceMotion.chrome, value: model.selectedBikeStationID)
     .animation(reduceMotion ? nil : InterfaceMotion.chrome, value: location.message)
     .animation(reduceMotion ? nil : InterfaceMotion.chrome, value: commutes.journeys.map(\.id))
+    .animation(reduceMotion ? nil : InterfaceMotion.chrome, value: departures.current)
     }
 
     /// A tapped place becomes the trip destination, like Apple Maps' Directions button.

@@ -232,6 +232,7 @@ private struct PrivacyExplanationView: View {
                 Text(AppText.text("按麥克風或對 Siri 說出行程時，聲音只用來轉成文字（支援時在手機上辨識），不儲存錄音。最近說過的句子只存在這支手機，可長按移除。"))
                 Text(AppText.text("掃描車牌才會請求相機權限；影像在手機辨識，不儲存或上傳。拒絕權限仍可手動選車。"))
                 Text(AppText.text("通勤提示預設關閉。開啟後只在手機保存已儲存行程的識別碼與開始時間，最多 42 天；可在設定清除，關閉也會清除。"))
+                Text(AppText.text("出發提醒只記在這支手機，時間過了就刪除。"))
             } header: { SectionHeader(title: AppText.text("智慧輔助與相機"), symbol: "sparkles", color: .purple) }
             Section {
                 Text(live.text("定位只在使用期間尋找附近站牌，可直接手動搜尋；位置不會傳到公車資料來源。"))

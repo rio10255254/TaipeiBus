@@ -46,6 +46,7 @@
 | `JourneyBoardingViews` | 開過來的車、還有幾站 |
 | `JourneyGuideViews` | 行程進行中：上方橫幅與下方那一顆「下一步」 |
 | `TaxiViews`、`RailViews`、`BikeStationCard` | 叫車、火車、YouBike |
+| `DepartureReminder` | 「提醒我」：按鈕、地圖上的那一張卡、手機通知 |
 | `VoiceAssistantViews`、`VoiceChatViews`、`VoiceGlow` | 語音：聽到什麼、聊天、發光的按鈕 |
 | `SettingsViews`、`ProViews` | 設定、訂閱 |
 | `InterfaceParts`、`LivePresentation` | 共用的間距、玻璃、字級、按下去的手感 |
@@ -120,6 +121,15 @@ Apple 地圖核對走路與開車的真實路線，時間改準後再排一次
 - 晚上叫人在站牌等到天亮。
 - 繞到別的縣市再回來。
 - 同一班車列兩次。
+
+**還不能出發的路線**
+
+明早第一班、一個半小時以後的火車、自己指定的時間，這些現在按「出發」沒有意義，所以同一個位置換成「提醒我」（`laterDeparture` 決定是哪一種）。
+
+- 一次只記一個，存在手機裡，用手機自己的通知，不經過伺服器、不花錢。
+- 該出門前 10 分鐘通知；剩不到 15 分鐘就在出門那一刻通知；3 分鐘內要走的不提醒（`DepartureNotice`）。
+- 通知記的是「去哪裡、幾點」，不是當時那條路線。點開會用當下的即時資料重排。
+- 手機不准通知時直接說，不假裝設好了。往同一個地方的行程一開始，提醒就消失。
 
 ## 4. 行程進行中
 

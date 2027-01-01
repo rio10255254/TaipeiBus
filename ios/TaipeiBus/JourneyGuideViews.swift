@@ -39,6 +39,8 @@ private struct JourneyCarStage: View {
     @ObservedObject var planner: JourneyPlannerModel
     let call: TaxiCall
     let index: Int
+    /// Without a position nobody can tell when the car is there: the rider says it.
+    let located: Bool
     @State private var showingDriver = false
     private var state: String {
         switch planner.carRide {
@@ -64,7 +66,7 @@ private struct JourneyCarStage: View {
                     }.buttonStyle(MapActionStyle()).tripStageMatch("dock-secondary").accessibilityIdentifier("car-show-driver")
                     Button { planner.leaveCar() } label: {
                         Text(planner.activeRide == nil ? AppText.text("已抵達") : AppText.text("已下車")).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
-                    }.buttonStyle(MapActionStyle(prominent: planner.drivingProgress?.arriving ?? true)).tripStageMatch("dock-primary").accessibilityIdentifier("car-left")
+                    }.buttonStyle(MapActionStyle(prominent: planner.drivingProgress?.arriving ?? !located)).tripStageMatch("dock-primary").accessibilityIdentifier("car-left")
                 } else {
                     let called = planner.carRide == .called
                     TaxiCallButton(call: call, date: planner.clock(Date()), choices: called) {
@@ -422,7 +424,8 @@ struct JourneyGuideCard: View {
                 JourneyDockHeader(model: model, planner: planner, showJourney: showJourney)
                 VStack(alignment: .leading, spacing: riding ? 6 : 12) {
                     if let index = planner.carLeg {
-                        JourneyCarStage(planner: planner, call: TaxiCall(planner, option: option, index: index), index: index)
+                        JourneyCarStage(planner: planner, call: TaxiCall(planner, option: option, index: index), index: index,
+                                        located: model.location.usableCoordinate != nil)
                     } else if planner.boardingRideIndex != nil {
                         JourneyWaitingStage(model: model, planner: planner)
                     } else if planner.arrived {

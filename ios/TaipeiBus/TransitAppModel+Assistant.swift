@@ -322,8 +322,12 @@ extension TransitAppModel {
         planner.finish(); clearWalkingMap(); clearSelection()
         activeSavedJourneyID = saved.id
         tripPreference = purchases.hasPro ? saved.preference : nil; applyPersonalPreferences()
-        if let origin = saved.origin { planner.setOrigin(origin,metadata:metadata) }
+        previewTrip(from: saved.origin, to: saved.destination)
+    }
+    /// From where the rider is when no start is given.
+    func previewTrip(from origin: TravelPlace?, to destination: TravelPlace) {
+        if let origin { planner.setOrigin(origin,metadata:metadata) }
         else { planner.useLocation(location.usableCoordinate,metadata:metadata); if location.usableCoordinate == nil { location.request() } }
-        planner.setDestination(saved.destination,metadata:metadata,currentLocation:location.usableCoordinate)
+        planner.setDestination(destination,metadata:metadata,currentLocation:location.usableCoordinate)
     }
 }

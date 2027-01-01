@@ -126,7 +126,7 @@ extension TransitAppModel {
         // Until StoreKit answers, leave both as they are rather than ending a subscriber's trip.
         guard !purchases.checkingAccess else { return }
         let now = Date()
-        openPendingSavedJourney()
+        openPendingSavedJourney(); departures.expire(at: now)
         recordSavedJourneyRide()
         let proUntil = purchases.hasPro ? purchases.periodEndsAt ?? now.addingTimeInterval(3 * 86_400) : nil
         commuteWidget.publish(commuteWidget.payload(commutes.journeys, proUntil: proUntil, language: language, now: now))
@@ -334,6 +334,7 @@ extension TransitAppModel {
         }
     }
     func openPendingSavedJourney() {
+        if pendingDepartureReminder { openDepartureReminder() }
         guard let id = pendingSavedJourneyID, !metadata.routes.isEmpty else { return }
         pendingSavedJourneyID = nil
         guard !planner.started, let saved = commutes.journeys.first(where: { $0.id == id }) else { return }
