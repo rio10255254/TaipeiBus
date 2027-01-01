@@ -514,7 +514,7 @@ struct JourneyOptionsView: View {
     /// Beside tonight's coach, 「約 3 小時」 for the morning's train looks like a better trip passed over: it says when it leaves.
     private func leavesLater(_ option: JourneyOption, _ timing: JourneyDuration?, at date: Date) -> String? {
         let shown = planner.selected.flatMap { model.journeyDuration($0, at: date) }
-        guard let timing, timing.idleSeconds - (shown?.idleSeconds ?? 0) >= 3_600 else { return nil }
+        guard let timing, timing.idleSeconds - (shown?.idleSeconds ?? 0) >= TripRanking.shortestHold else { return nil }
         let leave = timing.leaveBy(option.rides).map { RailClock.label($0, now: timing.referenceDate) }
         return AppText.text("最晚 %@ 出發", leave ?? timing.clockLabel(after: timing.idleSeconds))
     }
