@@ -345,8 +345,9 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertFalse(app.descendants(matching:.any)["journey-time-component-walking"].firstMatch.exists, "A drive is not a walk")
         button("journey-time-close").tap()
         capture("taxi-\(name)-steps")
-        XCTAssertFalse(button("journey-drive-0").exists, "One way to call it, not two")
-        button("journey-call-taxi").tap()
+        // Where the phone has Uber the button below names it, and the row offers the others; without it one button leads to all.
+        XCTAssertEqual(button("journey-drive-0").exists, !english)
+        button(english ? "journey-call-taxi" : "journey-drive-0").tap()
         XCTAssertTrue(button("taxi-uber").waitForExistence(timeout:10))
         XCTAssertTrue(button("taxi-driver-card").exists)
         capture("taxi-\(name)-call")
