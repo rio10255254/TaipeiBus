@@ -182,8 +182,12 @@ public enum TripRanking {
         /// Asked in the hours when buses do not run as a matter of course.
         let late: Bool
         static func late(at date: Date) -> Bool { TripRanking.lateNight(at: date) }
-        /// In the small towns the last bus has gone by then.
-        static func evening(at date: Date) -> Bool { let hour = BusServiceWindow.secondsOfDay(at: date) / 3_600; return hour >= 18 || hour < 5.5 }
+        static func evening(at date: Date) -> Bool { TripRanking.evening(at: date) }
+    }
+    /// From when on a trip may be one for the morning: in the small towns the last bus has gone by then.
+    public static func evening(at date: Date) -> Bool {
+        let hour = BusServiceWindow.secondsOfDay(at: date) / 3_600
+        return hour >= 18 || hour < 5.5
     }
     /// The hours when buses do not run as a matter of course.
     public static func lateNight(at date: Date) -> Bool {
