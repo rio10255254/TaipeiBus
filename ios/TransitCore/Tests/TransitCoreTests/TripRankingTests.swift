@@ -107,6 +107,11 @@ final class TripRankingTests: XCTestCase {
         XCTAssertLessThan(timing.tripSeconds, 75 * 60)
         let leave = try XCTUnwrap(timing.leaveBy(trip.rides)), clock = Calendar(identifier: .gregorian).dateComponents(in: TimeZone(identifier: "Asia/Taipei")!, from: leave)
         XCTAssertEqual(clock.hour, 5); XCTAssertTrue((40...50).contains(clock.minute!), "\(clock)")
+        // A first bus of five at a metro that opens at six: a later one of them meets it just as well.
+        var early = buses("early", [("紅53", Array(stride(from: 300, through: 400, by: 10)), 900), ("284", [390, 400, 410], 600)]); early.forTheMorning = true
+        let first = JourneyDuration(assessment: TripRanking.assessment(early, estimates: EstimateFeed(seconds: ["紅53:紅53a": -3, "284:284a": -3], updatedAt: night), at: night), riding: early.rideSeconds)
+        XCTAssertEqual(first.strandedSeconds, 0); XCTAssertLessThan(first.waits[1].seconds, 25 * 60); XCTAssertLessThan(first.tripSeconds, 70 * 60)
+        XCTAssertLessThanOrEqual(night.addingTimeInterval(first.totalSeconds).timeIntervalSince(night), Double(410 - 42) * 60 + 1_200)
         // The same answer without any news from the road, and none in the afternoon.
         XCTAssertEqual(TripRanking.assessment(trip, estimates: .init(), at: night).elapsedSeconds, value.elapsedSeconds, accuracy: 900)
         let day = night.addingTimeInterval(15 * 3_600)

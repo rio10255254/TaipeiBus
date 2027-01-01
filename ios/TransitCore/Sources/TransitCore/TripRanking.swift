@@ -242,27 +242,10 @@ public enum TripRanking {
         let held = heldSeconds(trip, at: date, walkingDurations: walkingDurations ?? [], ridingDurations: ridingDurations)
         guard held > 0 else {
             let value = assessed(date, estimates, departures)
-            if value.unavailable, trip.forTheMorning, let morning = inTheMorning(from: date, { assessed($0, .init(), []) }) { return morning }
-            // The same for a city trip that would wait hours at a transfer: set out later, if that arrives as early.
-            guard !trip.rides.contains(where: { $0.train != nil }), !value.unavailable,
-                  let wait = value.waits.dropFirst().filter({ $0.evidence != .unknown }).map(\.seconds).max(), wait >= longWait else { return value }
-            // After a night at a station, a quarter of that time is well worth arriving later by.
-            // Nobody spends it there at all: any bus of the morning is better.
-            let later = wait >= 18_000 ? wait / 2 : max(300, min(2_700, wait / 4))
-            for margin in [600.0, 1_500, 2_700] {
-                let seconds = ((wait - margin) / 60).rounded(.down) * 60, trip = assessed(date.addingTimeInterval(seconds), .init(), [])
-                if !trip.unavailable, trip.unknownWaits <= value.unknownWaits, trip.strandedSeconds == 0, seconds + trip.elapsedSeconds <= value.elapsedSeconds + later {
-                    // The wait for the first bus is spent at home too, when that is the same bus and the same arrival.
-                    if let first = trip.waits.first, first.evidence == .timetable, first.seconds > 1_200 {
-                        let more = ((first.seconds - 600) / 60).rounded(.down) * 60, closer = assessed(date.addingTimeInterval(seconds + more), .init(), [])
-                        if !closer.unavailable, closer.unknownWaits <= trip.unknownWaits, closer.strandedSeconds == 0, more + closer.elapsedSeconds <= trip.elapsedSeconds + 60 {
-                            return closer.held(seconds + more, from: date)
-                        }
-                    }
-                    return trip.held(seconds, from: date)
-                }
+            if value.unavailable, trip.forTheMorning, let morning = inTheMorning(from: date, { assessed($0, .init(), []) }) {
+                return settingOutLater(morning, over: shortestHold, from: date) { assessed($0, .init(), []) }
             }
-            return value
+            return trip.rides.contains { $0.train != nil } ? value : settingOutLater(value, from: date) { assessed($0, .init(), []) }
         }
         var seconds = held
         while seconds > 0 {
@@ -273,6 +256,27 @@ public enum TripRanking {
             if held - seconds > 7_200 { break }
         }
         return assessed(date, .init(), [])
+    }
+    /// A city trip that would wait hours at a transfer: set out later, if that arrives as early. The first bus of five o'clock
+    /// at a metro that opens at six is such a trip too; `value` itself may set out later than `date` already.
+    private static func settingOutLater(_ value: TripAssessment, over limit: Double = longWait, from date: Date, _ assessed: (Date) -> TripAssessment) -> TripAssessment {
+        guard !value.unavailable, let wait = value.waits.dropFirst().filter({ $0.evidence != .unknown }).map(\.seconds).max(), wait >= limit else { return value }
+        // After a night at a station, a quarter of that time is well worth arriving later by.
+        // Nobody spends it there at all: any bus of the morning is better.
+        let later = wait >= 18_000 ? wait / 2 : max(300, min(2_700, wait / 4))
+        for margin in [600.0, 1_500, 2_700] {
+            let seconds = value.heldSeconds + ((wait - margin) / 60).rounded(.down) * 60, trip = assessed(date.addingTimeInterval(seconds))
+            guard !trip.unavailable, trip.unknownWaits <= value.unknownWaits, trip.strandedSeconds == 0, seconds + trip.elapsedSeconds <= value.elapsedSeconds + later else { continue }
+            // The wait for the first bus is spent at home too, when that is the same bus and the same arrival.
+            if let first = trip.waits.first, first.evidence == .timetable, first.seconds > 1_200 {
+                let more = ((first.seconds - 600) / 60).rounded(.down) * 60, closer = assessed(date.addingTimeInterval(seconds + more))
+                if !closer.unavailable, closer.unknownWaits <= trip.unknownWaits, closer.strandedSeconds == 0, more + closer.elapsedSeconds <= trip.elapsedSeconds + 60 {
+                    return closer.held(seconds + more, from: date)
+                }
+            }
+            return trip.held(seconds, from: date)
+        }
+        return value
     }
     /// A trip planned for the first bus of the morning, asked for at night: 「末班已過」 is about tonight. It is timed on the
     /// morning's timetable, from five minutes before that bus. Nil when nobody publishes when it comes.
