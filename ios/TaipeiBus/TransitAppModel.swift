@@ -883,6 +883,8 @@ final class TransitAppModel: ObservableObject {
     /// ask many times in one pass: presenting the itinerary on iOS 17 asked until the main thread was
     /// never free. The answer only changes with its inputs, so it is worked out once per second.
     var durationMemo: [String: JourneyDuration?] = [:]
+    /// How long each ride still to come takes, as that duration counted it.
+    var rideTimesAhead: [String: RidingTimeEstimate] = [:]
 
     /// 「也可搭」 of a ride, kept while the timetables stay the same: the views ask every few seconds.
     var companionRides: (revision: UUID, rides: [String: [TransitRide]]) = (UUID(), [:])

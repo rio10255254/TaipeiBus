@@ -223,6 +223,8 @@ extension TransitAppModel {
             let values = planner.ridingEstimates(option, at: date)
             if values.indices.contains(index) { return values[index] }
         }
+        // Under way, the steps and the arrival clock tell of the same ride.
+        if planner.started, let known = rideTimesAhead[ride.id] { return known }
         return arrivalForecast.ridingEstimate(ride, metadata: metadata, at: date, estimates: snapshot.estimates)
     }
 }

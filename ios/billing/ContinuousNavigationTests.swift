@@ -193,6 +193,28 @@ import XCTest
         XCTAssertEqual(model.planner.walkingProgress?.remainingSeconds ?? -1,remaining,accuracy:0.01)
         XCTAssertEqual(model.planner.currentStep,.walk(0)); model.finishJourney()
     }
+    /// At a quarter past four the first bus leaves at five past five: its ride is one of five o'clock.
+    func testARideWaitedForIntoTheNextHourIsTimedForThatHour() throws {
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-08T04:15:00+08:00")), model = TransitAppModel()
+        defer { model.finishJourney() }
+        let fixed = fixture(), option = fixed.1
+        var metadata = fixed.0
+        let periods: [[String: Any]] = [(4, 60), (5, 90)].map { hour, seconds in
+            ["weekday": 4, "startHour": hour, "endHour": hour + 1, "seconds": Array(repeating: seconds, count: 5)]
+        }
+        metadata.officialTravelTimes = try OfficialTravelTimes(data: JSONSerialization.data(withJSONObject: ["schema": 1, "routes": [
+            ["route": "family", "subroute": "route", "direction": "0", "updated": "2026-10-05T05:00:00+08:00",
+             "edges": (0..<5).map { ["s\($0)", "s\($0 + 1)"] }, "periods": periods]]]))
+        model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(estimates: EstimateFeed(seconds: ["family:s0": 3_000], updatedAt: date)), at: date)
+        model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: point(-800)),
+            to: TravelPlace(name: "終點", address: "", coordinate: point(2_000)))
+        model.planner.begin()
+        let duration = try XCTUnwrap(model.journeyDuration(option, at: date))
+        XCTAssertEqual(try XCTUnwrap(duration.waits.first).seconds, 2_400, accuracy: 1)
+        XCTAssertEqual(duration.ridingSeconds, 450 * ForecastTuning.current.paceFactor(at: date.addingTimeInterval(3_000)), accuracy: 1)
+        XCTAssertEqual(model.plannedRideTime(option.rides[0], at: date).seconds, duration.ridingSeconds, accuracy: 0.01,
+            "The steps and the arrival clock tell of the same ride")
+    }
     func testConfirmedRideUsesPhoneGPSWithoutAPlateAndAllSurfacesAgree() throws {
         let date = Date(), (model,_,option) = makeModel(at:date), ride = option.rides[0]
         model.boardCurrentRide(at:date)

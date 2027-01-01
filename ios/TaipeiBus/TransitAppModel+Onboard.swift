@@ -125,17 +125,24 @@ extension TransitAppModel {
         case .walk(let i): index = i; onboard = false
         case nil: return planner.duration(option, at: date)
         }
+        // A ride is timed for the hour it starts in: the first bus of five o'clock, waited for since four, is not one of four.
+        let timed = remainingDuration(option, from: index, onboard: onboard, at: date), waiting = timed?.waits.map(\.seconds) ?? []
+        return waiting.contains { $0 > 600 } ? remainingDuration(option, from: index, onboard: onboard, at: date, waiting: waiting) : timed
+    }
+    private func remainingDuration(_ option: JourneyOption, from index: Int, onboard: Bool, at date: Date, waiting: [Double] = []) -> JourneyDuration? {
         var remainingRides = Array(option.rides.dropFirst(index))
-        // Each later ride is timed for when it starts, after the walks and rides before it.
+        // Each later ride is timed for when it starts, after the walks, waits and rides before it.
         let walksAhead = Array(option.walks.dropFirst(index)).map(\.duration)
         var elapsed = 0.0
         let rideEstimates = remainingRides.enumerated().map { offset, ride -> RidingTimeEstimate in
             elapsed += offset == 0 && onboard ? 0 : walksAhead.indices.contains(offset) ? walksAhead[offset] ?? 0 : 0
+            if waiting.indices.contains(offset) { elapsed += waiting[offset] }
             let value = arrivalForecast.ridingEstimate(ride, metadata: metadata, at: date,
                 travellingAt: date.addingTimeInterval(elapsed), estimates: snapshot.estimates)
             elapsed += value.seconds
             return value
         }
+        rideTimesAhead = Dictionary(zip(remainingRides.map(\.id), rideEstimates), uniquingKeysWith: { first, _ in first })
         var riding = rideEstimates.map(\.seconds)
         var walking = Array(option.walks.dropFirst(index)).compactMap(\.duration)
         guard walking.count == riding.count + 1 else { return nil }
