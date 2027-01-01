@@ -450,7 +450,7 @@ struct NativeBusMap: UIViewRepresentable {
             style.addSource(tripStops); tripStopsSource = tripStops
             installMarkerImages(style)
             let tripDots = MLNSymbolStyleLayer(identifier: "journey-stop-dots", source: tripStops)
-            tripDots.predicate = NSPredicate(format: "waypoint != 1 AND waypoint != 3 AND minor == 0")
+            tripDots.predicate = NSPredicate(format: "waypoint == 0 AND minor == 0 AND icon != 'destination-marker'")
             tripDots.iconImageName = NSExpression(forKeyPath: "icon")
             tripDots.iconAllowsOverlap = NSExpression(forConstantValue: true)
             style.addLayer(tripDots)
@@ -516,7 +516,6 @@ struct NativeBusMap: UIViewRepresentable {
             // moves the space the name reserves, so shop names give way to it.
             destinationNames.textAnchor = NSExpression(forConstantValue: "bottom")
             destinationNames.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -3.1)))
-            style.insertLayer(destinationNames, above: waypointNames)
 
             let layer = NativeBusLayer(identifier: "native-buses")
             layer.onError = { [weak self] message in
@@ -540,6 +539,12 @@ struct NativeBusMap: UIViewRepresentable {
             for id in ["rail-station-names-minor", "rail-station-names-major", "metro-station-names"] {
                 if let names = style.layer(withIdentifier: id) { style.removeLayer(names); style.addLayer(names) }
             }
+            // So does the flag at the end of the trip: under a viaduct it was not to be seen at all.
+            let flags = MLNSymbolStyleLayer(identifier: "journey-destination-flag", source: tripStops)
+            flags.predicate = NSPredicate(format: "waypoint == 2 OR icon == 'destination-marker'")
+            flags.iconImageName = NSExpression(forKeyPath: "icon")
+            flags.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            style.addLayer(flags); style.addLayer(destinationNames)
             style.addLayer(localNames); style.addLayer(tripNames); style.addLayer(entranceSigns)
             installBikes(style)
             stationSource = addStationLayer(id: "selected-station", style: style)
@@ -1403,7 +1408,9 @@ struct NativeBusMap: UIViewRepresentable {
             }
             if let destination = model.planner.destination,
                model.planner.activeRide == nil || (!model.planner.started && (option.rides.last?.alighting.coordinate.distance(to: destination.coordinate) ?? 100) > 35) {
-                add(destination.coordinate, id: "destination", title: destination.localizedName)
+                // A metro station has its name on the map already.
+                let named = model.metadata.metro.stations.contains { $0.name == destination.name && $0.coordinate.distance(to: destination.coordinate) < 400 }
+                add(destination.coordinate, id: "destination", title: named ? "" : destination.localizedName)
             }
             // 「先去 A 再去 B」: every stop carries its number, the current destination included.
             if !model.planner.started {
@@ -1629,6 +1636,8 @@ struct NativeBusMap: UIViewRepresentable {
                 state["selectedBikeReturning"] = model.selectedBikeStationReturning
                 var seenBikePins = Set<String>()
                 state["exitSignsShown"] = mapView.visibleFeatures(in: mapView.bounds, styleLayerIdentifiers: Set(["journey-entrance-signs"])).count
+                state["flagsShown"] = mapView.visibleFeatures(in: mapView.bounds, styleLayerIdentifiers: Set(["journey-destination-flag"])).count
+                state["flagsAboveTracks"] = (layerIDs.firstIndex(of: "journey-destination-flag") ?? 0) > (layerIDs.firstIndex(of: "native-metro-trains") ?? 0)
                 state["visibleBikePins"] = mapView.visibleFeatures(in: mapView.bounds, styleLayerIdentifiers: Set(["bike-station-dots", "bike-station-counts"]))
                     .compactMap { feature -> [String: Any]? in
                         guard let id = feature.attribute(forKey: "bikeStationID") as? String,
@@ -2358,7 +2367,7 @@ struct NativeBusMap: UIViewRepresentable {
                 return
             }
             let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
-            let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-local-dots", "journey-waypoint-dots", "journey-stop-names", "journey-local-names", "metro-station-dots", "metro-station-names", "metro-exit-labels", "rail-station-dots-major", "rail-station-dots-minor", "rail-station-names-major", "rail-station-names-minor"]))
+            let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-destination-flag", "journey-local-dots", "journey-waypoint-dots", "journey-stop-names", "journey-local-names", "metro-station-dots", "metro-station-names", "metro-exit-labels", "rail-station-dots-major", "rail-station-dots-minor", "rail-station-names-major", "rail-station-names-minor"]))
             let station = features.compactMap { feature -> Station? in
                 guard let id = feature.attribute(forKey: "stationID") as? String else { return nil }
                 return model.metadata.stations[id]

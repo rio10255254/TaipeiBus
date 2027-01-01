@@ -405,6 +405,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         if button("journey-alight").waitForExistence(timeout: 10) {
             settle(2.5); review("audit-06e-metro-on-board")
             button("journey-alight").tap(); settle(2.5); review("audit-06f-metro-exit")
+            note("the destination's flag stands above the viaduct", camera()["flagsAboveTracks"] as? Bool == true && camera()["flagsShown"] as? Int ?? 0 > 0)
         } else { note("metro on board", false) }
     }
 
