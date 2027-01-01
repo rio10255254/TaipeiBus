@@ -70,6 +70,26 @@ import MapKit
         XCTAssertNil(p.message,"A temporary first pass must recover within the same search")
     }
 
+    /// Every stop lies farther than one would like to walk: the trains are still offered, not only a taxi.
+    func testTheOnlyTransitThereIsKeepsItsLongWalk() async throws {
+        let service = TransitService(), loaded = await service.offlineMetroMetadata(), metadata = try XCTUnwrap(loaded)
+        for (walk, offered) in [(2_400.0, true), (4_500.0, false)] {
+            let p = JourneyPlannerModel(); defer { p.finish() }
+            p.testStreet = { value,_ in
+                var checked = value; checked.distance = max(walk, value.from.distance(to:value.to)*1.2)
+                checked.duration = checked.distance!/1.25; checked.coordinates = [value.from,value.to]; return checked
+            }
+            p.setDestination(TravelPlace(name:"內湖站",address:"",coordinate:.init(latitude:25.083675,longitude:121.594363)),metadata:metadata,currentLocation:campus)
+            for _ in 0..<1200 {
+                if !p.planning && !p.checkingWalks { break }
+                try await Task.sleep(for:.milliseconds(100))
+            }
+            let transit = p.options.filter { $0.trip != nil && !$0.hailed && !$0.cycles }
+            XCTAssertEqual(!transit.isEmpty,offered,"\(walk) m: \(p.options.map(\.id))")
+            XCTAssertTrue(transit.allSatisfy { $0.walksFar && $0.walkIssue == nil && p.canUse($0) })
+        }
+    }
+
     func testZhihongIndoorFixRetainsTheProviderWalkingRoute() async throws {
         let p = JourneyPlannerModel(); p.auditStreetDiagnostics = true
         defer { p.finish() }

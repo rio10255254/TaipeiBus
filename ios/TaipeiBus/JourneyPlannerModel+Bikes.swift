@@ -162,7 +162,7 @@ extension JourneyPlannerModel {
                         self.verifiedPool.append(result); self.message = nil
                         // Publish as soon as either half is ready, not after the slower half.
                         self.publishRecommendations()
-                    }
+                    } else if result.verified, !result.cycles, result.trip != nil { self.farWalks[result.id] = result }
                 }
             }
             // An outage is shared by the provider, not unique to a platform.

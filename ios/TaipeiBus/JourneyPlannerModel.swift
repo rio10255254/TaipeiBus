@@ -154,6 +154,8 @@ struct JourneyOption: Identifiable, Sendable {
     let trip: TransitTrip?
     var walks: [WalkingLeg]
     var walkIssue: String?
+    /// The stop is a long way off, and no other bus or train goes there.
+    var walksFar = false
     var rides: [TransitRide] { trip?.rides ?? [] }
     var walkingOnly: Bool { trip == nil && walks.allSatisfy { $0.bike == nil && !$0.drives } }
     /// By taxi or Uber from door to door.
@@ -409,6 +411,8 @@ final class JourneyPlannerModel: ObservableObject {
     /// time is worked out (each ride's wait looks at every ride), and scanning the city's buses each time.
     var departuresCache: [String: [BoardingDeparture]] = [:]
     var verifiedPool: [JourneyOption] = []
+    /// Checked routes turned down only because a walk is long; offered when nothing else but a taxi is left.
+    var farWalks: [String: JourneyOption] = [:]
 #if DEBUG
     var testRejections: [String] = []
     /// Why a planned route is not on offer, for the usability runs.

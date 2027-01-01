@@ -94,7 +94,7 @@ extension JourneyPlannerModel {
         hadTemporaryStreetFailure = false
         JourneyDiagnostics.shared.record("plan_start")
         planBegan = ProcessInfo.processInfo.systemUptime; recordedFirstChoice = false; optionReasons = [:]; timeline = [:]
-        verifiedPool = []; optionLabels = [:]; alternativeTransitSeconds = nil; comparisonChanged = false
+        verifiedPool = []; farWalks = [:]; optionLabels = [:]; alternativeTransitSeconds = nil; comparisonChanged = false
 #if DEBUG
         testRejections = []
 #endif
@@ -282,6 +282,7 @@ extension JourneyPlannerModel {
             await refineLeadingEntrances(token: token)
             await refineLeadingStations(token: token)
             guard token == generation, !Task.isCancelled else { return }
+            offerFarWalks()
             checkingWalks = false
             mark("checked_ms")
             publishRecommendations()
@@ -358,6 +359,7 @@ extension JourneyPlannerModel {
             let transfer = index > 0 && index < result.walks.count - 1
             // One walk to or from a train hours long is worth more than one for a bus around the corner.
             let train = option.trip?.trainFamily != nil
+            if option.walksFar { return (leg.distance ?? 0) > (transfer ? Self.farTransfer : Self.farWalk) }
             return (leg.distance ?? 0) > (option.walkingOnly ? 6_500 : transfer ? (train ? 1_200 : 600) : train ? 2_800 : 1_800)
         }
         if hasLongWalk { result.walkIssue = result.cycles ? "接駁步行過長" : "步行接駁過長" }
@@ -369,6 +371,21 @@ extension JourneyPlannerModel {
             JourneyDiagnostics.shared.record("choice_rejected long_walk=\(hasLongWalk) verified=\(result.verified) legs=\(result.walks.count)")
         }
         return result
+    }
+    /// How far one still walks for the only bus there is: about forty minutes, and a quarter of an hour between two.
+    private static let farWalk = 3_200.0, farTransfer = 1_200.0
+    /// Each walk was found too long, and nothing but a taxi is left: a long way to the only bus is still a way, and it says how long.
+    private func offerFarWalks() {
+        guard !verifiedPool.contains(where: { $0.trip != nil && !$0.hailed }) else { return }
+        let reachable = farWalks.values.compactMap { option -> (JourneyOption, Double)? in
+            let inner = option.walks.dropFirst().dropLast()
+            guard option.walks.allSatisfy({ ($0.distance ?? 0) <= Self.farWalk }), inner.allSatisfy({ ($0.distance ?? 0) <= Self.farTransfer }) else { return nil }
+            var kept = option; kept.walkIssue = nil; kept.walksFar = true
+            return duration(kept, at: Date()).map { (kept, $0.totalSeconds) }
+        }.sorted { ($0.1, $0.0.id) < ($1.1, $1.0.id) }
+        guard !reachable.isEmpty else { return }
+        verifiedPool.append(contentsOf: reachable.prefix(3).map(\.0)); message = nil
+        JourneyDiagnostics.shared.record("far_walks offered=\(min(3, reachable.count))")
     }
     func checkedWalk(_ leg: WalkingLeg) async throws -> WalkingLeg {
         func finish(_ path: WalkingLeg, requested: WalkingLeg) -> WalkingLeg {
