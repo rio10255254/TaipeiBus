@@ -208,6 +208,16 @@ final class BundledCitiesTests: XCTestCase {
         XCTAssertEqual(FareTable.shared.estimate(harbour.rides, metadata: value, pass: true)?.total, 0)
         XCTAssertNil(FareTable.shared.estimate(harbour.rides, metadata: value))
     }
+    /// Tonight's last bus to a stop where the next one comes at dawn gets nobody home: 東安國中→台塑 at half past nine had only
+    /// that, with seven hours and a half at 大溪總站.
+    func testTheLastBusIsNotTakenIntoANightAtAStop() throws {
+        let planner = MultimodalPlanner(metadata: try Self.circle.get()), from = Coordinate(latitude: 24.91546, longitude: 121.25133), to = Coordinate(latitude: 24.92648, longitude: 121.37045)
+        for time in ["2026-12-29T21:30", "2026-12-29T22:20"] {
+            let trips = TripRanking.recommended(planner.plan(from: from, to: to, at: at(time)), estimates: .init(), at: at(time), limit: 3)
+            XCTAssertFalse(trips.isEmpty, time)
+            for trip in trips { XCTAssertEqual(TripRanking.assessment(trip, estimates: .init(), at: at(time)).strandedSeconds, 0, "\(time) \(trip.rides.map(\.route.name))") }
+        }
+    }
     /// 「末班已過」 at every stop past midnight: the first buses of the morning are the answer, not nothing.
     func testPastTheLastBusTheMorningIsPlanned() throws {
         let value = try Self.circle.get(), planner = MultimodalPlanner(metadata: value), night = at("2026-12-29T00:12")

@@ -448,7 +448,9 @@ public struct MultimodalPlanner: Sendable {
         let tonight = evening ? trips.map { TripRanking.assessment($0, estimates: estimates, at: date, preferences: preferences) } : []
         let late = TripRanking.Night.late(at: date)
         func waits(_ trip: TripAssessment, over limit: Double) -> Bool { late && trip.waits.first.map { $0.evidence != .unknown && $0.seconds > limit } == true }
-        let nothing = evening && tonight.allSatisfy { $0.unavailable || waits($0, over: TripRanking.shortestHold) }
+        // Tonight's last bus to a stop where the next one comes at dawn gets nobody home either.
+        let nothing = evening && tonight.allSatisfy { $0.unavailable || $0.strandedSeconds > 0 || waits($0, over: TripRanking.shortestHold) }
+        let known = trips
         if nothing {
             trips = zip(trips, tonight).filter { !$1.unavailable }.map { trip, timing in
                 var trip = trip; if waits(timing, over: 5_400) { trip.forTheMorning = true }
@@ -460,7 +462,7 @@ public struct MultimodalPlanner: Sendable {
             openings = [5.0, 6.5].map { midnight.addingTimeInterval($0 * 3_600) }.filter { $0 > date }
         }
         // Lines open at different times: before the last of them has, one that runs already does not settle the matter.
-        guard let first = openings.first, nothing || !trips.contains(where: byMetro) || first.timeIntervalSince(date) <= 5_400 else { return trips }
+        guard let first = openings.first, nothing || !trips.contains(where: byMetro) || first.timeIntervalSince(date) <= 5_400 else { return trips.isEmpty ? known : trips }
         // The first line to open may be no use for this trip, which then starts with a wait for the next.
         var found: [TransitTrip] = []
         for opening in openings.prefix(3) {
@@ -483,7 +485,8 @@ public struct MultimodalPlanner: Sendable {
                 timed.forTheMorning = true
                 return timed
             }
-        guard !morning.isEmpty else { return trips }
+        // Nor in the morning: the trips of tonight still tell which line has stopped running.
+        guard !morning.isEmpty else { return trips.isEmpty ? known : trips }
         let unique = Dictionary((trips + morning).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return Self.balanced(TripRanking.recommended(Array(unique.values), estimates: estimates, at: date, preferences: preferences,
                                                      limit: unique.count, diverse: false), limit: limit)

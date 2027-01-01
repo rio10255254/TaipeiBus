@@ -396,7 +396,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             }
         } else { note("transfer waiting screen", false) }
         app.terminate()
-        launch(["--preview-metro-fixture", "--usability-fixture"])
+        launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls"])
         guard button("journey-board").waitForExistence(timeout: 100) else { note("metro waiting screen", false); return }
         settle(2.5); review("audit-06c-metro-waiting")
         if tap(button("live-trains-trial"), "live trains trial chip", timeout: 4) { settle(3); review("audit-06d-live-trains") }
