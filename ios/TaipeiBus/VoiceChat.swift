@@ -843,6 +843,10 @@ final class VoiceConversation: ObservableObject {
             return phrase("到「%@」的路線好了，候車時間要看當天班次，請看畫面。", name)
         }
         let arrival = VoiceClock.label(timing.referenceDate.addingTimeInterval(timing.totalSeconds), now: now)
+        // The car is called by hand, on the screen: nothing said aloud spends money.
+        if option.taxiOnly, let fare = option.taxiFare(at: planner.clock(now)) {
+            return phrase("到「%@」坐計程車%@，車資約 %@ 元，按畫面上的按鈕就能叫車。", name, timing.comparisonLabel, String(fare))
+        }
         return phrase("到「%@」的路線好了：第一個方案%@，%@抵達。", name, timing.comparisonLabel, arrival)
     }
 
@@ -908,11 +912,13 @@ final class VoiceConversation: ObservableObject {
                 if avoid.isEmpty { avoid = last.avoid }
             }
             lastPlan = (time, then, mode, preference, avoid)
+            // 「坐計程車去」 is heard here whichever way the model wrote it down.
+            if mode == "any" || mode.isEmpty, RuleJourneyReader.saysTaxi(heard) { mode = "taxi" }
             // The ordinary one-sentence planner takes it from here: places, times, later stops and questions.
             let limits = TripConstraints(avoidBus: avoid.bus, avoidMetro: avoid.metro, avoidBike: avoid.bike, avoidRoutes: avoid.routes)
             var sentence = time
             if !origin.isEmpty { sentence += "從\(origin)" }
-            sentence += (mode == "cycling" ? "騎單車" : mode == "walking" ? "走路" : "") + "去\(destination)"
+            sentence += (["cycling": "騎單車", "walking": "走路", "taxi": "坐計程車"][mode] ?? "") + "去\(destination)"
             if !then.isEmpty { sentence += "，再去\(then)" }
             sentence += ["faster": "，快一點", "lessWalking": "，少走路", "fewerTransfers": "，少轉乘"][preference] ?? ""
             if !limits.isEmpty { sentence += "，" + limits.summary.replacingOccurrences(of: " · ", with: "、") }
@@ -924,7 +930,7 @@ final class VoiceConversation: ObservableObject {
             reading.origin = origin
             reading.originKind = origin.isEmpty ? .none : JourneyAssistantContext.category(of: origin) ?? .place
             if !then.isEmpty { reading.next = then }
-            reading.travelMode = mode == "cycling" ? .cycling : mode == "walking" ? .walking : reading.travelMode
+            reading.travelMode = AssistantTravelMode(rawValue: mode).flatMap { $0 == .any ? nil : $0 } ?? reading.travelMode
             // What the trip must not use, as Claude read it (「坐公車去」 avoids the MRT).
             if !limits.isEmpty { reading.avoid = limits }
             model.assistant.plan(reading, sentence: sentence)

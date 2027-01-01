@@ -43,7 +43,7 @@ public struct CountyMap: Sendable {
 }
 
 /// A county's official taxi meter: so much to start, then NT$5 for every stretch of road and of standing still.
-/// Checked on 2026-12-29; a county is listed only when its whole rate was found.
+/// Checked on 2027-01-02; a county is listed only when its whole rate was found.
 public struct TaxiMeter: Equatable, Sendable {
     public struct Rate: Equatable, Sendable {
         public let start: Int
@@ -80,20 +80,26 @@ public struct TaxiMeter: Equatable, Sendable {
     /// The meter of the county the ride starts in; nil where the rate is not known.
     public static func at(_ point: Coordinate, date: Date) -> TaxiMeter? { CountyMap.shared?.county(at: point).flatMap { of($0, date: date) } }
     static func of(_ county: String, date: Date) -> TaxiMeter? {
+        let day = calendar.dateComponents([.year, .month, .day], from: date), key = (day.year ?? 0) * 10_000 + (day.month ?? 0) * 100 + (day.day ?? 0)
         switch county {
         case "臺北市", "新北市", "基隆市":
             // The three share one fare; on 2027-04-01 the start rises from 85 to 100 and the night's surcharge from 20 to 30.
             // Before that, over 2027-02-01 to 02-10, every ride is NT$50 more.
-            let day = calendar.dateComponents([.year, .month, .day], from: date), key = (day.year ?? 0) * 10_000 + (day.month ?? 0) * 100 + (day.day ?? 0)
             let start = key >= 20_270_401 ? 100 : 85, extra = (20_270_201...20_270_210).contains(key) ? 50 : 0
             return TaxiMeter(Rate(start + extra, 1_250, 200, 60), night: Rate(start + extra + (key >= 20_270_401 ? 30 : 20), 1_250, 200, 60))
         case "桃園市": return TaxiMeter(Rate(90, 1_250, 200, 80))
-        case "新竹市", "苗栗縣": return TaxiMeter(Rate(100, 1_250, 200, 80), night: Rate(120, 1_250, 200, 80))
+        case "新竹市", "新竹縣", "苗栗縣": return TaxiMeter(Rate(100, 1_250, 200, 80), night: Rate(120, 1_250, 200, 80))
         case "臺中市", "彰化縣": return TaxiMeter(Rate(85, 1_250, 200, 60), night: Rate(105, 1_250, 200, 60))
         case "南投縣": return TaxiMeter(Rate(100, 1_850, 200, 100), night: Rate(120, 1_850, 200, 100))
-        case "嘉義市": return TaxiMeter(Rate(100, 1_250, 220, 100), night: Rate(120, 1_250, 220, 100), from: 22)
+        case "雲林縣": return TaxiMeter(Rate(100, 1_250, 200, 100), night: Rate(120, 1_250, 200, 100), from: 22)
+        case "嘉義市", "嘉義縣": return TaxiMeter(Rate(100, 1_250, 220, 100), night: Rate(120, 1_250, 220, 100), from: 22)
         case "臺南市", "高雄市": return TaxiMeter(Rate(85, 1_250, 200, 100), night: Rate(85, 1_042, 167, 83))
-        case "花蓮縣": return TaxiMeter(Rate(100, 1_000, 230, 120), night: Rate(100, 834, 192, 100), from: 22)
+        case "屏東縣": return TaxiMeter(Rate(100, 1_000, 200, 100), night: Rate(100, 833, 167, 83))
+        case "宜蘭縣": return TaxiMeter(Rate(120, 1_500, 250, 120), night: Rate(120, 1_250, 200, 100))
+        case "花蓮縣", "臺東縣":
+            // Hualien followed Taitung's rise of the start from 100 to 120 on 2027-01-01.
+            let start = county == "花蓮縣" && key < 20_270_101 ? 100 : 120
+            return TaxiMeter(Rate(start, 1_000, 230, 120), night: Rate(start, 834, 192, 100), from: 22)
         default: return nil
         }
     }

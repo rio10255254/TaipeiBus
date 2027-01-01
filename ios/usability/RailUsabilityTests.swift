@@ -113,6 +113,27 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         capture("rail-taichung-metro-card")
         XCTAssertTrue(options.contains { self.modes($0).contains("metro") })
     }
+    /// Asked for from the same menu as cycling and walking, the taxi leads the list with its time and its fare.
+    func testATaxiAskedForStandsFirst() {
+        plan("台中高鐵站,24.1122,120.6158", "台中市政府,24.1618,120.6469")
+        XCTAssertNotEqual(options.first?["id"] as? String, "taxi")
+        button("assistant-trip-adjust").tap()
+        let choice = app.buttons["計程車優先"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 10)); capture("taxi-mode-menu"); choice.tap()
+        let first = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let state = self.state()
+            return state["planning"] as? Bool == false && state["checking"] as? Bool == false && self.options.first?["id"] as? String == "taxi"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [first], timeout: 240), .completed, "\(options)")
+        XCTAssertTrue(button("journey-call-taxi").waitForExistence(timeout: 10), "It can be called from the card")
+        XCTAssertTrue(options.contains { self.modes($0).contains("metro") }, "The others stay in the list")
+        capture("taxi-mode-card")
+        app.terminate()
+        // Two buses an hour apart against an hour's walk: the walk is there to choose.
+        plan("山上加油站,23.1066,120.3500", "大內口,23.1165,120.3790", depart: 10)
+        XCTAssertTrue(options.contains { $0["id"] as? String == "walking" }, "\(options)")
+        capture("walk-beside-rare-buses")
+    }
     /// Over the harbour to Cijin by the city's boat.
     func testTheFerryToCijin() {
         plan("美麗島站,22.6314,120.3020", "旗津老街,22.6135,120.2680", depart: 10)

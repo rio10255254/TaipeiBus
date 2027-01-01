@@ -967,10 +967,11 @@ struct TripConditionsBar: View {
         case .any: AppText.text("推薦路線")
         case .cycling: AppText.text("騎 YouBike 優先")
         case .walking: AppText.text("步行優先")
+        case .taxi: AppText.text("計程車優先")
         }
     }
     private func symbol(_ mode: AssistantTravelMode) -> String {
-        switch mode { case .any: "tram.fill"; case .cycling: "bicycle"; case .walking: "figure.walk" }
+        switch mode { case .any: "tram.fill"; case .cycling: "bicycle"; case .walking: "figure.walk"; case .taxi: "car.fill" }
     }
     private var timeTitle: String {
         if let deadline = planner.arrivalDeadline {
@@ -1113,7 +1114,7 @@ struct TripConditionsBar: View {
 
     private func modeMenu(_ current: AssistantTravelMode) -> some View {
         Menu {
-            ForEach([AssistantTravelMode.any, .cycling, .walking], id: \.self) { mode in
+            ForEach(AssistantTravelMode.allCases, id: \.self) { mode in
                 Button { model.setTravelMode(mode) } label: {
                     if current == mode { Label(title(mode), systemImage: "checkmark") } else { Text(title(mode)) }
                 }

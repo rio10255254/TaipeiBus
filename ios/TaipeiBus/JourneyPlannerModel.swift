@@ -1052,7 +1052,8 @@ final class JourneyPlannerModel: ObservableObject {
                 transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
                 transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense(at: date), coach: !option.coaches.isEmpty,
-                trunk: option.coaches.first?.route.parentID, corridor: option.trip?.corridorID, ending: option.trip?.endingID, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
+                trunk: option.coaches.first?.route.parentID, corridor: option.trip?.corridorID, ending: option.trip?.endingID,
+                lines: option.trip?.linesID.map { $0 + "|bikes:" + legs }, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })
         var ranked = JourneyChoiceRanking.recommended(metrics).compactMap { byID[$0] }
@@ -1067,6 +1068,8 @@ final class JourneyPlannerModel: ObservableObject {
         case .any: return ranked
         case .cycling: wanted = valid.filter(\.bikeOnly).filter(constraints.allows)
         case .walking: wanted = valid.filter(\.walkingOnly)
+        // All the way first, then the one that only goes as far as the metro.
+        case .taxi: wanted = valid.filter(\.hailed)
         }
         let fastest = wanted.sorted { (duration($0, at: date)?.totalSeconds ?? .infinity) < (duration($1, at: date)?.totalSeconds ?? .infinity) }
         let ids = Set(fastest.map(\.id))
@@ -1878,11 +1881,15 @@ final class JourneyPlannerModel: ObservableObject {
                 .map { option($0, metadata: metadata, origin: origin, destination: destination) }
             Self.recordSlow("options count=\(pending.count)", since: building)
             connectionBases.merge(Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })) { _, new in new }
-            if complete || nearby, !verifiedPool.contains(where: { $0.walkingOnly }), distance <= max(preferences.walkingOnlyMeters, 2_000) {
+            // Out where a bus comes every two hours, walking may still be the quicker way.
+            let quickest = complete && distance > 2_000 && distance <= WholeWalk.longest
+                ? ordered.prefix(8).map { TripRanking.assessment($0, estimates: observations, at: date, preferences: preferences) }.filter { !$0.unavailable }.map(\.elapsedSeconds).min() : 0
+            if complete || nearby, !verifiedPool.contains(where: { $0.walkingOnly }),
+               WholeWalk.offered(meters: distance, nearby: preferences.walkingOnlyMeters, quickestRide: quickest) {
                 pending.insert(JourneyOption(id: "walking", trip: nil,
                     walks: [WalkingLeg(from: origin.coordinate, to: destination.coordinate)]), at: 0)
             }
-            if complete, !verifiedPool.contains(where: \.taxiOnly), let taxi = Self.taxi(from: origin.coordinate, to: destination.coordinate) {
+            if complete || preferredMode == .taxi, !verifiedPool.contains(where: \.taxiOnly), let taxi = Self.taxi(from: origin.coordinate, to: destination.coordinate) {
                 pending.append(taxi)
             }
             if complete, preferredMode == .cycling, !verifiedPool.contains(where: \.bikeOnly),
@@ -2013,7 +2020,7 @@ final class JourneyPlannerModel: ObservableObject {
             let transfer = index > 0 && index < result.walks.count - 1
             // One walk to or from a train hours long is worth more than one for a bus around the corner.
             let train = option.trip?.trainFamily != nil
-            return (leg.distance ?? 0) > (option.walkingOnly ? 3_500 : transfer ? (train ? 1_200 : 600) : train ? 2_800 : 1_800)
+            return (leg.distance ?? 0) > (option.walkingOnly ? 6_500 : transfer ? (train ? 1_200 : 600) : train ? 2_800 : 1_800)
         }
         if hasLongWalk { result.walkIssue = result.cycles ? "接駁步行過長" : "步行接駁過長" }
         if !result.verified { result.walkIssue = result.cycles ? "YouBike 路線待確認" : "步行接駁待確認" }

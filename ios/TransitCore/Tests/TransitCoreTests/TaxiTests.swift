@@ -41,11 +41,27 @@ final class TaxiTests: XCTestCase {
         XCTAssertEqual(try start("2027-02-11T12:00"), 85); XCTAssertEqual(try start("2027-03-31T23:59"), 105)
         XCTAssertEqual(try start("2027-04-01T00:00"), 130); XCTAssertEqual(try start("2027-04-01T12:00"), 100)
     }
+    /// Ten kilometres by day and by night, as the counties' own tables work them out.
+    func testEveryCountyOfTheIslandHasItsMeter() throws {
+        let day = at("2027-01-05T14:00"), night = at("2027-01-05T23:30"), evening = at("2027-01-05T22:30")
+        for (county, byDay, byNight) in [("臺北市", 305, 325), ("桃園市", 310, 310), ("新竹縣", 320, 340), ("新竹市", 320, 340), ("苗栗縣", 320, 340), ("臺中市", 305, 325), ("彰化縣", 305, 325),
+                                         ("南投縣", 305, 325), ("雲林縣", 320, 340), ("嘉義市", 300, 320), ("嘉義縣", 300, 320), ("臺南市", 305, 355), ("高雄市", 305, 355),
+                                         ("屏東縣", 325, 375), ("宜蘭縣", 290, 340), ("花蓮縣", 320, 360), ("臺東縣", 320, 360)] {
+            let meter = try XCTUnwrap(TaxiMeter.of(county, date: day), county)
+            XCTAssertEqual(meter.fare(meters: 10_000, at: day), byDay, county); XCTAssertEqual(meter.fare(meters: 10_000, at: night), byNight, county)
+        }
+        // Where the night begins at ten.
+        XCTAssertEqual(try ["雲林縣", "嘉義縣", "臺東縣", "宜蘭縣"].map { try XCTUnwrap(TaxiMeter.of($0, date: day)).fare(meters: 0, at: evening) }, [120, 120, 120, 120])
+        XCTAssertEqual(try XCTUnwrap(TaxiMeter.of("屏東縣", date: day)).fare(meters: 1_000, at: evening), 100)
+        // Hualien's start rose with the new year.
+        XCTAssertEqual(try ["2026-12-31T14:00", "2027-01-01T14:00"].map { try XCTUnwrap(TaxiMeter.of("花蓮縣", date: at($0))).fare(meters: 500, at: day) }, [100, 120])
+    }
     /// A county whose rate was not found is weighed like the others, and its price is not shown.
     func testAnUnknownRateIsNotShownAsAPrice() {
         let yilan = Coordinate(latitude: 24.7546, longitude: 121.7580), jiaoxi = Coordinate(latitude: 24.8270, longitude: 121.7750), date = at("2026-12-29T14:00")
-        let ride = TaxiRide.fare(from: yilan, to: jiaoxi, at: date)
-        XCTAssertFalse(ride.published); XCTAssertGreaterThan(ride.amount, 200)
+        // Penghu: in no county of the map.
+        let ride = TaxiRide.fare(from: Coordinate(latitude: 23.5654, longitude: 119.5800), to: Coordinate(latitude: 23.5687, longitude: 119.6280), at: date)
+        XCTAssertFalse(ride.published); XCTAssertGreaterThan(ride.amount, 100)
         XCTAssertTrue(TaxiRide.fare(from: taipei101, to: Coordinate(latitude: 25.06, longitude: 121.52), at: date).published)
         XCTAssertTrue(TaxiRide.offered(from: yilan, to: jiaoxi)); XCTAssertFalse(TaxiRide.offered(from: yilan, to: yilan))
         XCTAssertFalse(TaxiRide.offered(from: taipei101, to: Coordinate(latitude: 22.6394, longitude: 120.3020)))
