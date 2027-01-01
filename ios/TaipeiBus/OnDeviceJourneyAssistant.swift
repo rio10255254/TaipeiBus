@@ -683,7 +683,7 @@ final class JourneyAssistantContext {
         switch value.travelMode {
         case .cycling where !says(["騎", "單車", "腳踏車", "自行車", "youbike", "ubike", "bike"]): value.travelMode = .any
         case .walking where !says(["走路", "步行", "走過去", "走去", "走到", "walk"]): value.travelMode = .any
-        case .taxi where !saysTaxi(source) && !says(["cab"]): value.travelMode = .any
+        case .taxi where !RuleJourneyReader.saysTaxi(source) && !says(["cab"]): value.travelMode = .any
         default: break
         }
         // 家, 公司 and 學校 need those words; a named campus building is a place, not 「學校」.
