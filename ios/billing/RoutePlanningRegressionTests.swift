@@ -219,7 +219,9 @@ import XCTest
         let bike = try XCTUnwrap(cycled.walks.first?.bike)
         XCTAssertGreaterThan(bike.ride.count, 2)
         let cycledTiming = try XCTUnwrap(p.duration(cycled, at: date))
-        XCTAssertLessThan(cycledTiming.totalSeconds, timing.totalSeconds)
+        // The platform keeps a timetable: two minutes sooner there can still mean the same train, never a later one.
+        XCTAssertLessThan(try XCTUnwrap(cycled.walks.first?.duration), try XCTUnwrap(verified.walks.first?.duration))
+        XCTAssertLessThanOrEqual(cycledTiming.totalSeconds, timing.totalSeconds)
         print("GONGGUAN_CYCLING controlled_counts=true pickup=\(bike.pickup.name) dropoff=\(bike.dropoff.name) access_seconds=\(cycled.walks[0].duration ?? -1) bike_seconds=\(bike.rideSeconds) total_minutes=\(cycledTiming.totalSeconds/60) saved_minutes=\((timing.totalSeconds-cycledTiming.totalSeconds)/60)")
     }
     func testNeihuToNTUUsesRealCyclingTimeAndIncludesAccessAndHandling() async throws {

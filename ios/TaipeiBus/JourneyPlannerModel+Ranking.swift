@@ -190,7 +190,7 @@ extension JourneyPlannerModel {
                 transfers: max(0, option.rides.count - 1), rentals: option.walks.filter { $0.bike != nil }.count,
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
                 transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense(at: date), coach: !option.coaches.isEmpty,
-                trunk: option.coaches.first?.route.parentID, corridor: option.trip?.corridorID, ending: option.trip?.endingID,
+                trunk: option.coaches.first?.route.parentID, corridor: option.trip?.corridorID.map { $0 + "|bikes:" + legs }, ending: option.trip?.endingID,
                 lines: option.trip?.linesID.map { $0 + "|bikes:" + legs }, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })

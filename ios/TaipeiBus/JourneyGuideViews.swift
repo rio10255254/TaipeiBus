@@ -264,7 +264,7 @@ struct JourneyArrivalView: View {
             let eta = model.snapshot.estimates.value(routeID: ride.route.parentID, stopID: ride.boarding.id, at: timeline.date)
             VStack(alignment: .leading, spacing: 4) {
                 // Live arrivals say nothing about a trip planned for later.
-                if model.planner.scheduledDeparture == nil {
+                if self.wait != nil || model.planner.scheduledDeparture == nil {
                 let wait = self.wait ?? (ride.route.mode == .bus ? model.metadata.scheduledArrival(ride.boarding, at: timeline.date, unless: model.snapshot.estimates)?.label ?? EstimateFeed.label(eta) : model.metroWaitLabel(ride, at: timeline.date))
                 HStack(alignment: .firstTextBaseline, spacing: 5) { Image(systemName: "clock").foregroundStyle(MapChrome.secondaryText); Text(wait) }
                     .accessibilityElement(children: .ignore)

@@ -18,6 +18,15 @@ final class IntegratedPlanningTests: XCTestCase {
         XCTAssertTrue(JourneyChoiceRanking.recommended([choices[2], choice("12>37", 1_500, walk: 20, transfers: 1, corridor: "e>c|c>d", ending: "37:0:d")]).contains("12>37"))
         XCTAssertTrue(JourneyChoiceRanking.recommended([choice("37", 1_900, walk: 900, corridor: "c>d", ending: "37:0:d"), choices[3]]).contains("12>37"))
     }
+    /// From 30 December to 1 January a bicycle to the same station was taken for the same way there, and left out of the list.
+    func testABicycleToTheSameStationIsAChoiceOfItsOwn() {
+        func choice(_ id: String, _ elapsed: Double, walk: Double, rentals: Int) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: elapsed, walking: walk, waiting: 120, transfers: 0, rentals: rentals, unknownWaits: 0, corridor: "a>b", lines: "G|" + id)
+        }
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("walk", 2_000, walk: 900, rentals: 0), choice("cycle", 1_850, walk: 300, rentals: 1)]), ["walk", "cycle"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("walk", 2_100, walk: 900, rentals: 0), choice("cycle", 1_750, walk: 300, rentals: 1),
+                                                         choice("both", 1_400, walk: 60, rentals: 2)]).count, 3)
+    }
 
     func testProgressiveCandidatesDoNotChangeTheCompleteSearch() {
         let (metadata,bikes,counts) = fixture(), planner = MultimodalPlanner(metadata:metadata)

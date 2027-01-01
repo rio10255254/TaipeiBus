@@ -330,6 +330,8 @@ private struct JourneyRideStep: View {
         guard let duration, duration.waits.indices.contains(index) else { return nil }
         let wait = duration.waits[index]
         if wait.evidence == .unknown || (wait.evidence == .official && !wait.missedNext) { return nil }
+        // Of a trip for later the clocks beside the stops tell enough, but not the half hour at a change of buses.
+        if planner.scheduledDeparture != nil || duration.idleSeconds >= TripRanking.longWait, index == 0 || wait.seconds < 600 { return nil }
         let first = !planner.started ? index == 0 : planner.currentStep == .walk(index)
         if first, !wait.missedNext, let walk = option.walks[index].duration, walk <= 120 { return nil }
         return wait.expectedLabel
@@ -372,13 +374,14 @@ private struct JourneyRideStep: View {
                 } else {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         VStack(alignment: .leading, spacing: 5) {
-                            let duration = planner.duration(option, at: timeline.date)
+                            let duration = planner.duration(option, at: timeline.date), wait = waitOnArrival(duration)
                             // 「末班已過」 is about tonight, not about a trip that sets out in the morning.
-                            if (duration?.idleSeconds ?? 0) < TripRanking.longWait {
-                                // 「候車約 51 分」 beside 「最晚 05:03 出發」 counted the time still spent at home.
-                                if duration?.waitsAtHome(index) != true {
-                                    JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: waitOnArrival(duration))
-                                }
+                            let later = (duration?.idleSeconds ?? 0) >= TripRanking.longWait
+                            // 「候車約 51 分」 beside 「最晚 05:03 出發」 counted the time still spent at home.
+                            if duration?.waitsAtHome(index) != true, !later || wait != nil {
+                                JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: wait)
+                            }
+                            if !later {
                                 // Minutes only for the first bus, setting out now: when the rider changes buses is a guess.
                                 if ride.route.mode == .bus {
                                     if index == 0, planner.scheduledDeparture == nil, !planner.started, let walk = option.walks[0].duration {

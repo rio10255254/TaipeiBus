@@ -82,7 +82,8 @@ public struct JourneyChoice: Sendable {
     public let coach: Bool
     /// The line of that coach. The same coach reached by another feeder bus is hardly another choice.
     public let trunk: String?
-    /// The stops it goes between (`TransitTrip.corridorID`): another bus between the same ones is not another choice.
+    /// The stops it goes between (`TransitTrip.corridorID`), and where it cycles: another bus between the same ones is not
+    /// another choice, a bicycle to the stop is.
     public let corridor: String?
     /// Its last bus and where that is left (`TransitTrip.endingID`).
     public let ending: String?
@@ -276,7 +277,7 @@ public enum JourneyChoiceRanking {
                 $0.id == choice.id || ($0.group == choice.group && abs($0.elapsed - choice.elapsed) <= 120 &&
                     abs($0.walking - choice.walking) <= 300 && $0.rentals == choice.rentals &&
                     $0.unknownWaits == choice.unknownWaits && abs($0.supplyRisk - choice.supplyRisk) <= 30) ||
-                    ($0.corridor != nil && $0.corridor == choice.corridor && $0.rentals <= choice.rentals && $0.unknownWaits <= choice.unknownWaits) ||
+                    ($0.corridor != nil && $0.corridor == choice.corridor && $0.rentals == choice.rentals && $0.unknownWaits <= choice.unknownWaits) ||
                     repeats(choice, $0) ||
                     ($0.trunk != nil && $0.trunk == choice.trunk && $0.rentals <= choice.rentals && $0.unknownWaits <= choice.unknownWaits &&
                     choice.transfers >= $0.transfers && choice.elapsed > $0.elapsed - worthAnother && choice.walking > $0.walking - worthAnother)
