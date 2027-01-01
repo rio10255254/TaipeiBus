@@ -94,6 +94,11 @@ public struct TransitTrip: Identifiable, Sendable {
         var result = self; result.rides = rides; return result
     }
     public var familyID: String { rides.map { "\($0.route.parentID):\($0.direction)" }.joined(separator: "|") }
+    /// The lines a rider reads on its card, whichever stops they are taken between. Two trains of one line are two choices,
+    /// and a trip with a train has none.
+    public var linesID: String? {
+        rides.contains { $0.route.mode.isTrain } ? nil : rides.map(\.route.parentID).joined(separator: "|")
+    }
 }
 
 /// A branch and direction retain their own stop order. A trip never joins different branches into one ride.

@@ -343,7 +343,8 @@ public struct MultimodalPlanner: Sendable {
         var arrivals = Array(ways.values.sorted { $0.cost < $1.cost }.prefix(24))
         // Among them the quickest too, when it is more trouble than two dozen others.
         if let first = ways.values.min(by: { $0.elapsed < $1.elapsed }), !arrivals.contains(where: { $0 === first }) { arrivals.append(first) }
-        return arrivals.map { arrival in
+        var known = Set<[Int]>()
+        return arrivals.compactMap { arrival in
             var segments: [Segment] = [], distances: [Double] = [], seconds: [Double] = [], access = 0.0, step = arrival.previous
             while let value = step {
                 if let segment = value.segment { segments.insert(segment, at: 0) }
@@ -351,7 +352,34 @@ public struct MultimodalPlanner: Sendable {
                 else { distances.insert(value.distance, at: 0); seconds.insert(value.seconds, at: 0) }
                 step = value.previous
             }
-            return TransitTrip(rides: segments.map { ride($0, patterns: patterns, at: date) }, accessDistance: access, egressDistance: arrival.distance,
+            // Out one way only to come back on a bus that calls where the rider stood: they wait for it there.
+            var index = 0
+            while index < segments.count - 1 {
+                let on = segments[index + 1], stood = calls[segments[index].pattern][segments[index].first]
+                if on.last > on.first + 1, let call = (on.first + 1..<on.last).last(where: {
+                    calls[on.pattern][$0] == stood && patterns[on.pattern].stops[$0].boards && !patterns[on.pattern].markers.contains($0)
+                }) {
+                    segments[index + 1] = Segment(pattern: on.pattern, first: call, last: on.last)
+                    segments.remove(at: index); distances.remove(at: index); seconds.remove(at: index)
+                } else { index += 1 }
+            }
+            // A stop where something else was quicker is left out of this chain above; its last bus still calls there, and
+            // the rider gets off where that leaves the least, not two stops past the door.
+            var leaving = arrival.distance
+            if let final = segments.last {
+                let pattern = patterns[final.pattern]
+                func rest(_ stop: Int) -> Double? {
+                    egress[calls[final.pattern][stop]].map { pattern.cumulative[stop] + $0 * 1.25 / 1.2 * walkCost }
+                }
+                let stops = (final.first + 1..<calls[final.pattern].count).filter { pattern.stops[$0].alights && !pattern.markers.contains($0) }
+                if let best = stops.compactMap({ stop in rest(stop).map { (stop, $0) } }).min(by: { $0.1 < $1.1 }), best.0 != final.last,
+                   best.1 < (rest(final.last) ?? .infinity) - 30 {
+                    segments[segments.count - 1] = Segment(pattern: final.pattern, first: final.first, last: best.0)
+                    leaving = egress[calls[final.pattern][best.0]] ?? leaving
+                }
+            }
+            guard known.insert(segments.flatMap { [$0.pattern, $0.first, $0.last] }).inserted else { return nil }
+            return TransitTrip(rides: segments.map { ride($0, patterns: patterns, at: date) }, accessDistance: access, egressDistance: leaving,
                 transferDistance: distances.reduce(0, +), score: arrival.cost, rideSeconds: segments.map { Self.seconds($0, patterns: patterns) },
                 transferDistances: distances, transferSeconds: seconds)
         }
@@ -387,6 +415,7 @@ public struct MultimodalPlanner: Sendable {
         // Out and back to where the trip began, only to wait on a train that runs already for one that does not.
         let straight = trips.filter { !$0.rides.dropFirst().contains { $0.boarding.coordinate.distance(to: origin) < 300 } }
         if !straight.isEmpty { trips = straight }
+        trips = WholeWalk.spared(trips, from: origin, to: destination)
         // Once the metro has closed, its first trains of the morning: planned as of then, and timed from now.
         func byMetro(_ trip: TransitTrip) -> Bool { trip.rides.contains { $0.route.mode != .bus } }
         guard !Task.isCancelled else { return trips }

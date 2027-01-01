@@ -117,6 +117,27 @@ final class TripRankingTests: XCTestCase {
         XCTAssertEqual(Set(JourneyChoiceRanking.recommended([choice("walk", "1822", 145, walking: 1_200), hop])), ["walk", "hop"])
         XCTAssertEqual(JourneyChoiceRanking.recommended([choice("a", nil, 145), choice("b", nil, 146, walking: 100, transfers: 2)]).count, 2)
     }
+    func testTheSameLinesAreListedOnceWhicheverStopsTheyAreTakenBetween() {
+        func choice(_ id: String, _ lines: String?, _ minutes: Double, walking: Double = 9) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: walking * 60, waiting: 300, transfers: 1, rentals: 0, unknownWaits: 0, lines: lines)
+        }
+        // 299 to the orange line, and on by bus from the next station instead: one card, and room for another way.
+        let best = choice("忠孝新生", "299|O|松江", 62, walking: 7), next = choice("松江南京", "299|O|松江", 64, walking: 6), other = choice("other", "299|235", 70, walking: 4)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([best, next, other]), ["忠孝新生", "other"])
+        // Between stops that spare a real walk it is a choice of its own.
+        XCTAssertEqual(Set(JourneyChoiceRanking.recommended([best, choice("near", "299|O|松江", 66, walking: 1)])), ["忠孝新生", "near"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("a", nil, 62, walking: 7), choice("b", nil, 64, walking: 6)]).count, 2)
+        // Of two that are both behind the best, the better one is listed, whichever is found first.
+        XCTAssertEqual(JourneyChoiceRanking.recommended([best, choice("slow", "219|O", 75, walking: 1), choice("quick", "219|O", 66, walking: 1.5)]), ["忠孝新生", "quick"])
+    }
+    func testOneSeatIsWorthALongerRide() {
+        func choice(_ id: String, _ minutes: Double, transfers: Int) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: 600, waiting: 300, transfers: transfers, rentals: 0, unknownWaits: 0, lines: id)
+        }
+        // Four rides in 74 minutes, or one bus all the way in 103.
+        XCTAssertEqual(Set(JourneyChoiceRanking.recommended([choice("four", 74, transfers: 3), choice("77", 103, transfers: 0)])), ["four", "77"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("two", 74, transfers: 1), choice("77", 130, transfers: 0)]), ["two"])
+    }
     func testSmallCyclingSavingDoesNotOutweighAnotherRentalButAClearSavingDoes() {
         let simpler=TripRanking.assess(riding:[900],walking:[1500,0],arrivals:[nil],cyclingSeconds:900,rentalCount:1)
         let smallSaving=TripRanking.assess(riding:[900],walking:[1440,0],arrivals:[nil],cyclingSeconds:900,rentalCount:2)

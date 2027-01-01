@@ -31,6 +31,23 @@ public enum TransitBikePolicy {
     }
 }
 
+/// Walking all the way, beside what runs.
+public enum WholeWalk {
+    /// The turns of the streets and an unhurried pace, as the planner counts its other walks.
+    public static func seconds(meters: Double) -> Double { meters * 1.25 / 1.2 }
+    public static let longest = 5_000.0
+    /// Nearby always. Further off, up to an hour and a half, only where everything that runs takes longer still.
+    public static func offered(meters: Double, nearby: Double, quickestRide: Double?) -> Bool {
+        meters <= max(nearby, 2_000) || (meters <= longest && seconds(meters: meters) <= quickestRide ?? .infinity)
+    }
+    /// Rides with as much walking around them as the whole way has are no help, as long as others are.
+    static func spared(_ trips: [TransitTrip], from origin: Coordinate, to destination: Coordinate) -> [TransitTrip] {
+        let whole = seconds(meters: origin.distanceOnFoot(to: destination))
+        let helpful = trips.filter { !$0.bikeConnections.isEmpty || $0.planningWalkSeconds.reduce(0, +) < whole }
+        return helpful.isEmpty ? trips : helpful
+    }
+}
+
 /// One preference model for transit, direct cycling and walking. These costs never
 /// become minutes on an arrival clock.
 public enum JourneyPreferenceCost {
@@ -69,6 +86,8 @@ public struct JourneyChoice: Sendable {
     public let corridor: String?
     /// Its last bus and where that is left (`TransitTrip.endingID`).
     public let ending: String?
+    /// The lines on its card (`TransitTrip.linesID`), and where it cycles.
+    public let lines: String?
     /// Needs a car or taxi for a part of the way.
     public let drives: Bool
     /// A taxi taken by choice, where transit goes too: offered beside the others, and never what they are measured by.
@@ -78,9 +97,9 @@ public struct JourneyChoice: Sendable {
     public init(id: String, group: String, elapsed: Double, walking: Double, waiting: Double,
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
-                fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, corridor: String? = nil, ending: String? = nil,
+                fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, corridor: String? = nil, ending: String? = nil, lines: String? = nil,
                 drives: Bool = false, hailed: Bool = false, idle: Double = 0) {
-        self.corridor = corridor; self.ending = ending
+        self.lines = lines; self.corridor = corridor; self.ending = ending
         self.coach = coach; self.trunk = trunk; self.drives = drives; self.hailed = hailed; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
@@ -195,6 +214,8 @@ public enum JourneyChoiceRanking {
         }
         return result + taxis.map(\.id).filter { !result.contains($0) }
     }
+    /// What the same lines taken between other stops have to spare, in time or on foot, to be listed again.
+    static let worthAnother = 300.0
     /// Preserve meaningful time/effort/reliability tradeoffs across every travel mode.
     private static func transit(_ choices: [JourneyChoice]) -> [String] {
         // One more bus has to be worth the change: it does not stand beside a simpler trip that takes no longer and asks for a
@@ -236,7 +257,15 @@ public enum JourneyChoiceRanking {
         // A slower train that costs less was already weighed against the faster one (RailPlanner.offers).
         // Of the coaches only the best one is offered so, and none that takes three times as long.
         let coach = frontier.first { $0.coach && $0.expense < fastest.expense && $0.elapsed <= fastest.elapsed * 3 }?.id
-        let reasonable = frontier.filter { $0.elapsed <= fastest.elapsed + max(900, fastest.elapsed * 0.3) || ($0.fare != nil && $0.expense < fastest.expense) || $0.id == coach }
+        // Staying in one seat is worth a longer ride: five minutes for every change the quickest way asks for.
+        var reasonable = frontier.filter { $0.elapsed <= fastest.elapsed + max(900, fastest.elapsed * 0.3) + 300 * Double(max(0, fastest.transfers - $0.transfers)) || ($0.fare != nil && $0.expense < fastest.expense) || $0.id == coach }
+        // The same lines between other stops read as the same card twice. The best of them stands for all, but for one that
+        // spares a real walk, or time.
+        func repeats(_ choice: JourneyChoice, _ shown: JourneyChoice) -> Bool {
+            shown.lines != nil && shown.lines == choice.lines && shown.rentals <= choice.rentals && shown.unknownWaits <= choice.unknownWaits &&
+                choice.elapsed > shown.elapsed - worthAnother && choice.walking > shown.walking - worthAnother
+        }
+        reasonable = reasonable.reduce(into: []) { kept, choice in if !kept.contains(where: { repeats(choice, $0) }) { kept.append(choice) } }
         var result: [JourneyChoice] = []
         func append(_ choice: JourneyChoice?) {
             guard let choice, !result.contains(where: {
@@ -244,8 +273,9 @@ public enum JourneyChoiceRanking {
                     abs($0.walking - choice.walking) <= 300 && $0.rentals == choice.rentals &&
                     $0.unknownWaits == choice.unknownWaits && abs($0.supplyRisk - choice.supplyRisk) <= 30) ||
                     ($0.corridor != nil && $0.corridor == choice.corridor && $0.rentals <= choice.rentals && $0.unknownWaits <= choice.unknownWaits) ||
+                    repeats(choice, $0) ||
                     ($0.trunk != nil && $0.trunk == choice.trunk && $0.rentals <= choice.rentals && $0.unknownWaits <= choice.unknownWaits &&
-                    choice.transfers >= $0.transfers && choice.elapsed > $0.elapsed - 300 && choice.walking > $0.walking - 300)
+                    choice.transfers >= $0.transfers && choice.elapsed > $0.elapsed - worthAnother && choice.walking > $0.walking - worthAnother)
             }) else { return }
             result.append(choice)
         }
