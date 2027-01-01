@@ -216,6 +216,8 @@ public enum JourneyChoiceRanking {
         }
         return result + taxis.map(\.id).filter { !result.contains($0) }
     }
+    /// Walks this close to each other are equally short to whoever walks them.
+    static let sameWalk = 180.0
     /// What the same lines taken between other stops have to spare, in time or on foot, to be listed again.
     static let worthAnother = 300.0
     /// Preserve meaningful time/effort/reliability tradeoffs across every travel mode.
@@ -289,7 +291,8 @@ public enum JourneyChoiceRanking {
         if best.coach { append(ordered.first { !$0.coach && $0.fare != nil && $0.transitLed && $0.drives == best.drives && $0.elapsed - $0.idle <= (best.elapsed - best.idle) * 1.6 }) }
         if fastest.transitLed, fastest.elapsed < best.elapsed - 60 { append(fastest) }
         let led = reasonable.filter(\.transitLed)
-        append(led.min { $0.walking < $1.walking })
+        // The least walking, but not for the last minute of it: a bus nine minutes slower stood above the next one for 80 metres.
+        if let least = led.map(\.walking).min() { append(led.first { $0.walking <= least + sameWalk }) }
         append(led.min { $0.transfers < $1.transfers })
         append(led.min { $0.rentals < $1.rentals })
         for choice in led { append(choice) }

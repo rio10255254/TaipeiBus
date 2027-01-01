@@ -5,7 +5,7 @@ import TransitCore
 /// One verified pedestrian route format shared by journey and station walking.
 enum PedestrianPath {
     static func leg(_ route: MKRoute, from: Coordinate, to: Coordinate,
-                    transport: MKDirectionsTransportType = .walking) -> WalkingLeg? {
+                    transport: MKDirectionsTransportType = .walking, openStart: Bool = false, openEnd: Bool = false) -> WalkingLeg? {
         guard route.polyline.pointCount >= 2, route.distance.isFinite, route.distance >= 0,
               route.expectedTravelTime.isFinite, route.expectedTravelTime >= 0 else { return nil }
         var points = Array(repeating: CLLocationCoordinate2D(), count: route.polyline.pointCount)
@@ -14,11 +14,14 @@ enum PedestrianPath {
         // Walking directions start at the public footpath, not necessarily at an
         // indoor GPS fix. Cycling retains its stricter station-to-station bound.
         let offset = transport == .walking ? AnchoredPedestrianPath.maximumWalkingAccess : 50
-        guard let anchored = AnchoredPedestrianPath.make(coordinates, from: from, to: to, maximumOffset:offset) else { return nil }
+        guard let anchored = AnchoredPedestrianPath.make(coordinates, from: from, to: to, maximumOffset: offset,
+                                                         openStart: openStart && transport == .walking, openEnd: openEnd && transport == .walking) else { return nil }
         var leg = WalkingLeg(from: from, to: to)
         leg.coordinates = anchored.coordinates
         leg.distance = route.distance + anchored.accessDistance
         leg.duration = route.expectedTravelTime + anchored.accessDistance / BikeRouting.walkingSpeed
+        if anchored.startGap > offset { leg.offPathStart = anchored.startGap }
+        if anchored.endGap > offset { leg.offPathEnd = anchored.endGap }
         leg.instructions = route.steps.map(\.instructions).filter { !$0.isEmpty }
         let road = RouteLine(coordinates: anchored.coordinates)
         leg.road = road
@@ -101,7 +104,7 @@ final class StationWalkingNavigation: ObservableObject {
                 let response = try await DirectionsRequestGate.shared.calculate(operation, priority: .navigation)
                 guard !Task.isCancelled, generation == token, target?.id == station.id else { return }
                 let usable = response.routes.compactMap { route -> (MKRoute, WalkingLeg)? in
-                    PedestrianPath.leg(route, from: from, to: station.coordinate).map { (route, $0) }
+                    PedestrianPath.leg(route, from: from, to: station.coordinate, openStart: true).map { (route, $0) }
                 }.min { $0.0.expectedTravelTime < $1.0.expectedTravelTime }
                 calculating = false; request = nil
                 guard let path = usable?.1 else { issue = AppText.text("暫時找不到步行路線"); return }

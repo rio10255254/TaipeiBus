@@ -252,6 +252,9 @@ extension JourneyPlannerModel {
                 ? max(0, remaining.total - remaining.cycling - bike.fromDropoffSeconds) : remaining.total
             return AppText.text("步行剩餘 %@ · %@ 分", distanceLabel(meters), max(1, Int(ceil(seconds / 60))))
         }
+        if let leg = selected?.walks[index], leg.offPathEnd > 0, progress.remainingDistance <= leg.offPathEnd {
+            return AppText.text("還有 %@ · 地圖上沒有路", distanceLabel(progress.remainingDistance))
+        }
         if brief { return AppText.text("還有 %@", distanceLabel(WalkingTurn.shownMeters(progress.remainingDistance))) }
         return AppText.text("步行剩餘 %@ · %@ 分", distanceLabel(progress.remainingDistance), max(1, Int(ceil(progress.remainingSeconds / 60))))
     }

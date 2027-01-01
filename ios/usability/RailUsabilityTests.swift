@@ -133,6 +133,8 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         plan("山上加油站,23.1066,120.3500", "大內口,23.1165,120.3790", depart: 10)
         XCTAssertTrue(options.contains { $0["id"] as? String == "walking" }, "\(options)")
         capture("walk-beside-rare-buses")
+        // The village lies off every mapped path: the walk ends at the road, and the rest is said in words.
+        openSteps(); capture("walk-off-the-path-steps")
     }
     /// Over the harbour to Cijin by the city's boat.
     func testTheFerryToCijin() {

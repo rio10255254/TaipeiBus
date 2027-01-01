@@ -97,6 +97,9 @@ struct WalkingLeg: Sendable {
     /// The same directions placed on `coordinates`, for the turn that comes next while walking.
     var turns: [WalkingTurn] = []
     var road: RouteLine?
+    /// Metres at the rider's own start or end that no mapped path covers; said in words, as the map's line there is only a direction.
+    var offPathStart: Double = 0
+    var offPathEnd: Double = 0
     var stationSeconds: Double = 0
     var stationAccess: StationAccess? = nil
     var stationInstruction: String? { stationAccess?.text }

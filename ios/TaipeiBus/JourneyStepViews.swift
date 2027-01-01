@@ -126,6 +126,12 @@ private struct JourneyWalkingStep: View {
         if leg.internalTransfer { return AppText.text("站內轉乘 · %@", leg.shortTimeLabel) }
         return [leg.timeLabel, leg.drives ? fare : distance].compactMap { $0 }.joined(separator: " · ")
     }
+    /// A place in the fields or deep in its grounds: what the map cannot show is said.
+    private var offPath: String? {
+        if leg.drives || leg.internalTransfer { return nil }
+        if leg.offPathEnd > 0 { return AppText.text("最後約 %@ 地圖上沒有路，請看現場走", distanceLabel((leg.offPathEnd / 10).rounded() * 10)) }
+        return leg.offPathStart > 0 ? AppText.text("一開始約 %@ 地圖上沒有路，請看現場走", distanceLabel((leg.offPathStart / 10).rounded() * 10)) : nil
+    }
     private var fare: String? {
         let fare = leg.taxiFare(at: planner.clock(Date()))
         return fare.published ? AppText.text("約 %@ 元", String(fare.amount)) : nil
@@ -152,6 +158,7 @@ private struct JourneyWalkingStep: View {
                     if let access = leg.stationAccess, !access.named {
                         Text(access.text).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                     }
+                    if let offPath { Text(offPath).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("journey-off-path-\(index)") }
                     if leg.drives, !option.hailed { Text(AppText.text("這段沒有合適的大眾運輸，可開車或搭計程車")).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true) }
                 }
             }

@@ -548,6 +548,8 @@ extension JourneyPlannerModel {
         if leg.from.distance(to: leg.to) < 1 {
             result.distance = 0; result.duration = 0; result.coordinates = [leg.from, leg.to]; result.road = RouteLine(coordinates: result.coordinates); return result
         }
+        // Only the rider's own two ends may lie off the mapped paths; a stop or a dock stands on one.
+        let openStart = guidance || leg.from == origin?.coordinate, openEnd = leg.to == destination?.coordinate
         let request = MKDirections.Request()
         request.source = TravelPlace(name: "起點", address: "", coordinate: leg.from).mapItem
         request.destination = TravelPlace(name: "終點", address: "", coordinate: leg.to).mapItem
@@ -569,7 +571,7 @@ extension JourneyPlannerModel {
                 let startGap = leg.from.distance(to:.init(latitude:first.latitude,longitude:first.longitude))
                 let endGap = leg.to.distance(to:.init(latitude:last.latitude,longitude:last.longitude))
                 let accepted = (transport == .cycling || route.transportType == transport) &&
-                    PedestrianPath.leg(route,from:leg.from,to:leg.to,transport:transport) != nil
+                    PedestrianPath.leg(route,from:leg.from,to:leg.to,transport:transport,openStart:openStart,openEnd:openEnd) != nil
                 JourneyDiagnostics.shared.record("street_response requested=\(transport.rawValue) returned=\(route.transportType.rawValue) points=\(route.polyline.pointCount) start_gap_m=\(startGap.isFinite ? Int(startGap.rounded()) : -1) end_gap_m=\(endGap.isFinite ? Int(endGap.rounded()) : -1) accepted=\(accepted)")
             }
             if response.routes.isEmpty { JourneyDiagnostics.shared.record("street_no_routes mode=\(transport.rawValue)") }
@@ -589,7 +591,7 @@ extension JourneyPlannerModel {
             // walking queries on the same station pair). The single-mode request is the source
             // of truth; never change a cycling request into a walking or driving fallback.
             if let path = response.routes.filter({ route in transport == .cycling || route.transportType == transport })
-                .compactMap({ PedestrianPath.leg($0, from: leg.from, to: leg.to, transport:transport) })
+                .compactMap({ PedestrianPath.leg($0, from: leg.from, to: leg.to, transport:transport, openStart: openStart, openEnd: openEnd) })
                 .min(by: { ($0.duration ?? .infinity) < ($1.duration ?? .infinity) }) { result = path }
         } catch {
 #if DEBUG

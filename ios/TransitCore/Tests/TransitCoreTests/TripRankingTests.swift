@@ -125,6 +125,17 @@ final class TripRankingTests: XCTestCase {
         XCTAssertEqual(Set(JourneyChoiceRanking.recommended([choice("walk", "1822", 145, walking: 1_200), hop])), ["walk", "hop"])
         XCTAssertEqual(JourneyChoiceRanking.recommended([choice("a", nil, 145), choice("b", nil, 146, walking: 100, transfers: 2)]).count, 2)
     }
+    /// 台中高鐵站→市政府 at nine: the 155 (48 min) stood above the 153 (40 min) for one minute less on foot.
+    func testAMinuteLessOnFootDoesNotPutTheSlowerBusFirst() {
+        func choice(_ id: String, _ minutes: Double, walk: Double) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: walk * 60, waiting: 300, transfers: 0, rentals: 0, unknownWaits: 0, lines: id)
+        }
+        let metro = choice("metro", 35, walk: 13), quick = choice("153", 39.3, walk: 5), slow = choice("155", 47.9, walk: 4)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([metro, slow, quick]), ["metro", "153", "155"])
+        // A walk really spared keeps its place right behind the recommendation.
+        let near = choice("door to door", 46, walk: 1), middle = choice("between", 38, walk: 11)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([metro, middle, near]).first { $0 != "metro" }, "door to door")
+    }
     func testTheSameLinesAreListedOnceWhicheverStopsTheyAreTakenBetween() {
         func choice(_ id: String, _ lines: String?, _ minutes: Double, walking: Double = 9) -> JourneyChoice {
             JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: walking * 60, waiting: 300, transfers: 1, rentals: 0, unknownWaits: 0, lines: lines)
