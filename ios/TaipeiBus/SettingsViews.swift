@@ -69,10 +69,10 @@ struct AppInformationView: View {
                         SettingsLabel(title: AppText.text("隱私"), symbol: "hand.raised.fill", color: .blue)
                     }.accessibilityIdentifier("settings-privacy")
                     Link(destination: URL(string: "https://rio10255254.github.io/TaipeiBus/privacy.html")!) {
-                        SettingsLabel(title: AppText.text("完整隱私政策"), symbol: "doc.text.fill", color: .gray)
+                        SettingsLabel(title: AppText.text("完整隱私政策"), symbol: "doc.text.fill", color: .gray, leaves: true)
                     }.accessibilityIdentifier("app-privacy-policy")
                     Link(destination: URL(string: "https://rio10255254.github.io/TaipeiBus/support.html")!) {
-                        SettingsLabel(title: AppText.text("支援與聯絡"), symbol: "questionmark", color: .indigo)
+                        SettingsLabel(title: AppText.text("支援與聯絡"), symbol: "questionmark", color: .indigo, leaves: true)
                     }.accessibilityIdentifier("app-support")
                     ShareLink(item:diagnostics.report) {
                         SettingsLabel(title: AppText.text("分享路線規劃紀錄"), symbol: "square.and.arrow.up", color: .cyan)

@@ -178,7 +178,7 @@ struct ProSettingsView: View {
                 Button { showingPurchase = true } label: {
                     HStack {
                         SettingsLabel(title: AppText.text(purchases.hasPro ? "Pro 已開通" : "查看 Pro 方案"), symbol: "star.fill", color: Brand.accent)
-                        Spacer(); Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Spacer(); Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
                     }
                 }.accessibilityIdentifier("pro-open-plans")
                 if purchases.hasPro {

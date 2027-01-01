@@ -217,6 +217,13 @@ final class BundledCitiesTests: XCTestCase {
         let trips = planner.plan(from: Coordinate(latitude: 25.1318, longitude: 121.7397), to: Coordinate(latitude: 25.1405, longitude: 121.7950), estimates: feed, at: night)
         let best = try XCTUnwrap(trips.first), timing = JourneyDuration(assessment: TripRanking.assessment(best, estimates: feed, at: night), riding: best.rideSeconds)
         XCTAssertGreaterThan(timing.morningSeconds, 3 * 3_600); XCTAssertLessThan(timing.tripSeconds, 75 * 60)
+        // Beside a metro that opens at six, the buses of five o'clock are offered too, at every hour of the night.
+        for time in ["2026-12-29T01:10", "2026-12-29T02:34", "2026-12-29T04:10"] {
+            let night = at(time), feed = EstimateFeed(seconds: gone, updatedAt: night)
+            let trips = planner.plan(from: Coordinate(latitude: 25.0612, longitude: 121.3680), to: Coordinate(latitude: 24.9892, longitude: 121.3134), estimates: feed, at: night)
+            XCTAssertTrue(trips.contains { $0.rides.first?.route.mode == .bus && $0.forTheMorning }, "\(time) \(trips.map(\.id))")
+            XCTAssertTrue(trips.contains { $0.rides.contains { $0.route.mode != .bus } }, time)
+        }
     }
     /// Every timetable the regions name is in the app, whole and running on a weekday.
     func testEveryCountysTimetableShips() throws {

@@ -165,7 +165,9 @@ private struct JourneyWalkingStep: View {
             Spacer(minLength: 0)
             // Of a trip by taxi the call stands at the bottom; here are the other companies, once that button names one.
             let named = option.taxiOnly && !planner.started && planner.scheduledDeparture == nil && !model.tripStartsElsewhere
-            if !walked, leg.drives, !named || TaxiCall.usual != nil || TaxiCall.uberInstalled {
+            // On board there is no more car to call.
+            let aboard = planner.carLeg == index && planner.carRide == .aboard
+            if !walked, !aboard, leg.drives, !named || TaxiCall.usual != nil || TaxiCall.uberInstalled {
                 TaxiCallButton(call: TaxiCall(planner, option: option, index: index), date: planner.clock(Date()), choices: true) {
                     Text(named ? AppText.text("其他方式") : AppText.text("叫車")).liveFont(.subheadline, weight: .semibold).lineLimit(1).fixedSize()
                         .padding(.horizontal, 14).frame(minHeight: 44)

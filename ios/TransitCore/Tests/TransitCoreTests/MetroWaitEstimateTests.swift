@@ -28,10 +28,12 @@ final class MetroWaitEstimateTests: XCTestCase {
     }
     func testAtNightTheFirstMetroOfTheMorningIsOffered() throws {
         let metro = try network()
-        for time in ["00:42:00", "01:30:00", "03:00:00", "05:05:00"] {
+        for time in ["00:42:00", "01:30:00", "02:34:00", "03:00:00", "04:10:00", "05:05:00"] {
             let date = taipei("2026-10-07 " + time), found = try trips(at: date)
             XCTAssertFalse(found.isEmpty, time)
             for (trip, timing) in found {
+                // Said to be of the morning, or the app takes it for a wait of hours at the gates and leaves only a taxi.
+                XCTAssertTrue(trip.forTheMorning || (timing.waits.first?.seconds ?? 0) <= 5_400, "\(time) \(trip.id)")
                 XCTAssertEqual(timing.unknownWaits, 0); XCTAssertEqual(timing.strandedSeconds, 0, "\(time) \(trip.id)")
                 XCTAssertLessThan(timing.tripSeconds, 100 * 60, "The night at home is not part of the trip")
                 for (ride, clock) in zip(trip.rides, try XCTUnwrap(timing.rideTimes(walking: trip.planningWalkSeconds, riding: trip.rideSeconds))) {

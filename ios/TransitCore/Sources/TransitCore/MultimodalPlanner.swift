@@ -443,13 +443,24 @@ public struct MultimodalPlanner: Sendable {
         guard !Task.isCancelled else { return trips }
         var openings = metadata.metro.morningOpenings(near: origin, within: 5_000, at: date)
         // When nothing runs any more tonight, the first buses count as much as the first metro, also far from any metro.
-        let nothing = trips.isEmpty && evening
+        // The live answers 「末班已過」 are about tonight, and a wait through the night is a trip of the morning too: between two
+        // and half past four the metro of six o'clock kept the first buses out, and was then turned down as a wait at the gates.
+        let tonight = evening ? trips.map { TripRanking.assessment($0, estimates: estimates, at: date, preferences: preferences) } : []
+        let late = TripRanking.Night.late(at: date)
+        func waits(_ trip: TripAssessment, over limit: Double) -> Bool { late && trip.waits.first.map { $0.evidence != .unknown && $0.seconds > limit } == true }
+        let nothing = evening && tonight.allSatisfy { $0.unavailable || waits($0, over: TripRanking.shortestHold) }
+        if nothing {
+            trips = zip(trips, tonight).filter { !$1.unavailable }.map { trip, timing in
+                var trip = trip; if waits(timing, over: 5_400) { trip.forTheMorning = true }
+                return trip
+            }
+        }
         if nothing, openings.isEmpty {
             let now = BusServiceWindow.secondsOfDay(at: date), midnight = date.addingTimeInterval(now < 43_200 ? -now : 86_400 - now)
             openings = [5.0, 6.5].map { midnight.addingTimeInterval($0 * 3_600) }.filter { $0 > date }
         }
         // Lines open at different times: before the last of them has, one that runs already does not settle the matter.
-        guard let first = openings.first, !trips.contains(where: byMetro) || first.timeIntervalSince(date) <= 5_400 else { return trips }
+        guard let first = openings.first, nothing || !trips.contains(where: byMetro) || first.timeIntervalSince(date) <= 5_400 else { return trips }
         // The first line to open may be no use for this trip, which then starts with a wait for the next.
         var found: [TransitTrip] = []
         for opening in openings.prefix(3) {

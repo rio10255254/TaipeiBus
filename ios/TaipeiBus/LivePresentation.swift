@@ -942,8 +942,18 @@ struct SettingsLabel: View {
     let title: String
     let symbol: String
     let color: Color
+    /// Opens a page outside the app.
+    var leaves = false
     var body: some View {
-        Label { Text(title).foregroundStyle(.primary) } icon: { SettingsIcon(symbol: symbol, color: color) }
+        // `Color.primary`, not `.primary`: inside a button or a link that one is a shade of the tint, and the rows of one list
+        // came out in two colours.
+        HStack {
+            Label { Text(title).foregroundStyle(Color.primary) } icon: { SettingsIcon(symbol: symbol, color: color) }
+            if leaves {
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
+            }
+        }
     }
 }
 
