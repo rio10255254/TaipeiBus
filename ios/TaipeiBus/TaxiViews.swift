@@ -20,6 +20,8 @@ struct TaxiCall {
     private let planner: JourneyPlannerModel
     /// The trip leaves at a time chosen for later. Uber opens on a ride for now: the rider sets the time there first.
     @MainActor var later: Bool { planner.scheduledDeparture != nil && !planner.started }
+    /// The trip begins somewhere the rider is not: looked up for someone else, or for tomorrow. A car sent there now finds nobody.
+    @MainActor var away: Bool { index == 0 && !planner.started && planner.startsElsewhere() }
     var leg: WalkingLeg { option.walks[index] }
 
     @MainActor init(_ planner: JourneyPlannerModel, option: JourneyOption, index: Int) {
@@ -123,7 +125,7 @@ struct TaxiCallButton<Content: View>: View {
     var ready: () -> Bool = { true }
     @ViewBuilder let label: Content
     @State private var calling: TaxiSheet.Page?
-    private var direct: Bool { !choices && !call.later && TaxiCall.uberAtOnce }
+    private var direct: Bool { !choices && !call.later && !call.away && TaxiCall.uberAtOnce }
     private var phones: Bool { !choices && TaxiCall.usual == .taiwanTaxi }
     var body: some View {
         Button {
@@ -168,6 +170,11 @@ private struct TaxiSheet: View {
                             Text(call.localizedName).liveFont(.title2, weight: .bold).fixedSize(horizontal: false, vertical: true)
                             Text(call.facts(at: date)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).monospacedDigit()
                                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("taxi-facts")
+                            if call.away, let start = call.meetingPoint {
+                                Label(AppText.text("車會到「%@」接你，不是你現在的位置", start), systemImage: "exclamationmark.circle.fill")
+                                    .liveFont(.subheadline, weight: .semibold).foregroundStyle(MapChrome.caution)
+                                    .fixedSize(horizontal: false, vertical: true).padding(.top, 4).accessibilityIdentifier("taxi-away")
+                            }
                         }
                         // The one that can be had right away stands first.
                         if installed {

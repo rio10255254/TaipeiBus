@@ -363,9 +363,27 @@ public struct MultimodalPlanner: Sendable {
                     segments.remove(at: index); distances.remove(at: index); seconds.remove(at: index)
                 } else { index += 1 }
             }
+            // One stop on a bus between two others, or before the first: as soon walked as waited for.
+            var leaving = arrival.distance
+            func place(_ segment: Segment, _ call: Int) -> BusStop { patterns[segment.pattern].stops[call] }
+            index = 0
+            while index < segments.count, segments.count > 1 {
+                let hop = segments[index], final = index == segments.count - 1
+                let before = index == 0 ? origin : place(segments[index - 1], segments[index - 1].last).coordinate
+                let next = final ? nil : place(segments[index + 1], segments[index + 1].first), after = next?.coordinate ?? destination
+                let direct = before.distanceOnFoot(to: after), indoors = (next?.mode ?? .bus) != .bus ? 120.0 : 0
+                let onFoot = direct * 1.25 / 1.2 + indoors + (index > 0 && place(segments[index - 1], 0).mode != .bus ? 120 : 0)
+                let walked = (index == 0 ? access * 1.25 / 1.2 : seconds[index - 1]) + (final ? leaving * 1.25 / 1.2 : seconds[index])
+                guard place(hop, hop.first).mode == .bus, direct <= 700, onFoot <= walked + Self.seconds(hop, patterns: patterns) + 240 else { index += 1; continue }
+                segments.remove(at: index)
+                if index == 0 { access = direct; distances.removeFirst(); seconds.removeFirst() }
+                else {
+                    distances.remove(at: index - 1); seconds.remove(at: index - 1)
+                    if final { leaving = direct } else { distances[index - 1] = direct; seconds[index - 1] = onFoot }
+                }
+            }
             // A stop where something else was quicker is left out of this chain above; its last bus still calls there, and
             // the rider gets off where that leaves the least, not two stops past the door.
-            var leaving = arrival.distance
             if let final = segments.last {
                 let pattern = patterns[final.pattern]
                 func rest(_ stop: Int) -> Double? {
@@ -416,12 +434,16 @@ public struct MultimodalPlanner: Sendable {
         let straight = trips.filter { !$0.rides.dropFirst().contains { $0.boarding.coordinate.distance(to: origin) < 300 } }
         if !straight.isEmpty { trips = straight }
         trips = WholeWalk.spared(trips, from: origin, to: destination)
+        // Nor to another city and back for a place down the road, after the last bus there: that one is for the morning.
+        let evening = TripRanking.Night.evening(at: date), reach = origin.distance(to: destination) * 3 + 6_000
+        let near = trips.filter { trip in trip.rides.allSatisfy { max($0.boarding.coordinate.distance(to: destination), $0.alighting.coordinate.distance(to: destination)) <= reach } }
+        if !near.isEmpty || evening { trips = near }
         // Once the metro has closed, its first trains of the morning: planned as of then, and timed from now.
         func byMetro(_ trip: TransitTrip) -> Bool { trip.rides.contains { $0.route.mode != .bus } }
         guard !Task.isCancelled else { return trips }
         var openings = metadata.metro.morningOpenings(near: origin, within: 5_000, at: date)
         // When nothing runs any more tonight, the first buses count as much as the first metro, also far from any metro.
-        let nothing = trips.isEmpty && TripRanking.Night.late(at: date)
+        let nothing = trips.isEmpty && evening
         if nothing, openings.isEmpty {
             let now = BusServiceWindow.secondsOfDay(at: date), midnight = date.addingTimeInterval(now < 43_200 ? -now : 86_400 - now)
             openings = [5.0, 6.5].map { midnight.addingTimeInterval($0 * 3_600) }.filter { $0 > date }

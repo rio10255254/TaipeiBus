@@ -182,6 +182,8 @@ public enum TripRanking {
         /// Asked in the hours when buses do not run as a matter of course.
         let late: Bool
         static func late(at date: Date) -> Bool { TripRanking.lateNight(at: date) }
+        /// In the small towns the last bus has gone by then.
+        static func evening(at date: Date) -> Bool { let hour = BusServiceWindow.secondsOfDay(at: date) / 3_600; return hour >= 18 || hour < 5.5 }
     }
     /// The hours when buses do not run as a matter of course.
     public static func lateNight(at date: Date) -> Bool {
@@ -238,7 +240,8 @@ public enum TripRanking {
             guard !trip.rides.contains(where: { $0.train != nil }), !value.unavailable,
                   let wait = value.waits.dropFirst().filter({ $0.evidence != .unknown }).map(\.seconds).max(), wait >= longWait else { return value }
             // After a night at a station, a quarter of that time is well worth arriving later by.
-            let later = max(300, min(2_700, wait / 4))
+            // Nobody spends it there at all: any bus of the morning is better.
+            let later = wait >= 18_000 ? wait / 2 : max(300, min(2_700, wait / 4))
             for margin in [600.0, 1_500, 2_700] {
                 let seconds = ((wait - margin) / 60).rounded(.down) * 60, trip = assessed(date.addingTimeInterval(seconds), .init(), [])
                 if !trip.unavailable, trip.unknownWaits <= value.unknownWaits, trip.strandedSeconds == 0, seconds + trip.elapsedSeconds <= value.elapsedSeconds + later {
@@ -261,7 +264,7 @@ public enum TripRanking {
     /// morning's timetable, from five minutes before that bus. Nil when nobody publishes when it comes.
     private static func inTheMorning(from date: Date, _ assessed: (Date) -> TripAssessment) -> TripAssessment? {
         let now = BusServiceWindow.secondsOfDay(at: date), day = 14_400.0
-        guard Night.late(at: date) else { return nil }
+        guard Night.evening(at: date) else { return nil }
         let begins = now < day ? day - now : now < 43_200 ? 0 : 86_400 + day - now
         let first = assessed(date.addingTimeInterval(begins))
         guard !first.unavailable, let wait = first.waits.first, wait.evidence != .unknown else { return nil }

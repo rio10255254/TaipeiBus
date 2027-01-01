@@ -30,6 +30,11 @@ final class BundledCitiesTests: XCTestCase {
         return value.adding(try city("khh"), id: "khh").adding(try city("txg"), id: "txg")
     }
 
+    private static let towns: Result<TransitMetadata, Error> = Result {
+        var value = TransitMetadata(); try MetroNetwork(data: Data(contentsOf: app.appendingPathComponent("MetroNetwork.json"))).attach(to: &value)
+        return try ["hsz", "hsq", "ila", "thbh", "thbx"].reduce(value) { $0.adding(try city($1), id: $1) }
+    }
+
     /// Kaohsiung's harbour is crossed by boat: no plan has the rider walk over the water, and the boat is one of its lines.
     func testCijinIsReachedByFerry() throws {
         let planner = MultimodalPlanner(metadata: try Self.south.get()), date = at("2026-12-30T10:00")
@@ -52,22 +57,32 @@ final class BundledCitiesTests: XCTestCase {
     /// Places drawn at random, always the same ones: whatever the search comes up with has to make sense to someone
     /// standing there. Each rule is one a rider would notice being broken.
     func testRandomTripsMakeSense() throws {
+        // The two that were wrong: two stops past the door, and out one stop to meet a bus that comes by anyway.
+        try checkRandomTrips(Self.south.get(), in: ["KHH": 14, "TXG": 10], and: [("TXG", "埤頭", "廍子水資源回收中心")])
+    }
+    /// Where the last bus leaves before nine and the next one may be an hour off.
+    func testRandomTripsOfTheTownsMakeSense() throws {
+        try checkRandomTrips(Self.towns.get(), in: ["HSZ": 20, "ILA": 20], and: [("ILA", "宜蘭火車站(光復路)", "二結村"), ("HSZ", "香山坑", "光復中學")], at: "2027-01-05T21:40")
+    }
+    private func checkRandomTrips(_ value: TransitMetadata, in cities: KeyValuePairs<String, Int>, and known: [(String, String, String)], at hour: String = "2027-01-05T14:10") throws {
         struct Draw { var state: UInt64; mutating func next(_ count: Int) -> Int {
             state &+= 0x9E37_79B9_7F4A_7C15; var z = state; z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9; z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
             return Int((z ^ (z >> 31)) % UInt64(count)) } }
-        let value = try Self.south.get(), planner = MultimodalPlanner(metadata: value), times = ["2027-01-05T08:15", "2027-01-05T14:10", "2027-01-09T10:30", "2027-01-05T21:40"].map(at)
+        let planner = MultimodalPlanner(metadata: value), times = ["2027-01-05T08:15", "2027-01-05T14:10", "2027-01-09T10:30", "2027-01-05T21:40"].map(at)
         var draw = Draw(state: 11), asked: [(from: BusStop, to: BusStop, at: Date)] = []
-        for city in ["KHH", "TXG"] {
+        for (city, count) in cities {
+            let wanted = asked.count + count
             let stops = value.stops.values.filter { $0.mode == .bus && $0.id.hasPrefix(city) }.sorted { $0.id < $1.id }
-            XCTAssertGreaterThan(stops.count, 1_000)
-            while asked.count < (city == "KHH" ? 14 : 24) {
+            XCTAssertGreaterThan(stops.count, 500)
+            while asked.count < wanted {
                 let from = stops[draw.next(stops.count)], to = stops[draw.next(stops.count)]
                 if (1_500...14_000).contains(from.coordinate.distance(to: to.coordinate)) { asked.append((from, to, times[asked.count % times.count])) }
             }
         }
-        // The two that were wrong: two stops past the door, and out one stop to meet a bus that comes by anyway.
-        func stop(_ name: String) throws -> BusStop { try XCTUnwrap(value.stops.values.filter { $0.name == name && $0.id.hasPrefix("TXG") }.min { $0.id < $1.id }, name) }
-        asked.append((try stop("埤頭"), try stop("廍子水資源回收中心"), times[1]))
+        for (city, from, to) in known {
+            func stop(_ name: String) throws -> BusStop { try XCTUnwrap(value.stops.values.filter { $0.name == name && $0.id.hasPrefix(city) }.min { $0.id < $1.id }, name) }
+            asked.append((try stop(from), try stop(to), at(hour)))
+        }
         let lock = NSLock(), cases = asked; var odd: [String] = [], answered = 0
         DispatchQueue.concurrentPerform(iterations: cases.count) { index in
             let (from, to, date) = cases[index], origin = from.coordinate, end = to.coordinate
@@ -77,6 +92,7 @@ final class BundledCitiesTests: XCTestCase {
                 JourneyChoice(id: trip.id, group: trip.familyID, elapsed: timing.elapsedSeconds, walking: timing.walkingSeconds, waiting: 0, transfers: trip.transfers, rentals: 0,
                               unknownWaits: timing.unknownWaits, corridor: trip.corridorID, ending: trip.endingID, lines: trip.linesID)
             }).prefix(4).compactMap { trips[$0] }
+            func timing(_ trip: TransitTrip) -> TripAssessment { judged.first { $0.0.id == trip.id }!.1 }
             var found: [String] = []
             for trip in shown {
                 let rides = trip.rides, last = rides[rides.count - 1], walked = trip.planningWalkSeconds.reduce(0, +)
@@ -87,11 +103,17 @@ final class BundledCitiesTests: XCTestCase {
                     if rides[index].stops.dropFirst().contains(where: { $0.stationID == rides[index - 1].boarding.stationID }) { found.append("goes out and comes back on \(rides[index].route.name)") }
                 }
                 if walked >= WholeWalk.seconds(meters: origin.distance(to: end)) { found.append("walks as far as without \(last.route.name)") }
+                for (index, ride) in rides.enumerated() where rides.count > 1 && ride.route.mode == .bus && ride.boarding.coordinate.distance(to: ride.alighting.coordinate) < 300 {
+                    let before = index == 0 ? origin : rides[index - 1].alighting.coordinate, after = index == rides.count - 1 ? end : rides[index + 1].boarding.coordinate
+                    if before.distanceOnFoot(to: after) < 400 { found.append("rides \(ride.route.name) around the corner") }
+                }
+                if rides.contains(where: { $0.alighting.coordinate.distance(to: end) > origin.distance(to: end) * 3 + 6_000 }) { found.append("goes to another city") }
+                if timing(trip).strandedSeconds >= 18_000 { found.append("spends the night at a stop") }
                 if rides.count > 4 { found.append("\(rides.count) rides") }
             }
             for (index, trip) in shown.enumerated() {
                 for other in shown[..<index] where trip.linesID != nil && trip.linesID == other.linesID {
-                    let a = judged.first { $0.0.id == trip.id }!.1, b = judged.first { $0.0.id == other.id }!.1
+                    let a = timing(trip), b = timing(other)
                     if a.elapsedSeconds > b.elapsedSeconds - 300, a.walkingSeconds > b.walkingSeconds - 300, b.unknownWaits <= a.unknownWaits { found.append("lists \(trip.linesID!) twice") }
                 }
             }
@@ -99,7 +121,7 @@ final class BundledCitiesTests: XCTestCase {
             if !shown.isEmpty { answered += 1 }
             odd += found.map { "\(from.name) → \(to.name): " + $0 }
         }
-        XCTAssertEqual(odd, []); XCTAssertGreaterThanOrEqual(answered, cases.count - 2)
+        XCTAssertEqual(odd, []); XCTAssertGreaterThanOrEqual(answered, cases.count * 9 / 10)
     }
 
     func testBusFaresOfKaohsiungAndTaichung() throws {

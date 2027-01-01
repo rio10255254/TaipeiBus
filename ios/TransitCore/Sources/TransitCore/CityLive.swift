@@ -118,3 +118,34 @@ public enum CityLiveFeed {
         }, uniquingKeysWith: { a, _ in a })
     }
 }
+
+/// When to leave the shared relay alone. Every phone asks the same free account, so each learns from its own answers
+/// to ask less where asking does not help, and asks as before from the first good answer on.
+public struct RelayPatience: Sendable {
+    public enum Reply: Sendable {
+        case answer
+        /// There is no such relay: no use asking at the next stop either.
+        case absent
+        /// The account may ask only a few times a minute, so the first refusal is likely over in moments; when they
+        /// go on, the day's or the month's calls are spent.
+        case spent
+        /// The ministry's server failed or was slow. Once is nothing; time and again costs calls for no answer.
+        case trouble
+    }
+    private var until = Date.distantPast
+    private var refusals = 0, troubles = 0
+    public init() {}
+    public func mayAsk(at date: Date) -> Bool { date >= until }
+    public mutating func heard(_ reply: Reply, at date: Date) {
+        switch reply {
+        case .answer: refusals = 0; troubles = 0
+        case .absent: until = date.addingTimeInterval(1_800)
+        case .spent:
+            refusals += 1
+            until = date.addingTimeInterval(min(900, 15 * pow(2, Double(min(refusals, 8)))))
+        case .trouble:
+            troubles += 1
+            if troubles >= 3 { until = date.addingTimeInterval(min(900, 60 * pow(2, Double(min(troubles - 3, 6))))) }
+        }
+    }
+}

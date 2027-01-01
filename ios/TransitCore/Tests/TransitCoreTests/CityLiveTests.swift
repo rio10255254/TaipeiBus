@@ -68,4 +68,19 @@ final class CityLiveTests: XCTestCase {
         let later = CityLiveFeed.news(["123": RailDelay(minutes: 9, observedAt: now)], trains: [train("rail:TRA")], after: first, fetchedAt: at, at: now)
         XCTAssertEqual(later.values.first?.lag.value(at: now), 420, "It is caught up with, not jumped to"); XCTAssertEqual(later.values.first?.lag.to, 540)
     }
+
+    func testAPhoneAsksLessWhereAskingDoesNotHelp() {
+        var patience = RelayPatience(); let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func rest() -> Double { Double((0...4_000).first { patience.mayAsk(at: now.addingTimeInterval(Double($0))) } ?? -1) }
+        XCTAssertEqual(rest(), 0)
+        // One failure is nothing; the third in a row is a minute's rest, and it grows to a quarter of an hour.
+        patience.heard(.trouble, at: now); patience.heard(.trouble, at: now); XCTAssertEqual(rest(), 0)
+        patience.heard(.trouble, at: now); XCTAssertEqual(rest(), 60)
+        for _ in 0..<6 { patience.heard(.trouble, at: now) }; XCTAssertEqual(rest(), 900)
+        patience = RelayPatience(); patience.heard(.trouble, at: now); patience.heard(.trouble, at: now); patience.heard(.answer, at: now)
+        patience.heard(.trouble, at: now); XCTAssertEqual(rest(), 0, "A good answer wipes the slate")
+        patience.heard(.spent, at: now); XCTAssertEqual(rest(), 30)
+        for _ in 0..<8 { patience.heard(.spent, at: now) }; XCTAssertEqual(rest(), 900)
+        patience.heard(.absent, at: now); XCTAssertEqual(rest(), 1_800)
+    }
 }

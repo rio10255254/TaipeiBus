@@ -1237,6 +1237,7 @@
   "約 %@ 元": "~NT$%@",
   "計程車": "Taxi",
   "計程車優先": "Taxi first",
+  "車會到「%@」接你，不是你現在的位置": "The car will come to “%@”, not to where you are now",
   "計程車接駁": "Taxi + transit",
   "叫車前往 %@": "Get a ride to %@",
   "車資約 %@ 元": "Fare ~NT$%@",
