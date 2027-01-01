@@ -163,6 +163,20 @@ struct JourneyPlanningView: View {
                         Label(AppText.text("從目前位置出發"), systemImage: "location.fill")
                             .liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 52)
                     }.buttonStyle(MapActionStyle(prominent: true)).accessibilityIdentifier("journey-start-here")
+                } else if let option = planner.selected, option.taxiOnly {
+                    // The same two as on the map once the trip is under way: get a car, or sit in one already.
+                    (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))) {
+                        TaxiCallButton(call: TaxiCall(planner, option: option, index: 0), date: planner.clock(Date())) {
+                            Label(taxiCallTitle, systemImage: "car.fill").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 52)
+                        }.buttonStyle(MapActionStyle(prominent: true, tint: MapChrome.go)).accessibilityIdentifier("journey-call-taxi")
+                        Button {
+                            planner.begin()
+                            guard planner.started else { return }
+                            planner.boardCar(); dismiss()
+                        } label: {
+                            Text(AppText.text("已上車")).lineLimit(1).frame(maxWidth: .infinity, minHeight: 52)
+                        }.buttonStyle(MapActionStyle()).accessibilityIdentifier("journey-aboard")
+                    }.liveFont(.body, weight: .bold).disabled(!planner.canUse(option))
                 } else {
                     Button {
                         planner.begin()
@@ -782,7 +796,9 @@ private struct BusApproachLine: View {
         return Button {
             if following { model.following = false; Haptics.toggle(false) } else { model.trackApproachingVehicle(approach.vehicle) }
         } label: {
-            ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), text: arrival, leading: leading, followed: following)
+            // Without news of the buses the first of them says so; three times the same words say no more.
+            ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name),
+                         text: !leading && arrival == AppText.text("位置更新中") ? "" : arrival, leading: leading, followed: following)
         }.buttonStyle(PhonePressStyle())
             .accessibilityLabel(approach.vehicle.plate + "，" + arrival).accessibilityHint(hint).accessibilityValue(state)
             .accessibilityIdentifier("boarding-vehicle-" + approach.vehicle.plate)
@@ -2105,8 +2121,9 @@ private struct JourneyTimingExplanation: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(AppText.text("關閉時間說明")).accessibilityIdentifier("journey-time-close")
             }.padding(.horizontal, 20).padding(.top, 12)
-            ScrollView { breakdown }
-        }.frame(idealWidth: 320, maxWidth: 420, minHeight: 160, idealHeight: 420, maxHeight: 600)
+            // As tall as what it says; it scrolls only where that is more than fits.
+            ViewThatFits(in: .vertical) { breakdown; ScrollView { breakdown } }
+        }.frame(idealWidth: 320, maxWidth: 420, maxHeight: 600)
     }
     private func symbol(_ kind: JourneyDuration.Component.Kind) -> String {
         switch kind {
@@ -2135,12 +2152,14 @@ private struct JourneyTimingExplanation: View {
             if duration.idleSeconds >= 60 {
                 Text(AppText.text("從最晚 %@ 出發起算", duration.clockLabel(after: duration.idleSeconds))).fixedSize(horizontal: false, vertical: true)
             }
-            Text(duration.waitingLabel)
+            if !duration.waits.isEmpty { Text(duration.waitingLabel) }
             Text(duration.arrivalLabel)
             if let note = duration.timeZoneNote() { Text(note).foregroundStyle(MapChrome.secondaryText) }
             if duration.ridingSeconds > 0 { Text(duration.ridingSourceLabel).foregroundStyle(MapChrome.secondaryText) }
-            Text(AppText.text("總時間已包含步行、候車、進出站及取還車；不需另外相加。"))
-                .foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true)
+            if !duration.waits.isEmpty {
+                Text(AppText.text("總時間已包含步行、候車、進出站及取還車；不需另外相加。"))
+                    .foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true)
+            }
         }.liveFont(.subheadline).padding(20)
     }
 }
@@ -2297,12 +2316,14 @@ private struct JourneyWalkingStep: View {
                 }
             }
             Spacer(minLength: 0)
-            if !walked, leg.drives {
+            // Of a trip by taxi the call stands at the bottom; here are the other companies, once that button names one.
+            let named = option.taxiOnly && !planner.started && planner.scheduledDeparture == nil && !model.tripStartsElsewhere
+            if !walked, leg.drives, !named || TaxiCall.usual != nil || TaxiCall.uberInstalled {
                 TaxiCallButton(call: TaxiCall(planner, option: option, index: index), date: planner.clock(Date()), choices: true) {
-                    Text(AppText.text("叫車")).liveFont(.subheadline, weight: .semibold).lineLimit(1).fixedSize()
+                    Text(named ? AppText.text("其他方式") : AppText.text("叫車")).liveFont(.subheadline, weight: .semibold).lineLimit(1).fixedSize()
                         .padding(.horizontal, 14).frame(minHeight: 44)
                 }.buttonStyle(MapActionStyle()).accessibilityIdentifier("journey-drive-\(index)")
-            } else if !walked, !leg.internalTransfer, planner.currentStep == .walk(index) {
+            } else if !walked, !leg.drives, !leg.internalTransfer, planner.currentStep == .walk(index) {
                 Button { model.showWalkOnMap(index); showMap() } label: {
                     Image(systemName: "arrow.triangle.turn.up.right.diamond").liveFont(.title3).frame(width: 44, height: 44)
                 }.accessibilityLabel(planner.started ? AppText.text("步行導航到%@", target) : AppText.text("預覽步行至%@", target))

@@ -1448,7 +1448,7 @@ struct NativeBusMap: UIViewRepresentable {
             let features = stations.map { station -> MLNPointFeature in
                 let feature = MLNPointFeature()
                 feature.coordinate = station.coordinate.locationCoordinate
-                feature.attributes = ["stationID": station.id, "name": station.id == model.mapLabelStation?.id ? "" : station.bilingualName + (station.mode == .bus ? " · " + station.localizedBearing : ""),
+                feature.attributes = ["stationID": station.id, "name": station.id == model.mapLabelStation?.id ? "" : station.localizedName + (station.mode == .bus ? " · " + station.localizedBearing : ""),
                     "icon": station.mode == .bus ? "station-marker" : station.mode.isTrain ? "rail-station-marker" : station.mode == .ferry ? "pier-station-marker" : "metro-station-marker"]
                 return feature
             }

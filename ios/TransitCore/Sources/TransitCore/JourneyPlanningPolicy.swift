@@ -146,7 +146,9 @@ public enum JourneyChoiceRanking {
     /// rider weighs them: 「快 2 分，要借還 YouBike」「少走 12 分，慢 3 分」. Nil when nothing differs enough.
     public static func tradeoff(for choice: JourneyChoice, versus recommended: JourneyChoice) -> String? {
         func minutes(_ seconds: Double) -> Int { seconds.isFinite ? Int((seconds / 60).rounded()) : 0 }
-        let faster = shownDifference(recommended, choice)
+        // A trip of the morning is not hours slower than one of tonight: it says itself when it leaves.
+        let tomorrow = choice.idle > 0 && recommended.idle == 0
+        let faster = tomorrow ? 0 : shownDifference(recommended, choice)
         let lessWalk = minutes(recommended.walking - choice.walking)
         var gains: [String] = [], costs: [String] = []
         // Between two trains the fare is what the time is weighed against.

@@ -2206,7 +2206,7 @@ private struct AppInformationView: View {
                     Text(AppText.text("一路")).font(.title2.bold())
                     if model.language != .english { Text("OneRoad").font(.subheadline.weight(.semibold)).foregroundStyle(MapChrome.secondaryText) }
                 }
-                Text(AppText.text("公車、捷運、YouBike 與步行，一路接到底。")).font(.footnote).foregroundStyle(.secondary)
+                Text(AppText.text("公車、捷運、火車、YouBike 與計程車，一路接到底。")).font(.footnote).foregroundStyle(.secondary)
                 if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                     Text(AppText.text("版本 %@", version)).font(.caption).foregroundStyle(.tertiary).monospacedDigit()
                 }
@@ -2315,7 +2315,7 @@ private struct DataSourcesView: View {
                 Link(AppText.text("新北市 YouBike 資料說明"), destination: URL(string: "https://data.ntpc.gov.tw/datasets/010e5b15-3823-4b20-b401-b1cf000550c5")!)
             } header: { SectionHeader(title: "YouBike", symbol: "bicycle", color: .mint) }
             Section {
-                Text(AppText.text("計程車車資依各縣市公告的跳表費率估算（2026 年 12 月查核），查不到費率的縣市只顯示時間；縣市範圍來自內政部國土測繪中心。"))
+                Text(AppText.text("計程車車資依各縣市公告的跳表費率估算（2027 年 1 月查核），查不到費率的縣市只顯示時間；縣市範圍來自內政部國土測繪中心。"))
                 Link(AppText.text("政府資料開放授權條款"), destination: URL(string: "https://data.gov.tw/license")!)
             } header: { SectionHeader(title: AppText.text("計程車"), symbol: "car.fill", color: .yellow) }
             Section {

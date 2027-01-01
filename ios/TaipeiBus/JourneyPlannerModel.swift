@@ -486,7 +486,7 @@ final class JourneyPlannerModel: ObservableObject {
         return JourneyChoice(id: option.id, group: option.taxiOnly ? "taxi" : "", elapsed: timing.totalSeconds,
             walking: timing.onFootSeconds, waiting: timing.waitingOnTheWay,
             transfers: max(0,option.rides.count-1), rentals: option.walks.filter { $0.bike != nil }.count,
-            unknownWaits: timing.unknownWaits, fare: option.trainFare, expense: option.expense(at: clock(date)), hailed: option.hailed)
+            unknownWaits: timing.unknownWaits, fare: option.trainFare, expense: option.expense(at: clock(date)), hailed: option.hailed, idle: timing.idleSeconds)
     }
     private func noteBetterRoute(_ best: JourneyOption?, replaced: JourneyOption?, at date: Date) {
         func news(over current: JourneyOption) -> BetterRoute? {

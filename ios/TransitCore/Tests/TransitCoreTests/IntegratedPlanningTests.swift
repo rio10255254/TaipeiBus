@@ -219,6 +219,10 @@ final class IntegratedPlanningTests: XCTestCase {
         XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:transfer,versus:metro),"快 4 分，多轉乘 1 次")
         XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:metro,versus:transfer),"不用轉乘，慢 4 分")
         XCTAssertNil(JourneyChoiceRanking.tradeoff(for:metro,versus:metro))
+        // At night the first bus of the morning is not "four hours slower" than a taxi now.
+        let taxi = JourneyChoice(id:"taxi",group:"taxi",elapsed:1260,walking:0,waiting:0,transfers:0,rentals:0,unknownWaits:0,drives:true,hailed:true)
+        let morning = JourneyChoice(id:"630",group:"630",elapsed:16_320,walking:600,waiting:180,transfers:0,rentals:0,unknownWaits:0,idle:13_680)
+        XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:morning,versus:taxi),"不用搭計程車，多走 10 分")
     }
     func testABetterRouteIsAnnouncedWithTheDifferenceTheCardsShow() {
         func choice(_ id: String, _ elapsed: Double, walking: Double = 300, transfers: Int = 0, rentals: Int = 0) -> JourneyChoice {

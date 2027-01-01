@@ -256,12 +256,16 @@ class JourneyUsabilityTestBase: XCTestCase {
         let place = app.staticTexts["內湖站"].firstMatch
         XCTAssertTrue(place.waitForExistence(timeout: 20)); capture("search-neihu-with-keyboard"); place.tap()
     }
+    /// What sets a trip out from its steps: 「出發」, or for the taxi that leads at night, 「已上車」.
+    var startFromSteps: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier IN %@", ["journey-start-navigation", "journey-aboard"])).firstMatch
+    }
     func selectOptionAndStart(_ option: XCUIElement) {
         let id = String(option.identifier.dropFirst("journey-option-".count))
         option.tap()
         let steps = button("journey-steps-" + id)
         XCTAssertTrue(steps.waitForExistence(timeout:15)); steps.tap()
-        let start = button("journey-start-navigation")
+        let start = startFromSteps
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         start.tap()
     }

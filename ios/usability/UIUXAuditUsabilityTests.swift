@@ -262,10 +262,10 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         }
         app.swipeUp(); settle(1.2); review("audit-02l-itinerary-scrolled")
         app.swipeDown(); settle(1)
-        guard tap(button("journey-start-navigation"), "start navigation") else { return }
+        guard tap(startFromSteps, "start navigation") else { return }
         settle(3.5); review("audit-02n-navigation-walking")
         // A tap that starts nothing must fail here, not pass as a control the audit could not find.
-        XCTAssertFalse(button("journey-start-navigation").exists, "Go starts the trip on the first tap")
+        XCTAssertFalse(startFromSteps.exists, "Go starts the trip on the first tap")
         if tap(button("journey-options"), "trip during navigation", timeout: 8) {
             settle(2); review("audit-02o-trip-during-navigation")
             tap(button("journey-back"), "back to the map", timeout: 5); settle(2)
