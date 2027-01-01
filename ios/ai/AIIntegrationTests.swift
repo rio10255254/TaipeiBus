@@ -253,13 +253,13 @@ import TransitCore
         // A phone without Apple Intelligence: the rules alone plan 騎單車去台大.
         var searched: [String] = []
         let context = JourneyAssistantContext(journeys: []) { query in searched.append(query); return [self.place("國立臺灣大學")] }
-        let conversation = RuleFirstConversation(context: context, model: nil)
+        let conversation = RuleFirstConversation(context: context)
         let turn = try await conversation.begin("騎單車去台大", at: now)
         XCTAssertEqual(searched, ["台大"])
         XCTAssertEqual(turn.mode, .cycling)
         XCTAssertEqual(turn.destinationCandidates.first?.name, "國立臺灣大學")
         XCTAssertTrue(context.trace.hasPrefix("reader=rules "))
-        let morning = try await RuleFirstConversation(context: context, model: nil).begin("明天早上去台大", at: now)
+        let morning = try await RuleFirstConversation(context: context).begin("明天早上去台大", at: now)
         XCTAssertEqual(morning.departAt, ISO8601DateFormatter().date(from: "2026-10-23T01:00:00Z"))
     }
     func testOnlineReplyBecomesAReading() throws {

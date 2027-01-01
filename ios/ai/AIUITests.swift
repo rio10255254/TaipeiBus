@@ -26,140 +26,116 @@ final class AIUITests: XCTestCase {
         app.buttons["onboard-choose-TEST-03"].tap()
         XCTAssertTrue(app.buttons["journey-onboard-vehicle"].label.contains("TEST-03"))
     }
-    func testWithoutTheModelOneSentenceStillWorks() {
-        continueAfterFailure = false
+    private func search(_ extra: [String]) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.example.TaipeiBus")
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "--test-language", "zh-Hant",
-            "--usability-fixture", "--test-ai-ui", "--test-ai-unavailable"]
+            "--usability-fixture", "--test-ai-ui"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["home-destination-search"].waitForExistence(timeout: 60))
         app.buttons["home-destination-search"].tap()
         XCTAssertTrue(app.textFields["journey-search-field"].waitForExistence(timeout: 60))
-        // Without Apple Intelligence the rules still read Chinese sentences, so the entry stays.
-        XCTAssertTrue(app.buttons["journey-ai-assistant"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["journey-voice"].exists)
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "Without the model the sentence entry stays"; shot.lifetime = .keepAlways; add(shot)
+        return app
+    }
+    private func type(_ text: String, in app: XCUIApplication) {
+        let field = app.textFields["journey-search-field"]
+        field.tap(); field.typeText(text)
+    }
+    /// 「回家」, typed and answered: the trip's own card, with the sentence on it.
+    private func planASentence(_ extra: [String] = []) -> XCUIApplication {
+        let app = search(["--test-ai-review"] + extra)
+        type("回家\n", in: app)
+        XCTAssertTrue(app.buttons["ai-choice-0"].waitForExistence(timeout: 15))
+        app.buttons["ai-choice-0"].tap()
+        XCTAssertTrue(app.buttons["assistant-trip-menu"].waitForExistence(timeout: 30), "The trip keeps the sentence it came from")
+        return app
+    }
+    private func sayItAgain(in app: XCUIApplication) {
+        app.buttons["assistant-trip-menu"].tap()
+        XCTAssertTrue(app.buttons["assistant-trip-again"].waitForExistence(timeout: 5))
+        app.buttons["assistant-trip-again"].tap()
+    }
+    func testChineseNeedsNoServerForOneSentence() {
+        continueAfterFailure = false
+        // The rules on the phone read Chinese, so the sentence row and the microphone are there without any server.
+        let app = search([])
+        XCTAssertTrue(app.buttons["journey-search-voice"].exists, "One tap to speak from the search box")
+        keep("Search box without a server")
+        type("騎單車去台大", in: app)
+        XCTAssertTrue(app.buttons["journey-understand-sentence"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["journey-search-typed"].exists, "It can still be searched as a place")
+    }
+    func testWhereNothingReadsSentencesTheBoxOnlySearches() {
+        continueAfterFailure = false
+        // English before online understanding is agreed to: no entry that would lead nowhere.
+        let app = search(["--test-ai-unavailable"])
+        XCTAssertFalse(app.buttons["journey-search-voice"].exists)
+        type("騎單車去台大", in: app)
+        XCTAssertTrue(app.buttons["journey-search-typed"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["journey-understand-sentence"].exists)
     }
     func testChoiceThenPlansRightAway() {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.example.TaipeiBus")
-        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "--test-language", "zh-Hant",
-            "--usability-fixture", "--test-ai-ui", "--test-ai-review"]
-        app.launch()
-        XCTAssertTrue(app.buttons["home-destination-search"].waitForExistence(timeout: 60))
-        app.buttons["home-destination-search"].tap()
-        XCTAssertTrue(app.buttons["journey-ai-assistant"].waitForExistence(timeout: 60))
-        app.buttons["journey-ai-assistant"].tap()
-        let input = app.textFields["ai-request"].exists ? app.textFields["ai-request"] : app.textViews["ai-request"]
-        XCTAssertTrue(input.waitForExistence(timeout: 10))
-        input.tap(); input.typeText("回家")
-        app.buttons["ai-extract"].tap()
-        XCTAssertTrue(app.buttons["ai-choice-0"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["ai-choice-2"].exists)
-        XCTAssertFalse(app.buttons["ai-choice-3"].exists)
-        app.buttons["ai-choice-0"].tap()
-        // Once the choice resolves the trip, planning starts without another confirmation screen.
-        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: input)
-        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 15), .completed)
-    }
-
-    func testTesterBenchmarkPageOpensFromSettingsWithoutRunningOnSimulator() {
-        continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.example.TaipeiBus")
-        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "--test-language", "zh-Hant",
-            "--usability-fixture", "--test-ai-ui", "--test-ai-unavailable"]
-        app.launch()
-        let settings = app.buttons["map"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 60)); settings.tap()
-        XCTAssertTrue(app.buttons["settings-pro"].waitForExistence(timeout: 15))
-        keep("6 settings")
-        let assistant = app.buttons["settings-assistant"]
-        if assistant.exists {
-            assistant.tap()
-            XCTAssertTrue(app.navigationBars["語音與 AI"].waitForExistence(timeout: 5))
-            keep("7 voice and AI settings")
-            app.navigationBars["語音與 AI"].buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.buttons["settings-pro"].waitForExistence(timeout: 5))
-        }
-        let entry = app.buttons["settings-ai-benchmark"]
-        for _ in 0..<10 where !(entry.exists && entry.isHittable) { app.swipeUp() }
-        XCTAssertTrue(entry.isHittable); entry.tap()
-        let start = app.buttons["ai-benchmark-start"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
-        // The corpus is bundled (the button only appears once it loads), but there is no model to run.
-        XCTAssertFalse(start.isEnabled)
-    }
-
-    func testSentenceInTheOrdinarySearchBoxIsUnderstood() {
-        continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.example.TaipeiBus")
-        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "--test-language", "zh-Hant",
-            "--usability-fixture", "--test-ai-ui", "--test-ai-review"]
-        app.launch()
-        XCTAssertTrue(app.buttons["home-destination-search"].waitForExistence(timeout: 60))
-        app.buttons["home-destination-search"].tap()
-        let field = app.textFields["journey-search-field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["journey-voice"].exists, "One tap to speak from the search box")
-        keep("2 search")
-        field.tap(); field.typeText("回家")
+        let app = search(["--test-ai-review"])
+        type("回家", in: app)
         XCTAssertTrue(app.buttons["journey-understand-sentence"].waitForExistence(timeout: 5))
         keep("3 typed sentence")
-        field.typeText("\n")
-        // Return on a sentence opens the assistant, which starts understanding without another tap.
+        app.buttons["journey-understand-sentence"].tap()
         XCTAssertTrue(app.buttons["ai-choice-0"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["ai-choice-2"].exists)
+        XCTAssertFalse(app.buttons["ai-choice-3"].exists)
         keep("4 question")
-        app.buttons["ai-choice-0"].tap()
-        _ = app.descendants(matching: .any).matching(identifier: "assistant-trip").firstMatch.waitForExistence(timeout: 20)
+        let question = app.buttons["ai-choice-0"]
+        question.tap()
+        // Once the choice resolves the trip, planning starts without another confirmation screen.
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: question)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 15), .completed)
+    }
+    func testSentenceInTheOrdinarySearchBoxIsUnderstood() {
+        // Return on a sentence starts understanding without another tap.
+        continueAfterFailure = false
+        _ = planASentence()
         keep("5 routes")
     }
-
-
-    func testHomeMicAsksInItsOwnWordsThenTypingTakesOver() {
+    func testSettingsOpenWithoutAServer() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.example.TaipeiBus")
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "--test-language", "zh-Hant",
-            "--usability-fixture", "--test-ai-ui", "--test-ai-review"]
+            "--usability-fixture", "--test-ai-ui"]
         app.launch()
-        let mic = app.buttons["home-voice"]
-        XCTAssertTrue(mic.waitForExistence(timeout: 60), "The mic is on the home screen")
-        XCTAssertTrue(mic.isHittable)
-        keep("1 home")
-        mic.tap()
+        let settings = app.buttons["資料來源與地圖設定"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 60)); settings.tap()
+        XCTAssertTrue(app.buttons["settings-pro"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["settings-assistant"].exists, "No server in this build: nothing to set")
+        XCTAssertFalse(app.buttons["home-voice"].exists)
+        keep("6 settings")
+    }
+    func testSayingItAgainAsksInItsOwnWordsThenTypingTakesOver() {
+        continueAfterFailure = false
+        let app = planASentence()
+        sayItAgain(in: app)
         // A fresh simulator has never been asked: the app explains first, before any system prompt.
         XCTAssertTrue(app.buttons["voice-allow"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["voice-close"].exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists, "The voice screen replaces the keyboard")
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "Edge glow asks for the microphone"; shot.lifetime = .keepAlways; add(shot)
+        keep("Edge glow asks for the microphone")
         app.buttons["voice-type"].tap()
         // The route panel opens with the typing sheet (a text field or a text view).
         let input = app.descendants(matching: .any).matching(identifier: "ai-request").firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["voice-allow"].exists)
     }
-    func testSearchVoiceCardOpensAndClosesTheFullScreenStyle() {
+    func testFullScreenVoiceStyleOpensAndCloses() {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "com.example.TaipeiBus")
-        // Settings › 語音助理樣式 › 全螢幕; the home mic test covers the default edge glow.
-        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "--test-language", "zh-Hant",
-            "--usability-fixture", "--test-ai-ui", "--test-ai-review", "-voiceStyle.v1", "fullScreen"]
-        app.launch()
-        XCTAssertTrue(app.buttons["home-destination-search"].waitForExistence(timeout: 60))
-        app.buttons["home-destination-search"].tap()
-        let card = app.buttons["journey-voice"]
-        XCTAssertTrue(card.waitForExistence(timeout: 30))
-        card.tap()
+        // Settings › 語音助理樣式 › 全螢幕; the test above covers the default edge glow.
+        let app = planASentence(["-voiceStyle.v1", "fullScreen"])
+        sayItAgain(in: app)
         let close = app.buttons["voice-close"]
         XCTAssertTrue(close.waitForExistence(timeout: 10))
         XCTAssertFalse(app.keyboards.firstMatch.exists, "The voice screen replaces the keyboard")
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "Full-screen voice style"; shot.lifetime = .keepAlways; add(shot)
+        keep("Full-screen voice style")
         close.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
-        XCTAssertTrue(app.textFields["journey-search-field"].exists, "Closing returns to the search screen")
+        XCTAssertTrue(app.buttons["assistant-trip-menu"].exists, "Closing returns to the planned trip")
     }
-
 }

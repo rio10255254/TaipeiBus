@@ -1091,11 +1091,12 @@ struct TripConditionsBar: View {
                 Button(AppText.text("用說的修改"), systemImage: "mic") { session.listen(refining: true) }
                     .accessibilityIdentifier("assistant-trip-respeak")
                 Button(AppText.text("再說一次"), systemImage: "arrow.counterclockwise") { session.listen() }
+                    .accessibilityIdentifier("assistant-trip-again")
                 Button(AppText.text("改回一般路線"), systemImage: "xmark") { model.forgetAssistantTrip() }
                     .accessibilityIdentifier("assistant-trip-dismiss")
             } label: {
                 Image(systemName: "ellipsis.circle").frame(width: 36, height: 36)
-            }.accessibilityLabel(AppText.text("更多"))
+            }.accessibilityLabel(AppText.text("更多")).accessibilityIdentifier("assistant-trip-menu")
         }
         .padding(.leading, Metrics.inset)
     }
