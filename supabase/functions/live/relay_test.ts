@@ -69,3 +69,17 @@ Deno.test('an expired token is renewed, a failing source leaves what is kept', a
   const broken = (() => Promise.reject(new Error('x'))) as typeof fetch;
   assertEquals((await answer(stop, memory('go').store, account, broken, () => at)).status, 503);
 });
+Deno.test('a refused account is left alone, and phones are told to wait', async () => {
+  const refused = (() => { let calls = 0; return { get: (() => { calls++; return Promise.resolve(Response.json({ error: 'unauthorized_client' }, { status: 400 })); }) as typeof fetch, count: () => calls }; })();
+  const { store, tokens } = memory('go'); let taken = 0; const take = store.take;
+  store.take = (key, ttl) => { taken++; return take(key, ttl); };
+  assertEquals((await answer(stop, store, account, refused.get, () => at)).body.error, 'source');
+  assertEquals((await answer(stop, store, account, refused.get, () => at)).body.error, 'spent');
+  assertEquals([refused.count(), taken, tokens.length], [1, 1, 1], 'The second asks nobody and counts nothing');
+  // A moment's trouble of theirs is no refusal.
+  for (const status of [429, 500, 503]) {
+    const trouble = memory('go');
+    await answer(stop, trouble.store, account, (() => Promise.resolve(new Response('', { status }))) as typeof fetch, () => at);
+    assertEquals(trouble.tokens.length, 0, String(status));
+  }
+});

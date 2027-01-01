@@ -73,6 +73,9 @@ export type Store = {
   keepToken(token: string, seconds: number): Promise<void>;
 };
 
+/// Kept in the token's place while TDX refuses the account, which it does from 105 % of the month's points on.
+const REFUSED = 'refused', REFUSED_FOR = 900;
+
 /// An answer this old says nothing about a bus any more.
 const STALE = 120;
 /// TDX counts calls and bytes: fifteen hundred calls cost as much as 150 MB.
@@ -80,12 +83,14 @@ const BYTES_PER_CALL = 100_000;
 
 export async function answer(ask: Question, store: Store, account: { id: string; secret: string }, get: typeof fetch = fetch, now = () => Date.now() / 1000):
   Promise<{ status: number; body: Record<string, unknown> }> {
+  // A refused account is left alone for a while: no call is counted for it, and phones are told to wait, not to try again.
+  let token = await store.token();
+  if (token === REFUSED) return { status: 503, body: { error: 'spent' } };
   const taken = await store.take(ask.key, ask.ttl);
   const kept = (state: string) =>
     taken.body && now() - taken.at <= Math.max(STALE, ask.ttl + 60) ? { status: 200, body: { at: taken.at, rows: taken.body } } : { status: 503, body: { error: state } };
   if (taken.state !== 'go') return kept(taken.state);
   try {
-    let token = await store.token();
     for (let attempt = 0; attempt < 2; attempt++) {
       token ??= await signIn(store, account, get);
       const response = await get(TDX + ask.path, { headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip' }, signal: AbortSignal.timeout(12_000) });
@@ -108,7 +113,11 @@ async function signIn(store: Store, account: { id: string; secret: string }, get
     method: 'POST', signal: AbortSignal.timeout(12_000), headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'client_credentials', client_id: account.id, client_secret: account.secret }),
   });
-  if (!response.ok) { await response.body?.cancel(); throw new Error('sign-in'); }
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status >= 400 && response.status < 500 && response.status !== 429) await store.keepToken(REFUSED, REFUSED_FOR);
+    throw new Error('sign-in');
+  }
   const { access_token: token, expires_in: seconds } = await response.json();
   if (typeof token !== 'string') throw new Error('sign-in');
   await store.keepToken(token, Math.min(Number(seconds) || 3_600, 86_400) - 600);
