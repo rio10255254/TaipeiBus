@@ -109,7 +109,7 @@ public enum TripRanking {
                 // one at night is not to be counted on.
                 let usual = boarding(readyAt: elapsed), delay = result.seconds + ready - usual.seconds - elapsed
                 followed = result.evidence == .timetable && services.indices.contains(index) && services[index]?.followedSoon(secondsOfDay: timeOfDay + elapsed) == true
-                if result.evidence != .timetable || followed || delay <= 900 || (delay > longWait && !Night.late(at: date.addingTimeInterval(elapsed))) { ready = elapsed; result = usual }
+                if result.evidence != .timetable || followed || delay <= 900 || (delay >= rareBus && !Night.late(at: date.addingTimeInterval(elapsed))) { ready = elapsed; result = usual }
             }
             if index == 0 && result.missedNext { missed = true }
             if result.isEstimated { unknown += 1 }
@@ -168,6 +168,9 @@ public enum TripRanking {
 
     /// A wait this long is not part of riding a city bus or metro: service has not begun yet.
     public static let longWait = 3_600.0
+    /// A bus this long behind another is a rare one. Most of those come every hour: a limit of an hour itself would
+    /// let a few seconds decide.
+    static let rareBus = 3_000.0
     /// From how long on the first ride is waited for at home: half an hour when service has not begun yet.
     static func homeWait(_ wait: BoardingWait) -> Double { wait.untilOpening ? shortestHold : longWait }
     /// How early to be at the first bus or metro of the morning.

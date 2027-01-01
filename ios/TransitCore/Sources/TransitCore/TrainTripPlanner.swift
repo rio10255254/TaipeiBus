@@ -141,7 +141,7 @@ public struct TrainTripPlanner: Sendable {
             // Driving most of the distance to sit in a train for the rest is a drive.
             let driven = (a.drives ? a.distance : 0) + (b.drives ? b.distance : 0)
             guard max(a.drives ? a.distance : 0, b.drives ? b.distance : 0) <= Self.longestDrive else { return nil }
-            guard driven < origin.distance(to: destination) * 0.5 || (offers.count == 1 && driven < origin.distance(to: destination)) else { return nil }
+            guard driven < origin.distance(to: destination) * 0.5 else { return nil }
             return join(a, journey, b)
         }
         // The ways on that the offers will ask for, side by side as well.
