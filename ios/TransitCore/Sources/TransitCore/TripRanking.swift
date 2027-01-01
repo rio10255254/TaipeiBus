@@ -252,6 +252,13 @@ public enum TripRanking {
             for margin in [600.0, 1_500, 2_700] {
                 let seconds = ((wait - margin) / 60).rounded(.down) * 60, trip = assessed(date.addingTimeInterval(seconds), .init(), [])
                 if !trip.unavailable, trip.unknownWaits <= value.unknownWaits, trip.strandedSeconds == 0, seconds + trip.elapsedSeconds <= value.elapsedSeconds + later {
+                    // The wait for the first bus is spent at home too, when that is the same bus and the same arrival.
+                    if let first = trip.waits.first, first.evidence == .timetable, first.seconds > 1_200 {
+                        let more = ((first.seconds - 600) / 60).rounded(.down) * 60, closer = assessed(date.addingTimeInterval(seconds + more), .init(), [])
+                        if !closer.unavailable, closer.unknownWaits <= trip.unknownWaits, closer.strandedSeconds == 0, more + closer.elapsedSeconds <= trip.elapsedSeconds + 60 {
+                            return closer.held(seconds + more, from: date)
+                        }
+                    }
                     return trip.held(seconds, from: date)
                 }
             }

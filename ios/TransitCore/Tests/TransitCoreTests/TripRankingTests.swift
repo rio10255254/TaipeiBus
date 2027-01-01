@@ -46,6 +46,14 @@ final class TripRankingTests: XCTestCase {
         XCTAssertLessThan(value.tripSeconds, 75 * 60)
         XCTAssertLessThan(value.totalSeconds, 5.5 * 3_600)
     }
+    func testWhoSetsOutLaterDoesNotStandHalfAnHourAtTheFirstStop() {
+        // The only bus from the change on leaves at 16:25; the one that meets it at 15:40, hours after the one of 09:20.
+        let trip = buses("village", [("5619", [560, 940], 1_800), ("0551", [985], 420)]), morning = night.addingTimeInterval(7.55 * 3_600)
+        let value = TripRanking.assessment(trip, estimates: .init(), at: morning)
+        XCTAssertGreaterThan(value.heldSeconds, 6 * 3_600, "The rest of the day is the rider's own")
+        XCTAssertLessThan(value.waits[0].seconds, 15 * 60); XCTAssertLessThan(value.waits[1].seconds, 30 * 60)
+        XCTAssertEqual(value.elapsedSeconds, 985 * 60 - BusServiceWindow.secondsOfDay(at: morning) + 420 + (trip.planningWalkSeconds.last ?? 0), accuracy: 60, "Arriving no later for it")
+    }
     func testTheMorningIsNotOfferedWhileATripTonightGetsThere() {
         let tonight = buses("tonight", [("212夜", [55, 95], 1_800)]), morning = buses("morning", [("藍幹線", [350, 360, 370], 900)])
         XCTAssertEqual(TripRanking.recommended([morning, tonight], estimates: .init(), at: night, limit: 3).map(\.id), [tonight.id])

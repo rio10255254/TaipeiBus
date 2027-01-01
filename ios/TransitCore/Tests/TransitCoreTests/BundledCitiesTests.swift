@@ -109,6 +109,7 @@ final class BundledCitiesTests: XCTestCase {
                 }
                 if rides.contains(where: { $0.alighting.coordinate.distance(to: end) > origin.distance(to: end) * 3 + 6_000 }) { found.append("goes to another city") }
                 if timing(trip).strandedSeconds >= 18_000 { found.append("spends the night at a stop") }
+                if timing(trip).heldSeconds > 0, let first = timing(trip).waits.first, first.evidence == .timetable, first.seconds > 1_800 { found.append("sets out later and still waits \(Int(first.seconds / 60)) minutes") }
                 if rides.count > 4 { found.append("\(rides.count) rides") }
             }
             for (index, trip) in shown.enumerated() {
