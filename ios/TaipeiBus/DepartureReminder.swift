@@ -126,11 +126,16 @@ struct DepartureReminderButton: View {
 
     private var current: DepartureReminder? { reminders.current.flatMap { $0.isFor(option.id, leaving: leave) ? $0 : nil } }
     private var fires: Date? { current?.fires ?? DepartureNotice.fires(leave: leave, now: Date()) }
+    /// Looked at until its time had come: now it is planned for now, with live times.
+    private var due: Bool { DepartureNotice.fires(leave: leave, now: Date()) == nil }
+    private var symbol: String { due ? "clock.arrow.circlepath" : current == nil ? "bell" : "bell.fill" }
     private var title: String {
+        if due { return AppText.text("現在出發") }
         let clock = RailClock.label(fires ?? leave)
         return current == nil ? AppText.text("%@ 提醒我出發", clock) : AppText.text("%@ 會提醒你", clock)
     }
     private func press() {
+        if due { Haptics.selection(); model.setJourneyDeparture(nil); return }
         if current != nil { Haptics.toggle(false); reminders.cancel(); return }
         Haptics.toggle(true)
         Task { blocked = await !model.remind(option, leaving: leave) }
@@ -140,21 +145,21 @@ struct DepartureReminderButton: View {
         Group {
             if wide {
                 Button(action: press) {
-                    Label(title, systemImage: set ? "bell.fill" : "bell").symbolSwap(set).liveFont(.body, weight: .bold)
+                    Label(title, systemImage: symbol).symbolSwap(symbol).liveFont(.body, weight: .bold)
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 52)
                 }.buttonStyle(MapActionStyle(prominent: !set)).accessibilityIdentifier("journey-remind")
             } else {
                 Button(action: press) {
                     VStack(spacing: 3) {
-                        Image(systemName: set ? "bell.fill" : "bell").symbolSwap(set).liveFont(.body, weight: .semibold)
+                        Image(systemName: symbol).symbolSwap(symbol).liveFont(.body, weight: .semibold)
                         // The clock alone: 「明天」 is in the line that says when to leave.
-                        Text(set ? RailClock.label(fires ?? leave, now: fires ?? leave) : AppText.text("提醒我")).liveFont(.footnote, weight: .bold)
+                        Text(due ? title : set ? RailClock.label(fires ?? leave, now: fires ?? leave) : AppText.text("提醒我")).liveFont(.footnote, weight: .bold)
                             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                     }.padding(.horizontal, 3)
                 }.buttonStyle(MapTileStyle(prominent: !set)).accessibilityIdentifier("journey-remind-" + option.id)
             }
         }
-        .disabled(!option.verified || fires == nil)
+        .disabled(!option.verified || option.walkIssue != nil || model.planner.unavailableBoarding(option) != nil)
         .accessibilityLabel(title).accessibilityHint(set ? AppText.text("再按一次取消提醒") : "").accessibilityAddTraits(set ? .isSelected : [])
         .alert(AppText.text("通知未開啟"), isPresented: $blocked) {
             Button(AppText.text("取消"), role: .cancel) {}
