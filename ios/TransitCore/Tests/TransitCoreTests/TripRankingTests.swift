@@ -97,6 +97,17 @@ final class TripRankingTests: XCTestCase {
         XCTAssertTrue(TripRanking.assess(riding: [600, 600], walking: [300, 60, 60], arrivals: [nil, -3],
             services: [BusDayService(departures: [55, 65]), services[1]], at: night).unavailable)
     }
+    /// At ten in the morning a card said 「捷運與公車已收班」 because the village's next bus came at a quarter past eleven.
+    func testALongWaitByDayIsNotANight() throws {
+        let trip = buses("village", [("綠2-1", [675, 1_290], 600)])
+        func timing(_ minutes: Double) -> JourneyDuration {
+            let date = night.addingTimeInterval(minutes * 60 - BusServiceWindow.secondsOfDay(at: night))
+            return JourneyDuration(assessment: TripRanking.assessment(trip, estimates: .init(), at: date), riding: trip.rideSeconds)
+        }
+        for minutes in [590.0, 600, 700, 900] { XCTAssertGreaterThan(timing(minutes).morningSeconds, 0, "\(minutes)"); XCTAssertFalse(timing(minutes).overnight, "\(minutes)") }
+        for minutes in [1_300.0, 1_430, 60, 250] { XCTAssertTrue(timing(minutes).overnight, "\(minutes)") }
+        XCTAssertFalse(timing(660).overnight)
+    }
     func testTheFirstBusOfTheMorningIsOfferedAfterTonightsLast() throws {
         var trip = buses("morning", [("藍幹線", [350, 360, 370], 1_800), ("284", [330, 345, 360, 375, 390, 405], 600)])
         let gone = EstimateFeed(seconds: ["藍幹線:藍幹線a": -3, "284:284a": -3], updatedAt: night)
@@ -104,7 +115,7 @@ final class TripRankingTests: XCTestCase {
         trip.forTheMorning = true
         let value = TripRanking.assessment(trip, estimates: gone, at: night), timing = JourneyDuration(assessment: value, riding: trip.rideSeconds)
         XCTAssertFalse(value.unavailable); XCTAssertGreaterThan(timing.morningSeconds, 4 * 3_600); XCTAssertEqual(timing.strandedSeconds, 0)
-        XCTAssertLessThan(timing.tripSeconds, 75 * 60)
+        XCTAssertLessThan(timing.tripSeconds, 75 * 60); XCTAssertTrue(timing.overnight)
         let leave = try XCTUnwrap(timing.leaveBy(trip.rides)), clock = Calendar(identifier: .gregorian).dateComponents(in: TimeZone(identifier: "Asia/Taipei")!, from: leave)
         XCTAssertEqual(clock.hour, 5); XCTAssertTrue((40...50).contains(clock.minute!), "\(clock)")
         // A first bus of five at a metro that opens at six: a later one of them meets it just as well.

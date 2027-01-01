@@ -290,7 +290,7 @@ extension JourneyPlannerModel {
         let previousSelection = selectedID
         if !readingAll, !selectionConfirmed || settled && !selectionChosen { ranksNext = true }
         // By transit only: a taxi that leads at night says nothing about the metro.
-        morningLeads = (result.first { !$0.taxiOnly } ?? result.first).flatMap { duration($0, at: date) }.map { $0.morningSeconds > 0 } ?? false
+        morningLeads = (result.first { !$0.taxiOnly } ?? result.first).flatMap { duration($0, at: date) }.map(\.overnight) ?? false
         options = result; optionLabels = labels(for: result, recommendedOption: ranked.first, at: date)
         let comparisons = result.compactMap { measured($0, at: date) }
         // The recommendation says why it leads; every other route says what it gains and what it

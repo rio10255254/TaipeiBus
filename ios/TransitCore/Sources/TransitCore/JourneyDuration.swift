@@ -12,6 +12,12 @@ public struct JourneyDuration: Equatable, Sendable {
     public let strandedSeconds: Double
     /// Hours at home until the first bus or metro of the morning, see `TripAssessment`.
     public let morningSeconds: Double
+    /// Those hours are a night: what runs next is the morning's. A village bus an hour and a half away by day is not.
+    /// The day turns at half past four, when nothing runs.
+    public var overnight: Bool {
+        func day(_ date: Date) -> Int { TaipeiClock.dayNumber(date.addingTimeInterval(-16_200)) }
+        return morningSeconds > 0 && day(referenceDate) != day(referenceDate.addingTimeInterval(morningSeconds))
+    }
     /// How long the rider may still stay before setting out, two minutes early for a train and five for the first bus
     /// or metro. Zero when it is time to go, and once the trip is under way.
     public private(set) var idleSeconds: Double

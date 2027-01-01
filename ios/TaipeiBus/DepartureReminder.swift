@@ -85,7 +85,7 @@ extension TransitAppModel {
     /// When to set out for a trip that is not for now. Nil for one that can start at once.
     func laterDeparture(_ option: JourneyOption, at date: Date = Date()) -> Date? {
         guard !planner.started, let timing = journeyDuration(option, at: date) else { return nil }
-        if planner.scheduledDeparture == nil, timing.idleSeconds < 5_400 { return nil }
+        if planner.scheduledDeparture == nil, timing.idleSeconds < TripRanking.longWait { return nil }
         return timing.leaveBy(option.rides) ?? timing.referenceDate
     }
     /// False when iOS does not allow notifications.

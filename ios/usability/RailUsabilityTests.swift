@@ -129,12 +129,21 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(options.contains { self.modes($0).contains("metro") }, "The others stay in the list")
         capture("taxi-mode-card")
         app.terminate()
-        // Two buses an hour apart against an hour's walk: the walk is there to choose.
-        plan("山上加油站,23.1066,120.3500", "大內口,23.1165,120.3790", depart: 10)
+        // A bus once an hour or less against half an hour on foot: the walk is there to choose.
+        plan("謝厝,23.9928,120.6346", "芬園電信局,24.0080,120.6275", depart: 10)
         XCTAssertTrue(options.contains { $0["id"] as? String == "walking" }, "\(options)")
         capture("walk-beside-rare-buses")
-        // The village lies off every mapped path: the walk ends at the road, and the rest is said in words.
-        openSteps(); capture("walk-off-the-path-steps")
+        app.terminate()
+        // Across the river it is eight kilometres by road: nobody is told to walk that. The village lies off every mapped path,
+        // so the trip by bus ends at the road and says the rest in words.
+        plan("山上加油站,23.1066,120.3500", "大內口,23.1165,120.3790", depart: 10)
+        XCTAssertFalse(options.contains { $0["id"] as? String == "walking" }, "\(options)")
+        let bus = options.first { self.modes($0).contains("bus") }?["id"] as? String ?? ""
+        XCTAssertFalse(bus.isEmpty, "\(options)")
+        XCTAssertFalse(app.staticTexts["journey-morning-note"].exists, "A long wait in the daytime is no night")
+        if !button("journey-steps-"+bus).exists { XCTAssertTrue(tapMiddle("journey-compare-"+bus, leadsTo: "journey-steps-"+bus), app.staticTexts["touch-log"].label) }
+        capture("rare-bus-by-day"); button("journey-steps-"+bus).tap()
+        XCTAssertTrue(button("journey-back").waitForExistence(timeout: 10)); capture("walk-off-the-path-steps")
     }
     /// Over the harbour to Cijin by the city's boat.
     func testTheFerryToCijin() {
