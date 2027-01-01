@@ -84,6 +84,23 @@ import MapKit
         XCTAssertEqual(result.walks[0].duration,210)
     }
 
+    /// A hall deep in its grounds: no directions reach it, and every bus there was turned down.
+    func testAShortLastStretchTheMapKnowsNoWayOverIsWalkedAndNamed() async throws {
+        let stop = Coordinate(latitude:b.latitude+0.01,longitude:b.longitude)
+        func checked(_ metres: Double, to own: Bool) async throws -> WalkingLeg {
+            let p = JourneyPlannerModel(), place = Coordinate(latitude:stop.latitude+metres/111_195,longitude:stop.longitude)
+            p.destination = TravelPlace(name:"禮堂",address:"",coordinate:own ? place : a)
+            var option = transit(); option.walks[0] = WalkingLeg(from:a,to:a,distance:0,duration:0); option.walks[option.walks.count-1] = WalkingLeg(from:stop,to:place)
+            p.testStreet = { input,_ in input.from == input.to ? WalkingLeg(from:input.from,to:input.to,distance:0,duration:0) : WalkingLeg(from:input.from,to:input.to) }
+            return try await p.auditEnrich(option,metadata:TransitMetadata()).walks.last!
+        }
+        let near = try await checked(200,to:true)
+        XCTAssertEqual(try XCTUnwrap(near.distance),200,accuracy:2); XCTAssertEqual(near.offPathEnd,200,accuracy:2)
+        XCTAssertEqual(try XCTUnwrap(near.duration),200/1.2,accuracy:3); XCTAssertEqual(near.coordinates.count,2)
+        let far = try await checked(400,to:true); XCTAssertFalse(far.verified,"Too far to see across")
+        let stopToStop = try await checked(200,to:false); XCTAssertFalse(stopToStop.verified,"Only the rider's own place is reached so")
+    }
+
     func testLongerStraightLineExitCanWinByActualWalkingTime() async throws {
         let next = Coordinate(latitude:a.latitude+0.001,longitude:a.longitude)
         let near = Coordinate(latitude:a.latitude+0.0003,longitude:a.longitude)

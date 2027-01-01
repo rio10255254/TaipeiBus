@@ -405,7 +405,17 @@ extension JourneyPlannerModel {
             let result = finish(try await walk(candidate), requested: candidate)
             if result.verified || result.temporaryStreetFailure { return result }
         }
-        return initial
+        return offPath(leg).map { finish($0, requested: leg) } ?? initial
+    }
+    /// The map knows no way at all over the last stretch to the rider's own place, and it is short enough to see across.
+    private func offPath(_ leg: WalkingLeg) -> WalkingLeg? {
+        let straight = leg.from.distance(to: leg.to), starts = leg.from == origin?.coordinate, ends = leg.to == destination?.coordinate
+        guard starts || ends, straight <= AnchoredPedestrianPath.maximumOffPath else { return nil }
+        var result = leg; result.entranceAlternatives = []
+        if ends { result.offPathEnd = straight } else { result.offPathStart = straight }
+        result.distance = straight; result.duration = straight / BikeRouting.walkingSpeed
+        result.coordinates = [leg.from, leg.to]; result.road = RouteLine(coordinates: result.coordinates)
+        return result
     }
     func refineLeadingEntrances(token: UUID) async {
         var remaining = 2
