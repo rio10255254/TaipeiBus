@@ -29,7 +29,7 @@
     }
   ],
   "license": "Open Government Data License 1.0",
-  "outputSha256": "1766338514ef03b41bd47fdc31e11743d59e0d1b12c1d2e264b58eda0fe7a799",
+  "outputSha256": "a32c0df74984b603c7ca4d10ef8794cf501cd06484ebcf28043634ecb7fa984b",
   "stations": 7650,
   "skipped": 10,
   "note": "Static fields only; live bike and dock counts are never bundled."

@@ -138,6 +138,10 @@ extension View {
     func liveFont(_ style: Font.TextStyle, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
         modifier(LiveFontModifier(style: style, weight: weight, design: design))
     }
+    /// The small explanation under a list's section. Said out loud, because a sheet's first one was at times drawn like a heading, large and bold.
+    func sectionNote() -> some View {
+        liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).textCase(nil)
+    }
 }
 
 /// Animate discrete interface changes without animating every GPS or countdown update.

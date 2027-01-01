@@ -450,7 +450,7 @@ struct VoiceChatSettings: View {
             SectionHeader(title: AppText.text("線上 AI 與語音對話"), symbol: "bubble.left.and.text.bubble.right.fill", color: Brand.accent)
         } footer: {
             Text(AppText.text("開啟後，規劃行程時由 Claude 讀懂你說或打的話，Pro 還能按麥克風和「一路」來回對話；兩者共用每天的次數（免費版 %@ 次，Pro %@ 次）。關閉時，只用手機上的規則理解中文句子。",
-                              "\(OnlineJourneyReader.dailyLimit(pro: false))", "\(OnlineJourneyReader.dailyLimit(pro: true))"))
+                              "\(OnlineJourneyReader.dailyLimit(pro: false))", "\(OnlineJourneyReader.dailyLimit(pro: true))")).sectionNote()
         }
         if enabled {
             Section {
@@ -477,7 +477,7 @@ struct VoiceChatSettings: View {
             } footer: {
                 Text(cloud
                      ? AppText.text("錄音會經由本 App 的伺服器交給辨識服務（Groq 上的 Whisper 或 OpenAI）轉成文字，中英夾雜、店名和口音比較準；無法使用時改用手機上的辨識。錄音只用來轉文字，不保存。")
-                     : AppText.text("只用手機上的辨識，錄音不會離開手機；中英夾雜的店名比較容易聽錯。說「我是說…」更正時，之後會自動多等一下。"))
+                     : AppText.text("只用手機上的辨識，錄音不會離開手機；中英夾雜的店名比較容易聽錯。說「我是說…」更正時，之後會自動多等一下。")).sectionNote()
             }
             Section {
                 Picker(AppText.text("回答長度"), selection: $length) {
@@ -487,7 +487,7 @@ struct VoiceChatSettings: View {
             } header: {
                 Text(AppText.text("回答"))
             } footer: {
-                Text(AppText.text("關閉上網查詢時，營業時間、活動等最新資訊改用模型已知的內容回答，可能不是最新的。"))
+                Text(AppText.text("關閉上網查詢時，營業時間、活動等最新資訊改用模型已知的內容回答，可能不是最新的。")).sectionNote()
             }
         }
         // The voice answers and navigation prompts are spoken with; on the phone only, nothing leaves it.
@@ -508,7 +508,7 @@ struct VoiceChatSettings: View {
             Text(AppText.text("聲音"))
         } footer: {
             if basicVoice {
-                Label(AppText.text("目前只有基本語音，念起來比較生硬。到 iPhone 的「設定 > 輔助使用 > 朗讀內容 > 聲音」，在中文（台灣）下載「高品質」或「進階」語音，回答和導航提示會自然很多。"), systemImage: "waveform.badge.plus")
+                Label(AppText.text("目前只有基本語音，念起來比較生硬。到 iPhone 的「設定 > 輔助使用 > 朗讀內容 > 聲音」，在中文（台灣）下載「高品質」或「進階」語音，回答和導航提示會自然很多。"), systemImage: "waveform.badge.plus").sectionNote()
             }
         }
         if enabled {
@@ -525,7 +525,7 @@ struct VoiceChatSettings: View {
             } header: {
                 Text(AppText.text("隱私與資料"))
             } footer: {
-                Text(AppText.text("只用雲端：語音辨識和理解都只交給伺服器；伺服器沒回應時會直接告訴你，不會改用手機上的結果。每句話會多等一下。"))
+                Text(AppText.text("只用雲端：語音辨識和理解都只交給伺服器；伺服器沒回應時會直接告訴你，不會改用手機上的結果。每句話會多等一下。")).sectionNote()
             }
         }
     }

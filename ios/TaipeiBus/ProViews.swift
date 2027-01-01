@@ -186,7 +186,7 @@ struct ProSettingsView: View {
                         SettingsLabel(title: AppText.text("管理訂閱"), symbol: "creditcard.fill", color: .green)
                     }
                 }
-            } footer: { Text(AppText.text("免費版每天可試用 3 次即時列車或跟隨鏡頭；路線規劃、導航、官方到站與 3D 車輛仍可免費使用。")) }
+            } footer: { Text(AppText.text("免費版每天可試用 3 次即時列車或跟隨鏡頭；路線規劃、導航、官方到站與 3D 車輛仍可免費使用。")).sectionNote() }
             Section {
                 NavigationLink { SavedJourneysView(model:model) } label: {
                     SettingsLabel(title: AppText.text("常用行程"), symbol: "house.fill", color: .green)
@@ -233,7 +233,7 @@ struct ProSettingsView: View {
                         }
                     }
                 } header: { Text(AppText.text("導航")) } footer: {
-                    Text(AppText.text("導航期間在背景更新，結束後停止。小工具可從主畫面新增。"))
+                    Text(AppText.text("導航期間在背景更新，結束後停止。小工具可從主畫面新增。")).sectionNote()
                 }
             }
             Section {

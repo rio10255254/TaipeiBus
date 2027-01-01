@@ -218,7 +218,7 @@ struct VehicleArrivalsView: View {
                             }
                         }
                     } header: { Text(AppText.text("%@ · 已發車車輛", ride.route.localizedName)) } footer: {
-                        Text(AppText.text("倒數以官方下一班到站時間為準。個別車輛的資料足夠時才顯示分鐘數，否則顯示位置與站數。"))
+                        Text(AppText.text("倒數以官方下一班到站時間為準。個別車輛的資料足夠時才顯示分鐘數，否則顯示位置與站數。")).sectionNote()
                     }
                 }.listStyle(.insetGrouped)
             }
@@ -410,7 +410,7 @@ struct BoardedVehiclePicker: View {
                             }.frame(minHeight: 40)
                         }.accessibilityIdentifier("onboard-choose-" + approach.vehicle.plate)
                     }
-                } header: { Text(ride.route.localizedName + AppText.text(" · 往 ") + ride.route.localizedDestination(direction: ride.direction)) } footer: { Text(AppText.text("依車內或車身顯示的車牌選擇。")) }
+                } header: { Text(ride.route.localizedName + AppText.text(" · 往 ") + ride.route.localizedDestination(direction: ride.direction)) } footer: { Text(AppText.text("依車內或車身顯示的車牌選擇。")).sectionNote() }
             }.navigationTitle(AppText.text("搭乘車牌")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppText.text("取消")) { dismiss() } } }
         }.presentationDetents([.medium, .large])

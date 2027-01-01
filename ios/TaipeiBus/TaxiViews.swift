@@ -189,7 +189,7 @@ private struct TaxiSheet: View {
                     }.padding(.vertical, 6)
                 } footer: {
                     Text(!installed ? AppText.text("台灣大車隊，可以打電話或用 App 叫車。") : call.later ? AppText.text("這趟是稍後出發。上車地點與目的地會帶進 Uber，請先在那裡選好時間再叫車。")
-                         : AppText.text("上車地點與目的地會帶進 Uber，價格以 Uber 顯示為準。"))
+                         : AppText.text("上車地點與目的地會帶進 Uber，價格以 Uber 顯示為準。")).sectionNote()
                 }
                 Section {
                     if installed {
@@ -201,7 +201,7 @@ private struct TaxiSheet: View {
                     TaxiRow(title: AppText.text("自己開車"), detail: AppText.text("用 Apple 地圖導航"), symbol: "arrow.triangle.turn.up.right.diamond.fill", id: "taxi-drive") {
                         openDriving(call.leg, to: call.localizedName); dismiss()
                     }
-                } footer: { Text(AppText.text("車資依當地跳表費率估算，塞車會更高。")) }
+                } footer: { Text(AppText.text("車資依當地跳表費率估算，塞車會更高。")).sectionNote() }
             }.contentMargins(.top, 6, for: .scrollContent).navigationTitle(AppText.text("叫車")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppText.text("取消")) { dismiss() }.accessibilityIdentifier("taxi-close") } }
                 .navigationDestination(for: Page.self) { _ in TaiwanTaxiPage(call: call, date: date) { dismiss() } }
@@ -263,13 +263,13 @@ private struct TaiwanTaxiPage: View {
                                 .buttonStyle(MapActionStyle(prominent: true)).accessibilityIdentifier("taxi-got-one")
                         }.liveFont(.body, weight: .semibold)
                     }.padding(.vertical, 6)
-                } footer: { Text(AppText.text("按「叫到了」就開始這趟行程。")) }
+                } footer: { Text(AppText.text("按「叫到了」就開始這趟行程。")).sectionNote() }
             }
             Section {
                 line(AppText.text("上車處"), pickupName, pickupAddress, id: "taxi-say-pickup")
                 line(AppText.text("下車處"), call.name, destinationAddress, id: "taxi-say-destination")
                 if let time = call.time { line(AppText.text("時間"), time, "", id: "taxi-say-time") }
-            } header: { Text(AppText.text("跟客服這樣說")) } footer: { Text(call.facts(at: date)).monospacedDigit() }
+            } header: { Text(AppText.text("跟客服這樣說")) } footer: { Text(call.facts(at: date)).monospacedDigit().sectionNote() }
             Section {
                 Button { Haptics.selection(); open(TaiwanTaxi.phone) } label: {
                     Label(AppText.text("打給 55688"), systemImage: "phone.fill").liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 50)
@@ -279,7 +279,7 @@ private struct TaiwanTaxiPage: View {
                 }
             } footer: {
                 Text(cannotCall ? AppText.text("這台裝置不能打電話，請改用 App。") : AppText.text("接通後按 9 找真人客服。手機撥打每秒 0.1 元，車資以跳表為準。"))
-                    .foregroundStyle(cannotCall ? MapChrome.caution : MapChrome.secondaryText)
+                    .foregroundStyle(cannotCall ? MapChrome.caution : MapChrome.secondaryText).sectionNote()
             }
         }.contentMargins(.top, 6, for: .scrollContent).navigationTitle(AppText.text("台灣大車隊 55688")).navigationBarTitleDisplayMode(.inline)
             .toolbar {

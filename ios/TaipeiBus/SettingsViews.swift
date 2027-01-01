@@ -134,14 +134,14 @@ private struct MapSettingsView: View {
                     }.accentSwitch().accessibilityIdentifier("bike-stations-toggle")
                 }
             } footer: {
-                if live.display.bikeStations { Text(live.text("放大到街道尺度時顯示 YouBike 2.0 站點，點站點可看可借車輛與可還空位。")) }
+                if live.display.bikeStations { Text(live.text("放大到街道尺度時顯示 YouBike 2.0 站點，點站點可看可借車輛與可還空位。")).sectionNote() }
             }
             Section {
                 Toggle(isOn: $model.nightNavigation) {
                     SettingsLabel(title: AppText.text("夜間導航使用深色"), symbol: "moon.fill", color: .indigo)
                 }.accentSwitch().accessibilityIdentifier("night-navigation-toggle")
             } footer: {
-                Text(live.text("日落後到日出前導航時，畫面與地圖自動改為深色，減少夜間刺眼。"))
+                Text(live.text("日落後到日出前導航時，畫面與地圖自動改為深色，減少夜間刺眼。")).sectionNote()
             }
         }
         .navigationTitle(AppText.text("地圖")).navigationBarTitleDisplayMode(.inline)
@@ -158,12 +158,12 @@ private struct FareSettingsView: View {
                     ForEach(FareClass.allCases) { choice in Text(choice.title).tag(choice) }
                 }.accessibilityIdentifier("fare-class-picker")
             } footer: {
-                Text(AppText.text("路線方案依悠遊卡票種計算車資與捷運公車轉乘優惠。捷運沒有學生票，學生搭捷運付全票；捷運孩童票限臺北市、新北市兒童。"))
+                Text(AppText.text("路線方案依悠遊卡票種計算車資與捷運公車轉乘優惠。捷運沒有學生票，學生搭捷運付全票；捷運孩童票限臺北市、新北市兒童。")).sectionNote()
             }
             Section {
                 Toggle(AppText.text("使用 TPASS 月票"), isOn: $model.tpassOn).accentSwitch().accessibilityIdentifier("tpass-toggle")
             } footer: {
-                Text(AppText.text("基北北桃 TPASS 涵蓋臺北捷運、新北捷運與輕軌、機場捷運，以及四市的市區公車，這些路段不另計車資。貓空纜車需另外付費。"))
+                Text(AppText.text("基北北桃 TPASS 涵蓋臺北捷運、新北捷運與輕軌、機場捷運，以及四市的市區公車，這些路段不另計車資。貓空纜車需另外付費。")).sectionNote()
             }
         }
         .navigationTitle(AppText.text("車資")).navigationBarTitleDisplayMode(.inline)

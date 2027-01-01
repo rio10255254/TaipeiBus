@@ -850,7 +850,7 @@ struct AIJourneyAssistantView: View {
         } footer: {
             Text(OnlineJourneyReader.enabled
                  ? AppText.text("沒說出發地和時間，就從目前位置、現在出發。需要時由線上 AI（Claude）協助理解。")
-                 : AppText.text("沒說出發地和時間，就從目前位置、現在出發。文字只在手機上理解。"))
+                 : AppText.text("沒說出發地和時間，就從目前位置、現在出發。文字只在手機上理解。")).sectionNote()
         }
     }
 

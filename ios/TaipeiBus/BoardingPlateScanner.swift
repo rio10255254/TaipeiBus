@@ -50,7 +50,7 @@ struct BoardingPlateScanner: View {
                                     }.accessibilityIdentifier("plate-confirm-" + bus.plate)
                                 }
                             } footer: {
-                                Text(AppText.text("只比對此路線、同方向、附近 300 公尺內的近期車輛。請核對車身或車內車牌後再確認。"))
+                                Text(AppText.text("只比對此路線、同方向、附近 300 公尺內的近期車輛。請核對車身或車內車牌後再確認。")).sectionNote()
                             }
                         }.listStyle(.insetGrouped)
                     }

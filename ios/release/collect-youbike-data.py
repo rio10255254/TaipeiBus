@@ -34,6 +34,21 @@ def name(value):
     return text.strip()
 
 
+# Slips in the English the operators publish. Only English words: a place's own spelling is theirs.
+MISSPELT = {
+    'Stataion': 'Station', 'Vilage': 'Village', 'Cente': 'Center', 'Squar': 'Square', 'Schoo': 'School', 'chool': 'School', 'Offic': 'Office',
+    'Elementarty': 'Elementary', 'Technotogy': 'Technology', 'Koahsiung': 'Kaohsiung', 'oppisite': 'opposite', 'Norheast': 'Northeast', 'Northwast': 'Northwest',
+    'Collage': 'College', 'intersecion': 'intersection', 'ntersection': ' Intersection',
+    **dict.fromkeys(('Intersction', 'Imtersection', 'Intersecrtion', 'Intersectio', 'Interstction', 'Intersecton', 'Intersetion', 'Intersecion', 'Intersecrion'), 'Intersection'),
+}
+
+
+def english(value):
+    """An English name or address with half-width punctuation and its plain slips put right."""
+    text = re.sub('[A-Za-z]+', lambda word: MISSPELT.get(word[0], word[0]), name(value))
+    return re.sub(r' +', ' ', re.sub(r' *，[ \u3000]*', ', ', text).replace('（', ' (').replace('）', ')')).strip().strip(',')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, required=True, help='BikeNetwork.json to write')
@@ -125,9 +140,9 @@ def collect(rows, stations):
         title = name(row.get('sna'))
         if not title: skipped += 1; continue
         stations[identifier] = {
-            'id': identifier, 'name': title, 'englishName': name(row.get('snaen')),
-            'district': str(row.get('sarea') or '').strip(), 'englishDistrict': str(row.get('sareaen') or '').strip(),
-            'address': str(row.get('ar') or '').strip(), 'englishAddress': str(row.get('aren') or '').strip(),
+            'id': identifier, 'name': title, 'englishName': english(row.get('snaen')),
+            'district': str(row.get('sarea') or '').strip(), 'englishDistrict': english(row.get('sareaen')),
+            'address': str(row.get('ar') or '').strip(), 'englishAddress': english(row.get('aren')),
             'coordinate': {'latitude': round(latitude, 6), 'longitude': round(longitude, 6)},
             'capacity': capacity,
         }

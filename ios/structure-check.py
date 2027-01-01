@@ -1,4 +1,4 @@
-"""Two things about how the app is put together that the compiler does not say (see ARCHITECTURE.md)."""
+"""A few things about how the app is put together that the compiler does not say (see ARCHITECTURE.md)."""
 import re
 from pathlib import Path
 
@@ -36,6 +36,13 @@ for owner, called, allowed in MODELS:
                 if name not in allowed:
                     problems.append(f"{path.name}:{number} sets {called}.{name}; give {owner} a function for it")
 
+# The notes under the lists share one look; without it a sheet's first one was at times drawn like a heading.
+for path in sources:
+    lines = path.read_text().splitlines()
+    for number, line in enumerate(lines, 1):
+        if "footer: {" in line and "sectionNote()" not in "\n".join(lines[number - 1:number + 6]):
+            problems.append(f"{path.name}:{number} has a note under a list without sectionNote()")
+
 if problems:
     raise SystemExit("Structure check failed:\n" + "\n".join(problems))
-print(f"Structure check passed: {len(sources)} files are in the project, and screens set only what is theirs.")
+print(f"Structure check passed: {len(sources)} files are in the project, screens set only what is theirs, and notes under lists look alike.")

@@ -85,7 +85,7 @@ struct OfficialNoticesView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let date = store.fetchedAt { Text(AppText.text("取得時間：%@", date.formatted(date: .abbreviated, time: .shortened))) }
                     Text(AppText.text("來源：臺北市公共運輸處新聞稿。發布日期不等於管制日期；請核對原文及附件。公告可能包含已結束的措施，未列出也不代表沒有異動。"))
-                }.padding(.top, 6)
+                }.sectionNote().padding(.top, 6)
             }
             Section { Link(AppText.text("公運處公告原文"), destination: OfficialNotices.newsURL) }
         }.navigationTitle(AppText.text("交通公告")).navigationBarTitleDisplayMode(.inline)
@@ -137,7 +137,7 @@ private struct OfficialNoticeDetail: View {
                 ForEach(Array(excerpts.enumerated()), id: \.offset) { Text($0.element) }
                 if let credit, !excerpts.isEmpty { ModelCredit(text: AppText.text("由 %@ 產生", credit)) }
             } header: { Text(AppText.text("原文重點摘錄")) }
-            footer: { Text(AppText.text("摘錄由 AI 從原文選出段落，可能漏掉重要條件；請核對全文、管制日期、方向及附件。")) }
+            footer: { Text(AppText.text("摘錄由 AI 從原文選出段落，可能漏掉重要條件；請核對全文、管制日期、方向及附件。")).sectionNote() }
             }
             Section(AppText.text("公告全文")) { Text(notice.body).textSelection(.enabled) }
         }.navigationTitle(AppText.text("交通公告")).navigationBarTitleDisplayMode(.inline)

@@ -105,7 +105,7 @@ struct CommuteHabitSettings: View {
             Button(AppText.text("清除通勤提示紀錄"), role: .destructive) { habits.clear() }
                 .disabled(habits.history.events.isEmpty).accessibilityIdentifier("commute-suggestions-clear")
         } header: { Text(AppText.text("通勤提示")) }
-        footer: { Text(AppText.text("開啟後只在手機記錄已儲存行程的開始時間，最多保留 42 天。相近時段至少使用三天才提示；關閉即清除紀錄，不影響已儲存的行程。")) }
+        footer: { Text(AppText.text("開啟後只在手機記錄已儲存行程的開始時間，最多保留 42 天。相近時段至少使用三天才提示；關閉即清除紀錄，不影響已儲存的行程。")).sectionNote() }
     }
 }
 
