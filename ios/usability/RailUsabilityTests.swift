@@ -117,9 +117,9 @@ final class RailUsabilityTests: JourneyUsabilityTestBase {
     func testATaxiAskedForStandsFirst() {
         plan("台中高鐵站,24.1122,120.6158", "台中市政府,24.1618,120.6469")
         XCTAssertNotEqual(options.first?["id"] as? String, "taxi")
-        button("assistant-trip-adjust").tap()
         let choice = app.buttons["計程車優先"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 10)); capture("taxi-mode-menu"); choice.tap()
+        XCTAssertTrue(tapMiddle("assistant-trip-adjust", shows: choice), app.staticTexts["touch-log"].label)
+        capture("taxi-mode-menu"); choice.tap()
         let first = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             let state = self.state()
             return state["planning"] as? Bool == false && state["checking"] as? Bool == false && self.options.first?["id"] as? String == "taxi"
