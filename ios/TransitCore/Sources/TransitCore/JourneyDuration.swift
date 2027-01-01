@@ -94,6 +94,8 @@ public struct JourneyDuration: Equatable, Sendable {
         guard let index = rides.firstIndex(where: { $0.train != nil }) ?? anchorIndex, waits.indices.contains(index), rides.indices.contains(index) else { return nil }
         return referenceDate.addingTimeInterval(heldSeconds + max(0, waits[index].seconds - (rides[index].train != nil ? 120 : TripRanking.firstRideMargin)))
     }
+    /// The wait for this ride is spent at home, all but the last minutes: nobody stands at the stop for it.
+    public func waitsAtHome(_ index: Int) -> Bool { index == anchorIndex && idleSeconds >= 60 }
     /// Minutes in hand on the platform before the first train. Nil without one.
     public func spareMinutes(_ rides: [TransitRide]) -> Int? {
         guard let index = rides.firstIndex(where: { $0.train != nil }), waits.indices.contains(index) else { return nil }

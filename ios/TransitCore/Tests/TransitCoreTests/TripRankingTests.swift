@@ -107,6 +107,7 @@ final class TripRankingTests: XCTestCase {
         for minutes in [590.0, 600, 700, 900] { XCTAssertGreaterThan(timing(minutes).morningSeconds, 0, "\(minutes)"); XCTAssertFalse(timing(minutes).overnight, "\(minutes)") }
         for minutes in [1_300.0, 1_430, 60, 250] { XCTAssertTrue(timing(minutes).overnight, "\(minutes)") }
         XCTAssertFalse(timing(660).overnight)
+        XCTAssertTrue(timing(600).waitsAtHome(0)); XCTAssertFalse(timing(660).waitsAtHome(0), "A quarter of an hour is waited for at the stop")
     }
     func testTheFirstBusOfTheMorningIsOfferedAfterTonightsLast() throws {
         var trip = buses("morning", [("藍幹線", [350, 360, 370], 1_800), ("284", [330, 345, 360, 375, 390, 405], 600)])

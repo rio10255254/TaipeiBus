@@ -88,6 +88,19 @@ struct JourneyPlanningView: View {
         model.clearWalkingMap(); showingItinerary = false; collapse()
         planner.useLocation(location.usableCoordinate, metadata: model.metadata); location.request()
     }
+    /// 「出發」 from the steps: the one thing to press, or beside 「提醒我」 for who would rather go early.
+    private func startButton(prominent: Bool) -> some View {
+        Button {
+            planner.begin()
+            guard planner.started else { return }
+            if case .walk(let index) = planner.currentStep { model.showWalkOnMap(index) }
+            dismiss()
+        } label: {
+            Label(AppText.text("出發"), systemImage: "location.fill")
+                .liveFont(.body, weight: .bold).lineLimit(1).frame(maxWidth: .infinity, minHeight: 52)
+        }.buttonStyle(MapActionStyle(prominent: prominent, tint: prominent ? MapChrome.go : nil)).accessibilityIdentifier("journey-start-navigation")
+            .disabled(planner.selected.map { !planner.canUse($0) } ?? true)
+    }
     /// One step back from the steps, or from choosing another place for a trip that is already planned.
     private func goBack() {
         guard searchingPlaces else {
@@ -159,7 +172,13 @@ struct JourneyPlanningView: View {
                 VStack(spacing: 10) {
                 betterRouteOffer
                 if let option = planner.selected, let leave = model.laterDeparture(option) {
-                    DepartureReminderButton(model: model, reminders: model.departures, option: option, leave: leave, wide: true)
+                    (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))) {
+                        DepartureReminderButton(model: model, reminders: model.departures, option: option, leave: leave, wide: true)
+                        // Who would rather go early still can.
+                        if planner.scheduledDeparture == nil, !option.taxiOnly, !model.tripStartsElsewhere {
+                            startButton(prominent: false).frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 112)
+                        }
+                    }
                 } else if model.tripStartsElsewhere {
                     Button(action: startFromHere) {
                         Label(AppText.text("從目前位置出發"), systemImage: "location.fill")
@@ -180,16 +199,7 @@ struct JourneyPlanningView: View {
                         }.buttonStyle(MapActionStyle()).accessibilityIdentifier("journey-aboard")
                     }.liveFont(.body, weight: .bold).disabled(!planner.canUse(option))
                 } else {
-                    Button {
-                        planner.begin()
-                        guard planner.started else { return }
-                        if case .walk(let index) = planner.currentStep { model.showWalkOnMap(index) }
-                        dismiss()
-                    } label: {
-                        Label(AppText.text("出發"), systemImage: "location.fill")
-                            .liveFont(.body, weight: .bold).frame(maxWidth: .infinity, minHeight: 52)
-                    }.buttonStyle(MapActionStyle(prominent: true, tint: MapChrome.go)).accessibilityIdentifier("journey-start-navigation")
-                        .disabled(planner.selected.map { !planner.canUse($0) } ?? true)
+                    startButton(prominent: true)
                 }
                 }.smoothChanges(planner.better)
             }

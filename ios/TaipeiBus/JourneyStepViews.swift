@@ -375,7 +375,10 @@ private struct JourneyRideStep: View {
                             let duration = planner.duration(option, at: timeline.date)
                             // 「末班已過」 is about tonight, not about a trip that sets out in the morning.
                             if (duration?.idleSeconds ?? 0) < TripRanking.longWait {
-                                JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: waitOnArrival(duration))
+                                // 「候車約 51 分」 beside 「最晚 05:03 出發」 counted the time still spent at home.
+                                if duration?.waitsAtHome(index) != true {
+                                    JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: waitOnArrival(duration))
+                                }
                                 // Minutes only for the first bus, setting out now: when the rider changes buses is a guess.
                                 if ride.route.mode == .bus {
                                     if index == 0, planner.scheduledDeparture == nil, !planner.started, let walk = option.walks[0].duration {

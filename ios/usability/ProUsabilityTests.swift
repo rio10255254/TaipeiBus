@@ -90,7 +90,7 @@ final class ProUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-close").waitForExistence(timeout:10))
         XCTAssertTrue(firstOption.waitForExistence(timeout:150),"The saved trip must produce a visible route result")
         // The result can appear as the map preview (one start button) or as the option list.
-        let start = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@ OR identifier IN %@", "journey-go-", ["journey-start-navigation", "journey-call-taxi"])).firstMatch
+        let start = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@ OR identifier BEGINSWITH %@ OR identifier IN %@", "journey-go-", "journey-remind-", ["journey-start-navigation", "journey-call-taxi"])).firstMatch
         XCTAssertTrue(start.waitForExistence(timeout:15))
         XCTAssertFalse(button("journey-board").exists)
         capture("pro-shortcut-opens-preview")
