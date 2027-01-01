@@ -49,7 +49,12 @@
 | `VoiceAssistantViews`、`VoiceChatViews`、`VoiceGlow` | 語音：聽到什麼、聊天、發光的按鈕 |
 | `SettingsViews`、`ProViews` | 設定、訂閱 |
 | `InterfaceParts`、`LivePresentation` | 共用的間距、玻璃、字級、按下去的手感 |
-| `NativeBusMap`、`NativeBusLayer` | 地圖，以及地圖裡的 3D 車輛 |
+| `NativeBusMap` | 地圖：建立、更新、每一格畫面 |
+| `NativeBusMap+Appearance`、`+Contents` | 地圖長什麼樣子；現在上面有哪些列車、站牌、YouBike |
+| `NativeBusMap+Camera`、`+Touch` | 鏡頭看哪裡；手指點到的是什麼 |
+| `NativeBusMap+Checks` | 測試要讀的地圖狀態，正式版沒有 |
+| `MapPlaces` | 地圖上的店家、景點：顯示哪些、顯示多少 |
+| `NativeBusLayer` | 地圖裡的 3D 車輛 |
 
 ### 狀態的檔案照「什麼時候用到」分
 
