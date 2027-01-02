@@ -3,6 +3,21 @@ import XCTest
 
 final class ServiceTimingTests: XCTestCase {
     private func date(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+    func testTheBusAfterAMissedOneDrawsNearByDegrees() throws {
+        // The announced bus is gone before the rider is there; they set out a little later each time.
+        let service = BusDayService(headway: try XCTUnwrap(BusHeadway(published: "1018")))
+        func wait(_ ready: Double) -> BoardingWait { BoardingTime.wait(official: 300, readyAt: ready, buffer: 60, service: service) }
+        XCTAssertEqual(wait(360).seconds, 780, accuracy: 15, "With time in hand it is the announced bus and one headway")
+        var last = wait(360)
+        for ready in stride(from: 370.0, through: 2_400, by: 10) {
+            let now = wait(ready)
+            XCTAssertLessThan(abs(now.seconds - last.seconds), 25, "Ten seconds later, at \(ready) s")
+            XCTAssertLessThanOrEqual(now.lowerSeconds, now.seconds); XCTAssertGreaterThanOrEqual(now.upperSeconds, now.seconds)
+            XCTAssertEqual(now.evidence, .headway); XCTAssertTrue(now.missedNext)
+            last = now
+        }
+        XCTAssertGreaterThan(wait(1_070).seconds, 300, "A bus expected within a minute of the rider is not counted on")
+    }
     func testPublishedHeadwayEncodingAndHolidayCalendar() throws {
         let headway = try XCTUnwrap(BusHeadway(published: "0710"))
         XCTAssertEqual(headway.lowerSeconds, 420); XCTAssertEqual(headway.upperSeconds, 600)
@@ -26,8 +41,8 @@ final class ServiceTimingTests: XCTestCase {
         let service = BusDayService(headway: try XCTUnwrap(BusHeadway(published: "1020")))
         let result = BoardingTime.wait(official: 120, readyAt: 420, buffer: 60, service: service)
         XCTAssertTrue(result.missedNext); XCTAssertEqual(result.evidence, .headway)
-        XCTAssertEqual(result.seconds, 600)
-        XCTAssertEqual(result.lowerSeconds, 300); XCTAssertEqual(result.upperSeconds, 900)
+        XCTAssertEqual(result.seconds, 600, accuracy: 15)
+        XCTAssertEqual(result.lowerSeconds, 300, accuracy: 15); XCTAssertEqual(result.upperSeconds, 900, accuracy: 15)
         XCTAssertTrue(result.label.contains("約"))
     }
     func testNoBusIsGuessedAfterTheLastOneHasGoneBy() throws {

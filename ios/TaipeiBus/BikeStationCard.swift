@@ -207,9 +207,10 @@ struct BikeStationStop: View {
                     Text(AppText.text(returning ? "還車" : "借車")).liveFont(.caption).foregroundStyle(.secondary)
                     Text(status).liveFont(.caption, weight: .semibold).monospacedDigit().foregroundStyle(tint).liveNumericText(count)
                 }
-                Text(station.localizedName).liveFont(.caption, weight: .medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                // 「仁愛路四段49…」: what tells one of these from the next stands at the end.
+                Text(station.localizedName).liveFont(.caption, weight: .medium).lineLimit(1).minimumScaleFactor(0.9).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Image(systemName: "chevron.right").liveFont(.caption2).foregroundStyle(.secondary)
         }.padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(Color.primary).contentShape(Rectangle())
     }
     private func stop(_ status: String, count: Int?, tint: Color) -> some View {

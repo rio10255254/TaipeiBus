@@ -229,10 +229,9 @@ public enum BoardingTime {
             let first: Double
             if let arrival = official, arrival >= 0 { first = Double(arrival) }
             else { first = ready + max(buffer, headway.midpoint / 2, opening) }
-            let cycles = first < safe ? max(1, Int(ceil((safe - first) / headway.midpoint))) : 0
-            let expected = max(0, first + Double(cycles) * headway.midpoint - ready)
-            let lower = max(buffer, opening, expected - max(60, Double(max(1, cycles)) * (headway.upperSeconds - headway.lowerSeconds) / 2))
-            let upper = max(lower, opening, expected + max(60, Double(max(1, cycles)) * (headway.upperSeconds - headway.lowerSeconds) / 2))
+            let later = first < safe ? laterBus(after: first, headway: headway, from: safe) : (seconds: first, spread: 40)
+            let expected = max(0, later.seconds - ready), around = max(60, later.spread * 1.5)
+            let lower = max(buffer, opening, expected - around), upper = max(lower, opening, expected + around)
             return BoardingWait(seconds: max(expected, lower), lowerSeconds: lower, upperSeconds: upper, evidence: .headway, missedNext: missed)
         }
         // A conservative comparison cost, never a claimed actual departure or an exact arrival clock.
@@ -240,5 +239,27 @@ public enum BoardingTime {
         let fallback = max(official == -1 ? 1_500 : 1_200, opening, buffer)
         return BoardingWait(seconds: fallback, lowerSeconds: max(buffer, opening, 300),
             upperSeconds: max(opening, fallback + 900), evidence: .unknown, missedNext: missed)
+    }
+    /// The bus after one that goes without the rider, known by the headway alone: how long until it is there, and by how much
+    /// that may be out. Headways are not kept to the second, so a bus expected a minute before the rider is at the stop may
+    /// still be caught, and one expected a minute after may not. Counted as if they were, a wait of two minutes became one of
+    /// sixteen from one second to the next, and the best way with it.
+    static func laterBus(after first: Double, headway: BusHeadway, from safe: Double) -> (seconds: Double, spread: Double) {
+        let gap = headway.midpoint, uneven = (headway.upperSeconds - headway.lowerSeconds) / 3
+        let count = max(1, Int(ceil((safe - first) / gap)))
+        var left = 1.0, mean = 0.0, square = 0.0
+        func add(_ share: Double, _ seconds: Double, _ variance: Double) { mean += share * seconds; square += share * (variance + seconds * seconds) }
+        for index in max(1, count - 2)...(count + 4) {
+            let due = first + Double(index) * gap, spread = max(40, uneven * Double(index).squareRoot()), late = (safe - due) / spread
+            guard late < 4 else { continue }
+            let caught = late < -4 ? 1 : 0.5 * erfc(late / 2.0.squareRoot())
+            // Where it is caught, it came on the late side.
+            let side = late < -4 ? 0 : exp(-late * late / 2) / (2 * Double.pi).squareRoot() / caught
+            add(left * caught, due + spread * side, spread * spread * max(0, 1 + late * side - side * side))
+            left *= 1 - caught
+            if left < 0.001 { break }
+        }
+        add(left, first + Double(count + 5) * gap, 0)
+        return (mean, max(0, square - mean * mean).squareRoot())
     }
 }
