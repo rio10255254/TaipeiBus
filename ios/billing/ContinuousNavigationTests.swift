@@ -193,6 +193,8 @@ import XCTest
         XCTAssertEqual(model.planner.walkingProgress?.remainingSeconds ?? -1,remaining,accuracy:0.01)
         XCTAssertEqual(model.planner.currentStep,.walk(0)); model.finishJourney()
     }
+    /// How the card's source begins for a train the rider can reach, in the language the tests run in.
+    private var reachable: String { AppText.text("可搭班次 · %@", "") }
     /// 12:47 on a Saturday: 「即將進站」 stood above a walk of ten minutes to 國父紀念館. Like the bus, the train named is one the rider can reach.
     func testOnTheWayToTheStationTheTrainNamedIsOneTheRiderCanReach() async throws {
         let loaded = await TransitService().offlineMetroMetadata(), metadata = try XCTUnwrap(loaded), model = TransitAppModel()
@@ -210,23 +212,23 @@ import XCTest
         model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: south(600)), to: TravelPlace(name: "終點", address: "", coordinate: leave.coordinate))
         model.planner.begin()
         let unseen = model.boardingInformation(ride, at: date)
-        XCTAssertTrue(unseen.source.hasPrefix("可搭班次"), "Before the phone has found them, they are as far as planned: \(unseen)")
+        XCTAssertTrue(unseen.source.hasPrefix(reachable), "Before the phone has found them, they are as far as planned: \(unseen)")
         XCTAssertGreaterThan(unseen.seconds ?? 0, 590)
         model.planner.stepBegan = date
         XCTAssertTrue(model.planner.walksNext(at: 0, date: date), "Ten minutes on foot: the way there stands out, not 「已上車」")
         model.planner.stepBegan = date.addingTimeInterval(-700)
         XCTAssertFalse(model.planner.walksNext(at: 0, date: date))
-        XCTAssertFalse(model.boardingInformation(ride, at: date).source.hasPrefix("可搭班次"), "Long enough under way to be there")
+        XCTAssertFalse(model.boardingInformation(ride, at: date).source.hasPrefix(reachable), "Long enough under way to be there")
         model.planner.updateWalking(index: 0, coordinate: south(590), accuracy: 5, timestamp: date, now: date)
         XCTAssertTrue(model.planner.stillWalking(at: 0))
         let far = model.boardingInformation(ride, at: date), timing = try XCTUnwrap(model.journeyDuration(option, at: date))
         XCTAssertEqual(try XCTUnwrap(far.seconds), timing.walkingSeconds + (timing.waits.first?.seconds ?? 0), accuracy: 1, "The card and the trip's own clock mean the same train")
         XCTAssertGreaterThan(far.seconds ?? 0, 550)
-        XCTAssertTrue(far.source.hasPrefix("可搭班次"), far.source)
-        XCTAssertEqual(model.planner.walkingStatus(at: 0)?.hasSuffix("10 分到月台"), true, model.planner.walkingStatus(at: 0) ?? "none")
+        XCTAssertTrue(far.source.hasPrefix(reachable), far.source)
+        XCTAssertEqual(model.planner.walkingStatus(at: 0)?.hasSuffix(AppText.text("還有 %@ · %@ 分到月台", "#", 10).components(separatedBy: "#").last ?? "none"), true, model.planner.walkingStatus(at: 0) ?? "none")
         let later = date.addingTimeInterval(450)
         model.planner.updateWalking(index: 0, coordinate: south(30), accuracy: 5, timestamp: later, now: later)
-        XCTAssertFalse(model.boardingInformation(ride, at: later).source.hasPrefix("可搭班次"), "At the station the next train is the one that matters")
+        XCTAssertFalse(model.boardingInformation(ride, at: later).source.hasPrefix(reachable), "At the station the next train is the one that matters")
         XCTAssertFalse(model.planner.walksNext(at: 0, date: later), "There sooner than planned: now boarding is next")
     }
     /// By YouBike to the 板南線: on foot to the bicycle the card named the next train, twenty minutes before the rider was there.
@@ -245,14 +247,19 @@ import XCTest
         var leg = WalkingLeg(from: south(2_500), to: board.coordinate, coordinates: bike.coordinates, distance: bike.totalMeters, duration: 1_030, stationSeconds: 120)
         leg.streetDuration = 910; leg.bike = bike; leg.road = RouteLine(coordinates: bike.coordinates)
         let option = JourneyOption(id: trip.id, trip: trip, walks: [leg, WalkingLeg(from: leave.coordinate, to: leave.coordinate, distance: 0, duration: 0)])
+        // Nobody is sent out by bicycle without a word from the two stations.
+        let docks = Dictionary(uniqueKeysWithValues: ["p", "d"].map { id in
+            (id, BikeDock(stationID: id, rentable: 8, returnable: 8, capacity: 20, active: true, observedAt: Date())) })
+        model.planner.updateBikes(network: BikeNetwork(stations: [bike.pickup, bike.dropoff]), availability: BikeAvailability(docks: docks, receivedAt: Date()))
         model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
         model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: south(2_500)), to: TravelPlace(name: "終點", address: "", coordinate: leave.coordinate))
         model.planner.begin()
+        XCTAssertTrue(model.planner.started)
         XCTAssertEqual(model.planner.legSymbol(at: 0), "bicycle", "Before the first position the line speaks of the whole leg")
         model.planner.updateWalking(index: 0, coordinate: south(2_490), accuracy: 5, timestamp: date, now: date)
         XCTAssertEqual(model.planner.legSymbol(at: 0), "figure.walk", "On foot to the bicycle")
         let far = model.boardingInformation(trip.rides[0], at: date)
-        XCTAssertTrue(far.source.hasPrefix("可搭班次"), far.source)
+        XCTAssertTrue(far.source.hasPrefix(reachable), far.source)
         XCTAssertGreaterThan(far.seconds ?? 0, 950)
         let later = date.addingTimeInterval(400)
         model.planner.updateWalking(index: 0, coordinate: south(1_200), accuracy: 5, timestamp: later, now: later)
