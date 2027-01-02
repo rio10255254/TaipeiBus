@@ -189,8 +189,17 @@ public struct TransitMetadata: Sendable {
     public var journeys: [String: RouteJourney] = [:]
     public var routeCatalog = RouteCatalog()
     public var stationSearch = StationSearchIndex()
+    /// The stops of each route, for routes without a path of their own: looking through every stop of the country for
+    /// them took a millisecond, dozens of times whenever the buses moved. Used while it covers all of `stops`.
+    private var stopsByRoute: [String: [String]] = [:], indexedStops = 0
 
     public init() {}
+    static func byRoute(_ stops: [String: BusStop]) -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        for (id, stop) in stops { result[stop.routeID, default: []].append(id) }
+        return result
+    }
+    mutating func useStopIndex(_ index: [String: [String]]) { stopsByRoute = index; indexedStops = stops.count }
     public func route(_ id: String) -> BusRoute? { routes[id] ?? parents[id] }
     /// The bus that calls at a stop. Taipei's stops name the route all its variants share; where the counties and the
     /// coaches number each variant, a stop names its own.
@@ -214,8 +223,10 @@ public struct TransitMetadata: Sendable {
                 stop.sequence = reference.sequence
                 return stop
             }
-        } else { rows = stops.values.filter { $0.routeID == parent } }
-        return rows.filter { $0.direction == direction }.sorted { $0.sequence < $1.sequence }
+        } else if indexedStops == stops.count { rows = stopsByRoute[parent]?.compactMap { stops[$0] } ?? [] }
+        else { rows = stops.values.filter { $0.routeID == parent } }
+        // Variants count their stops alike: the same order every time.
+        return rows.filter { $0.direction == direction }.sorted { $0.sequence == $1.sequence ? $0.id < $1.id : $0.sequence < $1.sequence }
     }
     public func journey(routeID: String, direction: String) -> RouteJourney? { journeys["\(routeID):\(direction)"] }
     /// Another source's routes and stops, before the catalog is rebuilt. Ids already defined stay as they

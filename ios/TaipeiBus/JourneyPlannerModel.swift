@@ -417,6 +417,15 @@ final class JourneyPlannerModel: ObservableObject {
     var testRejections: [String] = []
     /// Why a planned route is not on offer, for the usability runs.
     var testPool: [String] {
+        // Asked for with every frame of the home screen; timing every route each time kept a slow test machine busy.
+        let key = "\(Int(Date().timeIntervalSince1970 / 5))|\(verifiedPool.count)|\(testRejections.count)"
+        if let known = testPoolMemo, known.key == key { return known.value }
+        let value = poolForTests()
+        testPoolMemo = (key, value)
+        return value
+    }
+    private var testPoolMemo: (key: String, value: [String])?
+    private func poolForTests() -> [String] {
         verifiedPool.map { option in
             option.id + " " + (option.walkIssue ?? unavailableBoarding(option).map { "\($0.route) \($0.status)" } ?? duration(option, at: JourneyDuration.previewDate(Date())).map { String(Int($0.totalSeconds)) } ?? "untimed")
         } + testRejections.map { "rejected " + $0 }

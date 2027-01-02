@@ -128,8 +128,10 @@ public extension TransitMetadata {
         stationSearch = search.value()
     }
     mutating func rebuildRouteCatalog() {
+        let stops = stops, index = SideWork { Self.byRoute(stops) }
         routeCatalog = RouteCatalog(routes: Array(routes.values))
         parents = Dictionary(uniqueKeysWithValues: routeCatalog.groups.map { ($0.id, $0.route) })
+        useStopIndex(index.value())
     }
 
     func variants(routeID: String) -> [BusRoute] {

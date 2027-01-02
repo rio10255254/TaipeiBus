@@ -198,4 +198,40 @@ final class RouteCatalogTests: XCTestCase {
         XCTAssertTrue(metadata.routeCatalog.groups.allSatisfy { !metadata.routeCatalog.search($0.route.name).isEmpty })
         print("Official live catalog: \(expectedParents.count) routes, \(expectedVariants.count) variants, \(metadata.stations.count) stations.")
     }
+    /// A route whose variants have paths of their own but which has none itself, as most of Taipei's.
+    func testTheStopsOfARouteWithoutAPathAreTheSameWithAndWithoutTheIndex() {
+        func stop(_ id: String, _ route: String, _ direction: String, _ sequence: Int) -> BusStop {
+            BusStop(id: id, routeID: route, stationID: id, name: id, direction: direction, sequence: sequence, coordinate: Coordinate(latitude: 25, longitude: 121.5))
+        }
+        var metadata = TransitMetadata()
+        metadata.routes = ["v": BusRoute(id: "v", parentID: "p", name: "1", variantName: "", departure: "", destination: "")]
+        for value in [stop("b", "p", "0", 2), stop("a", "p", "0", 2), stop("c", "p", "0", 1), stop("d", "p", "1", 1), stop("e", "q", "0", 1)] { metadata.stops[value.id] = value }
+        let order = metadata.orderedStops(routeID: "p", direction: "0").map(\.id)
+        XCTAssertEqual(order, ["c", "a", "b"], "Stops counted alike keep one order")
+        metadata.rebuildRouteCatalog()
+        XCTAssertEqual(metadata.orderedStops(routeID: "p", direction: "0").map(\.id), order)
+        XCTAssertEqual(metadata.orderedStops(routeID: "v", direction: "1").map(\.id), ["d"])
+        metadata.stops["f"] = stop("f", "p", "0", 3)
+        XCTAssertEqual(metadata.orderedStops(routeID: "p", direction: "0").map(\.id), order + ["f"], "A stop added since is not overlooked")
+    }
+    /// The few kept around the rider answer as measuring every station would, wherever they walk.
+    func testTheStationsAroundAPointAreTheSameAsMeasuringThemAll() {
+        var metadata = TransitMetadata()
+        for north in -12...12 { for east in -12...12 {
+            let id = "\(north),\(east)"
+            metadata.stations[id] = Station(id: id, name: id, coordinate: Coordinate(latitude: 25.03 + Double(north) * 0.002, longitude: 121.55 + Double(east) * 0.0021), address: "", bearing: "", stopIDs: [])
+        } }
+        var around = StationSurroundings(), walked = Coordinate(latitude: 25.02, longitude: 121.54)
+        for step in 0..<60 {
+            walked = Coordinate(latitude: walked.latitude + 0.0004, longitude: walked.longitude + (step % 3 == 0 ? 0.0009 : -0.0001))
+            for radius in [600.0, 800, 1_200] {
+                let all = metadata.stations.values.filter { $0.coordinate.distance(to: walked) <= radius }
+                    .sorted { let a = $0.coordinate.distance(to: walked), b = $1.coordinate.distance(to: walked); return a == b ? $0.id < $1.id : a < b }
+                XCTAssertEqual(around.stations(within: radius, of: walked, in: metadata).map(\.id), all.map(\.id))
+            }
+        }
+        let other = metadata.adding(TransitMetadata(), id: "x")
+        XCTAssertNotEqual(other.revision, metadata.revision)
+        XCTAssertFalse(around.stations(within: 800, of: walked, in: other).isEmpty)
+    }
 }

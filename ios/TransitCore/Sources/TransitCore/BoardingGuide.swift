@@ -77,6 +77,7 @@ public extension TransitMetadata {
     func routeIDs(serving ride: TransitRide) -> Set<String> {
         let required = ride.stops.map(\.id)
         func serves(_ id: String) -> Bool {
+            if let path = paths[id], !path.isEmpty, !path.contains(where: { $0.stopID == ride.boarding.id }) { return false }
             let stops = orderedStops(routeID: id, direction: ride.direction).map(\.id)
             guard let start = stops.firstIndex(of: ride.boarding.id), start + required.count <= stops.count else { return false }
             return Array(stops[start..<(start + required.count)]) == required

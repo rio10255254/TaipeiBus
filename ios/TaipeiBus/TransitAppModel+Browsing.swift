@@ -27,8 +27,7 @@ extension TransitAppModel {
         focusNearbyStations(around: point); sheetDetent = .height(390)
     }
     func focusNearbyStations(around point: Coordinate) {
-        let nearby = metadata.stations.values.filter { $0.coordinate.distance(to: point) <= 800 }
-            .sorted { $0.coordinate.distance(to: point) < $1.coordinate.distance(to: point) }
+        let nearby = mapSurroundings.stations(within: 800, of: point, in: metadata)
         focusMap(.journey([point] + nearby.prefix(8).map(\.coordinate)))
     }
     /// The catalog with the timetables of the cities around these points, shown on the map as well once read.

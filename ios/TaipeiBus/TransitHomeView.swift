@@ -121,8 +121,7 @@ struct TransitHomeView: View {
     private var bannerOffset: CGFloat { showsBanner ? bannerHeight + 10 : 0 }
     private var nearbyStations: [Station] {
         guard live.display.nearbyStops, !model.cityFleetMode, !hasSelection, let position = location.usableCoordinate, position.isInTaiwan else { return [] }
-        return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 800 }
-            .sorted { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }.prefix(2).map { $0 }
+        return Array(model.riderSurroundings.stations(within: 800, of: position, in: model.metadata).prefix(2))
     }
 
     private func mapBottomInset(_ geometry: GeometryProxy) -> CGFloat {

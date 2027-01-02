@@ -886,6 +886,9 @@ final class TransitAppModel: ObservableObject {
     /// How long each ride still to come takes, as that duration counted it.
     var rideTimesAhead: [String: RidingTimeEstimate] = [:]
 
+    /// The stations near the rider and near the middle of the map, which move apart.
+    var riderSurroundings = StationSurroundings(), mapSurroundings = StationSurroundings()
+
     /// 「也可搭」 of a ride, kept while the timetables stay the same: the views ask every few seconds.
     var companionRides: (revision: UUID, rides: [String: [TransitRide]]) = (UUID(), [:])
 

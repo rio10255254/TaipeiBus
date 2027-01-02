@@ -1266,8 +1266,7 @@ struct VoiceStateBuilder {
 
     private var nearbyStations: [Station] {
         guard let position = model.location.usableCoordinate, position.isInTaiwan else { return [] }
-        return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 600 }
-            .sorted { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }.prefix(3).map { $0 }
+        return Array(model.riderSurroundings.stations(within: 600, of: position, in: model.metadata).prefix(3))
     }
 
     /// The closest station with a stop of this route: the one on screen first, then near the rider.
@@ -1278,8 +1277,7 @@ struct VoiceStateBuilder {
         }
         if let station = model.mapLabelStation, serves(station) { return station }
         guard let position = model.location.usableCoordinate else { return nil }
-        return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 1_200 && serves($0) }
-            .min { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }
+        return model.riderSurroundings.stations(within: 1_200, of: position, in: model.metadata).first(where: serves)
     }
 
     /// The first bus of this route coming to the station on screen.

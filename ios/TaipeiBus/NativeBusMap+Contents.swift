@@ -331,8 +331,7 @@ extension NativeBusMap.Coordinator {
         let stations: [Station]
         if model.stationBrowsing, !model.query.isEmpty { stations = model.stationMapResults }
         else {
-            stations = Array(model.metadata.stations.values.filter { $0.coordinate.distance(to: center) < 1_000 }
-                .sorted { $0.coordinate.distance(to: center) < $1.coordinate.distance(to: center) }.prefix(model.stationBrowsing ? 32 : 18))
+            stations = Array(model.mapSurroundings.stations(within: 1_000, of: center, in: model.metadata).prefix(model.stationBrowsing ? 32 : 18))
         }
         let features = stations.map { station -> MLNPointFeature in
             let feature = MLNPointFeature()
