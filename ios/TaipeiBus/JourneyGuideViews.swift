@@ -648,7 +648,9 @@ private struct WaitingBannerContent: View {
                         .liveNumericText(wait, countsDown: true)
                         .accessibilityIdentifier("boarding-official-arrival")
                     if !boarding.source.isEmpty { Text(boarding.source)
-                        .liveFont(.caption, weight: .semibold).lineLimit(1).minimumScaleFactor(0.75)
+                        // 「Reachable service · Headway estimate」 takes two lines; cut off, it said 「H…」.
+                        .liveFont(.caption, weight: .semibold).lineLimit(live.language == .english ? 2 : 1).minimumScaleFactor(0.75)
+                        .multilineTextAlignment(large ? .leading : .trailing)
                         .foregroundStyle((guide.estimateSeconds ?? -1) >= 0 ? Color(liveHex: "#6EE7A0") : Color.white.opacity(0.72)) }
                 }.frame(width: large ? nil : live.language == .english ? 112 : 98, alignment: large ? .leading : .trailing).tripStageMatch("banner-figure")
             }
