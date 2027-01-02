@@ -248,8 +248,11 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         }
         let option = firstOption
         guard option.waitForExistence(timeout: 10) else { note("a route choice", false); return }
-        let id = String(option.identifier.dropFirst("journey-option-".count))
         option.tap(); settle(2.5); capture("audit-02j-choice-on-map")
+        // With real buses the row may have changed between finding it and touching it: what opened is what counts.
+        let shown = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch
+        guard shown.waitForExistence(timeout: 10) else { note("the chosen route on the map", false); return }
+        let id = String(shown.identifier.dropFirst("journey-steps-".count))
         guard tap(button("journey-steps-" + id), "steps of the chosen route", timeout: 15) else { return }
         settle(2); review("audit-02k-itinerary")
         // Before scrolling: the button sits at the top, and tapping where it scrolled away to reaches the status bar.

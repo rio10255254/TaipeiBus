@@ -22,6 +22,14 @@ public enum SteadyOrder {
         for index in places.indices where places[index] == nil && !fresh.isEmpty { places[index] = fresh.removeFirst() }
         return places.compactMap { $0 } + fresh
     }
+    /// The closed rows weighed beside the open one. The recommendation is always among them, whatever is known of its
+    /// waits: a better route that is announced has to be there to be taken. The others keep their order, those whose
+    /// time is known before those still to be confirmed.
+    public static func beside(_ open: String?, in shown: [String], lead: String?, limit: Int = 2, known: (String) -> Bool) -> [String] {
+        let first = [lead].compactMap { $0 }.filter { $0 != open }
+        let others = shown.filter { $0 != open && $0 != lead }, settled = others.filter(known)
+        return Array((first + settled + others.filter { !settled.contains($0) }).prefix(limit))
+    }
     /// Whether any row is now where another one was: only then can a tap reach the wrong one.
     public static func moved(from shown: [Entry], to next: [Entry]) -> Bool {
         zip(shown, next).contains { $0.id != $1.id }

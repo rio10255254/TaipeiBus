@@ -104,6 +104,10 @@ public struct JourneyDuration: Equatable, Sendable {
     /// A wait before the train does not move the train: only the ones after it leave the arrival open.
     public var unknownWaits: Int { waits.dropFirst(anchorIndex ?? 0).filter { $0.evidence == .unknown }.count }
     public var travelSeconds: Double { walkingSeconds + ridingSeconds }
+    /// A bus counted on earlier has gone since: its wait is open now, or the trip takes minutes longer than it did.
+    public func hasSlipped(since earlier: JourneyDuration, by seconds: Double = 300) -> Bool {
+        unknownWaits > earlier.unknownWaits || totalSeconds > earlier.totalSeconds + seconds
+    }
     /// Waiting at stops and platforms, without the time at home.
     public var waitingOnTheWay: Double { max(0, heldSeconds + waitingSeconds - idleSeconds) }
     /// From `referenceDate` until arriving; what trips are compared by.

@@ -25,4 +25,13 @@ final class SteadyOrderTests: XCTestCase {
         XCTAssertEqual(SteadyOrder.arrange(entries("b1", "a1"), after: []), entries("b1", "a1"))
         XCTAssertTrue(SteadyOrder.arrange([], after: entries("a1")).isEmpty)
     }
+    func testTheRecommendationIsAlwaysBesideTheOpenRoute() {
+        // Seen on the phone: the chosen bus had gone, a route 54 minutes quicker was announced, and no row showed it.
+        let shown = ["chosen", "46 min", "44 min", "better"]
+        XCTAssertEqual(SteadyOrder.beside("chosen", in: shown, lead: "better") { $0 != "better" }, ["better", "46 min"])
+        XCTAssertEqual(SteadyOrder.beside("better", in: shown, lead: "better") { _ in true }, ["chosen", "46 min"])
+        XCTAssertEqual(SteadyOrder.beside("chosen", in: shown, lead: "better") { $0 == "44 min" }, ["better", "44 min"],
+                       "A known time before one still to be confirmed")
+        XCTAssertEqual(SteadyOrder.beside(nil, in: [], lead: nil) { _ in true }, [])
+    }
 }

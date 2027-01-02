@@ -178,6 +178,14 @@ struct BetterRouteAlerts: ViewModifier {
                 do { try await Task.sleep(for: .seconds(6)) } catch { return }
                 planner.finishPromotion(route)
             }
+            // The cards are timed anew every quarter of a minute; the order follows at the same moments.
+            .task {
+                while !Task.isCancelled {
+                    let now = Date().timeIntervalSince1970
+                    do { try await Task.sleep(for: .seconds(15.05 - now.truncatingRemainder(dividingBy: 15))) } catch { return }
+                    planner.passTime()
+                }
+            }
     }
 }
 
@@ -197,21 +205,19 @@ struct JourneyOptionsView: View {
     var startHere: () -> Void = {}
     private var spacious: Bool { dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 }
     /// Until a route is confirmed nothing is selected and the first one fills the card: it is not listed again below.
-    /// A choice whose time is known is worth more than one still to be confirmed.
-    private var comparisons: [JourneyOption] {
-        let shown = planner.selectedID ?? planner.featuredOptions.first?.id, now = Date()
-        // The recommendation is always among them; the others in the order they already stand in.
-        let lead = planner.options.first
-        // A taxi all the way has its own place below the list, unless it is the recommendation.
-        let others = ([lead].compactMap { $0 } + planner.shownOptions.filter { $0.id != lead?.id && !$0.taxiOnly }).filter { $0.id != shown }
-        let known = others.filter { model.journeyDuration($0, at: now)?.uncertainWaits == 0 }
-        return Array((known + others.filter { other in !known.contains { $0.id == other.id } }).prefix(2))
+    /// A taxi all the way has its own place below the list, unless it is the recommendation.
+    private func comparisons(at date: Date) -> [JourneyOption] {
+        let options = Dictionary(planner.options.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return SteadyOrder.beside(planner.selectedID ?? planner.featuredOptions.first?.id, in: planner.shownOptions.filter { !$0.taxiOnly }.map(\.id),
+                                  lead: planner.options.first?.id) { id in
+            options[id].flatMap { model.journeyDuration($0, at: date) }?.unknownWaits == 0
+        }.compactMap { options[$0] }
     }
     /// The route being read, open, and the ones worth weighing against it, closed, in one list whose order
     /// stays the same whichever is open.
-    private var listed: [JourneyOption] {
+    private func listed(at date: Date) -> [JourneyOption] {
         guard let shown = planner.selected ?? planner.featuredOptions.first else { return [] }
-        let ids = Set([shown.id] + comparisons.map(\.id))
+        let ids = Set([shown.id] + comparisons(at: date).map(\.id))
         return planner.shownOptions.filter { ids.contains($0.id) }
     }
     /// When the current search began, so a long wait can be explained instead of only spinning.
@@ -297,7 +303,7 @@ struct JourneyOptionsView: View {
                     }.padding(16).background(Color(uiColor: .tertiarySystemFill), in: live.shape(.panel))
                         .modifier(BetterRouteOutline(active: planner.promoted?.id == option.id, corner: .panel))
                 } else {
-                let rows = listed, open = planner.selectedID ?? rows.first?.id
+                let rows = listed(at: date), open = planner.selectedID ?? rows.first?.id
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, option in
                         if option.id == open {
@@ -318,14 +324,15 @@ struct JourneyOptionsView: View {
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.panel, value: open)
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.panel, value: rows.map(\.id))
                 }
-                if spacious, !comparisons.isEmpty {
-                    VStack(spacing: 8) { ForEach(comparisons) { comparison($0, at: date) } }.padding(.top, 10)
+                if spacious {
+                    let others = comparisons(at: date)
+                    if !others.isEmpty { VStack(spacing: 8) { ForEach(others) { comparison($0, at: date) } }.padding(.top, 10) }
                 }
                 HStack(spacing: 8) {
                     Button(action: expand) {
                         HStack(spacing: 4) {
                             Text(AppText.text("全部路線"))
-                            if planner.options.count > listed.count { Text("\(planner.options.count)").monospacedDigit() }
+                            if planner.options.count > listed(at: date).count { Text("\(planner.options.count)").monospacedDigit() }
                             Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                         }.liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).frame(minHeight: 44).padding(.horizontal, 4).contentShape(Rectangle())
                     }.buttonStyle(PhonePressStyle()).accessibilityElement(children: .combine)
@@ -344,7 +351,7 @@ struct JourneyOptionsView: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
                     }
                     Spacer(minLength: 4)
-                    if planner.checkingWalks { comparing } else if let taxi = waitingTaxi { taxiChip(taxi, at: date) }
+                    if planner.checkingWalks { comparing } else if let taxi = waitingTaxi(at: date) { taxiChip(taxi, at: date) }
                 }.padding(.top, 2)
                 .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.chrome,
                            value: planner.comparisonChanged && !planner.checkingWalks && planner.better == nil)
@@ -375,8 +382,8 @@ struct JourneyOptionsView: View {
         .animation(InterfaceMotion.reduced(systemReduceMotion) ? nil : InterfaceMotion.content, value: awaitingFirst)
     }
     /// The taxi while it is not in the list itself.
-    private var waitingTaxi: JourneyOption? {
-        planner.options.first { $0.taxiOnly }.flatMap { taxi in listed.contains { $0.id == taxi.id } ? nil : taxi }
+    private func waitingTaxi(at date: Date) -> JourneyOption? {
+        planner.options.first { $0.taxiOnly }.flatMap { taxi in listed(at: date).contains { $0.id == taxi.id } ? nil : taxi }
     }
     /// 「🚕 約 18 分 · 約 215 元」: one tap away, and never between the routes.
     private func taxiChip(_ option: JourneyOption, at date: Date) -> some View {

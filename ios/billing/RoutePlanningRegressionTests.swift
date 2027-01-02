@@ -77,6 +77,41 @@ import XCTest
         XCTAssertNil(p.better, "And it is not asked twice")
         XCTAssertEqual(p.selectedID, bus.id)
     }
+    /// The 37 comes in two minutes and then not for half an hour; the 311, a little slower, comes in seven.
+    private func aBusAboutToLeave() throws -> (soon: JourneyOption, later: JourneyOption, planner: JourneyPlannerModel, at: Date) {
+        func every(_ minutes: String, _ option: JourneyOption) throws -> JourneyOption {
+            var ride = try XCTUnwrap(option.rides.first); ride.railService = BusDayService(headway: try XCTUnwrap(BusHeadway(published: minutes)))
+            let trip = TransitTrip(rides: [ride], accessDistance: 0, egressDistance: 0, transferDistance: 0, score: 0, rideSeconds: option.trip!.rideSeconds)
+            return JourneyOption(id: option.id, trip: trip, walks: [WalkingLeg(from: start, to: start, duration: 90), option.walks[1]])
+        }
+        let soon = try every("3030", choice("37", rideSeconds: 1_500)), later = try every("1010", choice("311", rideSeconds: 1_380))
+        let now = JourneyDuration.previewDate(Date()), p = planner([])
+        p.fixtureClock = now
+        p.updateSnapshot(TransitSnapshot(estimates: EstimateFeed(seconds: ["37:37-a": 200, "311:311-a": 510], updatedAt: now)))
+        p.auditLoadChoices([soon, later], from: p.origin!, to: p.destination!)
+        XCTAssertEqual(p.options.map(\.id), [soon.id, later.id])
+        return (soon, later, p, now)
+    }
+    func testTheRecommendationDoesNotWaitForTheNextAnswerOnceItsBusHasGone() throws {
+        let (soon, later, p, now) = try aBusAboutToLeave()
+        p.retainVisiblePreview(); p.passTime()
+        XCTAssertEqual(p.options.first?.id, soon.id, "Nothing has changed yet")
+        p.fixtureClock = now.addingTimeInterval(105); p.passTime()
+        XCTAssertEqual(p.options.first?.id, later.id)
+        XCTAssertEqual(p.optionLabels[later.id], "推薦")
+        XCTAssertEqual(p.selectedID, later.id, "Nobody had chosen the one that has gone")
+        XCTAssertEqual(p.promoted?.id, later.id)
+    }
+    func testAChosenBusThatHasGoneMakesTheOneTurnedDownWorthAnotherLook() throws {
+        let (soon, later, p, now) = try aBusAboutToLeave()
+        // Passed over a moment ago for a bus that came sooner.
+        p.select(soon); p.seenRecommendation = later.id
+        XCTAssertNil(p.better)
+        p.fixtureClock = now.addingTimeInterval(105); p.passTime()
+        XCTAssertEqual(p.selectedID, soon.id, "What the rider chose stays in front of them")
+        XCTAssertEqual(p.better?.id, later.id, "And what is quicker by now says so")
+        XCTAssertTrue(p.shouldAlert(try XCTUnwrap(p.better)))
+    }
     func testARouteThatGainsNothingWorthSayingIsNotAnnounced() async {
         let bus = choice("18", rideSeconds: 2200), other = choice("20", rideSeconds: 2170)
         let p = planner([bus]); p.select(bus)

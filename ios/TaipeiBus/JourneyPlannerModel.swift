@@ -451,6 +451,10 @@ final class JourneyPlannerModel: ObservableObject {
 #endif
     /// What was recommended when the rider chose; picking something else then was deliberate.
     var seenRecommendation: String?
+    /// How long the chosen route took at that time: once its bus has gone, the recommendation is worth another look.
+    var chosenTiming: JourneyDuration?
+    /// How long every listed route took when the list was last put in order.
+    var listedTimings: [String: JourneyDuration] = [:]
     var alertedRoutes = Set<String>()
     @Published var alternativeTransitSeconds: Double?
     var alternativeTransitUpdatedAt = Date.distantPast
@@ -551,8 +555,14 @@ final class JourneyPlannerModel: ObservableObject {
             var orderedIDs = fresh.map(\.id)
             if selectionConfirmed, let selectedID, !orderedIDs.contains(selectedID) { orderedIDs.append(selectedID) }
             let updatedLabels = labels(for: options, recommendedOption: fresh.first, at: date)
-            if orderedIDs != options.map(\.id) || updatedLabels != optionLabels { publishRecommendations() }
+            if orderedIDs != options.map(\.id) || updatedLabels != optionLabels || anySlipped(at: date) { publishRecommendations() }
         }
+    }
+    /// A bus that leaves changes a trip without any news from the feeds. The card says so within seconds, so
+    /// 「推薦」 and the order must not wait for the next answer.
+    func passTime() {
+        guard !started, !planning, !checkingWalks, !verifiedPool.isEmpty, anySlipped(at: JourneyDuration.previewDate(Date())) else { return }
+        publishRecommendations()
     }
     func updateSettings(_ settings: LiveSettings) {
         durationCache.removeAll(keepingCapacity: true); departuresCache.removeAll(keepingCapacity: true); preferences = settings.planning

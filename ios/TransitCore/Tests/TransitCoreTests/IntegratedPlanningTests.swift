@@ -18,6 +18,23 @@ final class IntegratedPlanningTests: XCTestCase {
         XCTAssertTrue(JourneyChoiceRanking.recommended([choices[2], choice("12>37", 1_500, walk: 20, transfers: 1, corridor: "e>c|c>d", ending: "37:0:d")]).contains("12>37"))
         XCTAssertTrue(JourneyChoiceRanking.recommended([choice("37", 1_900, walk: 900, corridor: "c>d", ending: "37:0:d"), choices[3]]).contains("12>37"))
     }
+    /// 10:22 on a Saturday: 311 and 37 to the same metro station, 45 seconds apart, took turns at being recommended three times in half a minute.
+    func testTwoWaysAsQuickDoNotTakeTurnsAtBeingRecommended() {
+        func choice(_ id: String, _ elapsed: Double, rentals: Int = 0, corridor: String? = "a>b|BR:c>d") -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: elapsed, walking: 720, waiting: 280, transfers: 1, rentals: rentals, unknownWaits: 0, corridor: corridor)
+        }
+        let shown = choice("311", 2_517), next = choice("37", 2_472)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([shown, next]), ["37"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([shown, next], listed: ["311"]), ["311"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([shown, next], listed: ["37"]), ["37"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("311", 2_600), next], listed: ["311"]), ["37"], "Two minutes are worth a change")
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("37", 5_700), shown], listed: ["37"]), ["311"], "And a bus that has gone holds nothing")
+        // A bicycle around the five minutes it has to save.
+        let plain = choice("plain", 2_500), quick = choice("bike", 2_180, rentals: 1, corridor: nil)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([plain, quick]).first, "bike")
+        XCTAssertEqual(JourneyChoiceRanking.recommended([plain, quick], listed: ["plain", "bike"]).first, "plain")
+        XCTAssertEqual(JourneyChoiceRanking.recommended([plain, choice("bike", 2_220, rentals: 1, corridor: nil)], listed: ["bike", "plain"]).first, "bike")
+    }
     /// From 30 December to 1 January a bicycle to the same station was taken for the same way there, and left out of the list.
     func testABicycleToTheSameStationIsAChoiceOfItsOwn() {
         func choice(_ id: String, _ elapsed: Double, walk: Double, rentals: Int) -> JourneyChoice {

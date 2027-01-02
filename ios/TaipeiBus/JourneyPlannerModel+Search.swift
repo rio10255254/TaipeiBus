@@ -89,7 +89,7 @@ extension JourneyPlannerModel {
         defer { onNavigationChange?() }
         durationCache.removeAll(keepingCapacity: true); departuresCache.removeAll(keepingCapacity: true)
         lastMetadata = metadata; selectionConfirmed = false; selectionChosen = false
-        seenRecommendation = nil; alertedRoutes = []
+        seenRecommendation = nil; chosenTiming = nil; listedTimings = [:]; alertedRoutes = []
         cancelRequests()
         hadTemporaryStreetFailure = false
         JourneyDiagnostics.shared.record("plan_start")
@@ -306,6 +306,7 @@ extension JourneyPlannerModel {
             seenRecommendation = checkingWalks ? nil : options.first?.id
             better = nil
         }
+        chosenTiming = duration(current, at: JourneyDuration.previewDate(Date()))
         promoted = nil
         comparisonChanged = current.id != options.first?.id
         guard selectedID != current.id else { return }

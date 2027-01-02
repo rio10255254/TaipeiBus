@@ -68,4 +68,13 @@ final class JourneyDurationAndLocationTests: XCTestCase {
         motion.update(coordinate: first, heading: 90, elapsed: 0.016, reduceMotion: true)
         XCTAssertEqual(motion.coordinate, first); XCTAssertEqual(motion.heading, 90)
     }
+    func testATripSlipsWhenTheBusItCountedOnHasGone() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        func timing(_ arrival: Int?) -> JourneyDuration { JourneyDuration(riding: [600], walking: [60, 60], arrivals: [arrival], at: date) }
+        XCTAssertFalse(timing(300).hasSlipped(since: timing(300)))
+        XCTAssertFalse(timing(480).hasSlipped(since: timing(300)), "Traffic moves every time by a few minutes")
+        XCTAssertTrue(timing(900).hasSlipped(since: timing(300)))
+        XCTAssertTrue(timing(nil).hasSlipped(since: timing(300)), "An open wait where there was a bus")
+        XCTAssertFalse(timing(300).hasSlipped(since: timing(nil)))
+    }
 }

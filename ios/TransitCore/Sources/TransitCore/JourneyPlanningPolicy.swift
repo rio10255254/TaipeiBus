@@ -203,10 +203,12 @@ public enum JourneyChoiceRanking {
     public static let taxiSaving = 2_700.0
     /// Taxis are ranked after everything else: they win nearly every comparison of time, walking and transfers, so
     /// among the others they would push out what most riders look for.
-    public static func recommended(_ choices: [JourneyChoice]) -> [String] {
+    /// `listed` are the routes on the screen, the recommended one first: with every answer from the buses a few seconds
+    /// change, and two ways as quick as each other are not to take turns at being recommended.
+    public static func recommended(_ choices: [JourneyChoice], listed: [String] = []) -> [String] {
         let taxis = choices.filter { $0.hailed && $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }
             .sorted { ($0.score, $0.elapsed, $0.id) < ($1.score, $1.elapsed, $1.id) }
-        var result = transit(choices.filter { !$0.hailed })
+        var result = transit(choices.filter { !$0.hailed }, listed: listed)
         guard let taxi = taxis.first else { return result }
         guard let best = choices.first(where: { $0.id == result.first }) else { return taxis.map(\.id) }
         if taxi.score < best.score, taxi.elapsed <= best.elapsed - taxiSaving {
@@ -219,12 +221,15 @@ public enum JourneyChoiceRanking {
     }
     /// How long a route may take to be listed beside one of `fastest` seconds.
     public static func longest(beside fastest: Double) -> Double { fastest + max(900, fastest * 0.3) }
+    /// What another route has to spare before it takes the place of one already shown.
+    static let steady = 90.0
     /// Walks this close to each other are equally short to whoever walks them.
     static let sameWalk = 180.0
     /// What the same lines taken between other stops have to spare, in time or on foot, to be listed again.
     static let worthAnother = 300.0
     /// Preserve meaningful time/effort/reliability tradeoffs across every travel mode.
-    private static func transit(_ choices: [JourneyChoice]) -> [String] {
+    private static func transit(_ choices: [JourneyChoice], listed: [String]) -> [String] {
+        func held(_ choice: JourneyChoice) -> Double { listed.contains(choice.id) ? steady : 0 }
         // One more bus has to be worth the change: it does not stand beside a simpler trip that takes no longer and asks for a
         // few minutes more on foot. Least of all does riding a stop or two first only to meet the very bus of the simpler trip.
         let ordered = choices.filter { a in
@@ -234,7 +239,8 @@ public enum JourneyChoiceRanking {
                     b.elapsed <= a.elapsed + (same ? 60 : 0) && b.walking <= a.walking + (same ? 360 : 240)
             }
         }.filter { $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }.sorted {
-            if $0.score != $1.score { return $0.score < $1.score }
+            let first = $0.score - held($0), second = $1.score - held($1)
+            if first != second { return first < second }
             if $0.elapsed != $1.elapsed { return $0.elapsed < $1.elapsed }
             return $0.id < $1.id
         }
@@ -247,7 +253,7 @@ public enum JourneyChoiceRanking {
         // stays in the list, labelled with what it gains and costs.
         if best.rentals > 0, let plain = ordered.first(where: { $0.rentals == 0 && $0.transitLed }),
            plain.elapsed + unknownWaitAllowance * Double(max(0, plain.unknownWaits - best.unknownWaits)) - best.elapsed
-               < max(rentalSaving, plain.elapsed * 0.1),
+               < max(rentalSaving, plain.elapsed * 0.1) + (listed.first == plain.id ? steady : listed.first == best.id ? -steady : 0),
            plain.walking <= best.walking + rentalWalkAllowance {
             best = plain
         }
@@ -256,7 +262,7 @@ public enum JourneyChoiceRanking {
                 b.id != a.id && b.elapsed <= a.elapsed && b.walking <= a.walking && b.transfers <= a.transfers &&
                 b.rentals <= a.rentals && b.unknownWaits <= a.unknownWaits && b.supplyRisk <= a.supplyRisk && b.expense <= a.expense &&
                 (!b.drives || a.drives) &&
-                (b.elapsed < a.elapsed - 30 || b.walking < a.walking - 30 || b.transfers < a.transfers ||
+                (b.elapsed < a.elapsed - max(30, held(a)) || b.walking < a.walking - 30 || b.transfers < a.transfers ||
                  b.rentals < a.rentals || b.unknownWaits < a.unknownWaits || b.supplyRisk < a.supplyRisk - 30)
             }
         }

@@ -11,6 +11,17 @@ extension JourneyPlannerModel {
     /// True once for each route, so two close routes trading places do not keep tapping the rider.
     func shouldAlert(_ route: BetterRoute) -> Bool { alertedRoutes.insert(route.id).inserted }
     func finishPromotion(_ route: BetterRoute) { if promoted == route { promoted = nil } }
+    /// Nil for a route that cannot be taken any more.
+    private func standing(_ option: JourneyOption, at date: Date) -> JourneyDuration? {
+        unavailableBoarding(option, at: date) == nil ? duration(option, at: date) : nil
+    }
+    /// Whether a listed route has lost the bus or train it was ranked by.
+    func anySlipped(at date: Date) -> Bool {
+        options.contains { option in
+            guard let then = listedTimings[option.id] else { return false }
+            return standing(option, at: date)?.hasSlipped(since: then) ?? true
+        }
+    }
     private func measured(_ option: JourneyOption, at date: Date) -> JourneyChoice? {
         guard let timing = duration(option, at: date) else { return nil }
         return JourneyChoice(id: option.id, group: option.taxiOnly ? "taxi" : "", elapsed: timing.totalSeconds,
@@ -31,6 +42,10 @@ extension JourneyPlannerModel {
 #if DEBUG
             promotions.append(["from": replaced.id, "to": promoted?.id ?? "", "gain": promoted?.gain ?? ""])
 #endif
+        }
+        // Passing a route over for one a minute slower is no answer once that one's bus has gone.
+        if let best, best.id == seenRecommendation, let selected, let then = chosenTiming, let now = duration(selected, at: date), now.hasSlipped(since: then) {
+            seenRecommendation = nil; alertedRoutes.remove(best.id)
         }
         var found: BetterRoute?
         if !started, comparisonChanged, !checkingWalks, best?.id != seenRecommendation, let selected { found = news(over: selected) }
@@ -194,7 +209,9 @@ extension JourneyPlannerModel {
                 lines: option.trip?.linesID.map { $0 + "|bikes:" + legs }, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })
-        var ranked = JourneyChoiceRanking.recommended(metrics).compactMap { byID[$0] }
+        // The verdict of a search is strict; after it, what is shown stays until another way is really quicker.
+        let listed = planning || checkingWalks || awaitingVerdict ? [] : options.map(\.id)
+        var ranked = JourneyChoiceRanking.recommended(metrics, listed: listed).compactMap { byID[$0] }
         if !constraints.isEmpty {
             let kept = ranked.filter(constraints.allows)
             let unmet = kept.isEmpty && !ranked.isEmpty && !planning && !checkingWalks
@@ -291,6 +308,7 @@ extension JourneyPlannerModel {
         if !readingAll, !selectionConfirmed || settled && !selectionChosen { ranksNext = true }
         // By transit only: a taxi that leads at night says nothing about the metro.
         morningLeads = (result.first { !$0.taxiOnly } ?? result.first).flatMap { duration($0, at: date) }.map(\.overnight) ?? false
+        listedTimings = Dictionary(result.compactMap { option in standing(option, at: date).map { (option.id, $0) } }, uniquingKeysWith: { first, _ in first })
         options = result; optionLabels = labels(for: result, recommendedOption: ranked.first, at: date)
         let comparisons = result.compactMap { measured($0, at: date) }
         // The recommendation says why it leads; every other route says what it gains and what it
