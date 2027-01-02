@@ -842,7 +842,7 @@ final class VoiceConversation: ObservableObject {
         guard let timing = model.journeyDuration(option, at: now), timing.unknownWaits == 0 else {
             return phrase("到「%@」的路線好了，候車時間要看當天班次，請看畫面。", name)
         }
-        let arrival = VoiceClock.label(timing.referenceDate.addingTimeInterval(timing.totalSeconds), now: now)
+        let arrival = VoiceClock.label(timing.arrival, now: now)
         // The car is called by hand, on the screen: nothing said aloud spends money.
         if option.taxiOnly, let fare = option.taxiFare(at: planner.clock(now)) {
             return phrase("到「%@」坐計程車%@，車資約 %@ 元，按畫面上的按鈕就能叫車。", name, timing.comparisonLabel, String(fare))
@@ -1166,7 +1166,7 @@ struct VoiceStateBuilder {
                     items.append(("第 \(index + 1) 個方案的全程時間", timing.comparisonLabel))
                     // One time with its day, as it is said, rather than the screen's range.
                     let arrival = timing.unknownWaits > 0 ? timing.arrivalClockLabel
-                        : VoiceClock.label(timing.referenceDate.addingTimeInterval(timing.totalSeconds), now: now)
+                        : VoiceClock.label(timing.arrival, now: now)
                     items.append(("第 \(index + 1) 個方案的抵達時間", arrival))
                 }
                 // Official fares for the rider's ticket type or TPASS, after the metro↔bus transfer discount.

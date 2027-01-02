@@ -92,7 +92,7 @@ extension TransitAppModel {
     func remind(_ option: JourneyOption, leaving leave: Date) async -> Bool {
         guard let destination = planner.destination, let fires = DepartureNotice.fires(leave: leave, now: Date()) else { return true }
         let timing = journeyDuration(option, at: Date())
-        let arrival = timing.flatMap { $0.unknownWaits > 0 ? nil : $0.referenceDate.addingTimeInterval($0.totalSeconds) }
+        let arrival = timing.flatMap { $0.unknownWaits > 0 ? nil : $0.arrival }
         let set = await departures.set(DepartureReminder(optionID: option.id, destination: destination, origin: planner.usingLocation ? nil : planner.origin,
                                                          leave: leave, fires: fires, arrival: arrival, line: option.rides.first?.route.localizedName))
         // The alighting reminder asks the same permission.

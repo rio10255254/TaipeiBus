@@ -115,6 +115,13 @@ public struct JourneyDuration: Equatable, Sendable {
     /// From setting out until arriving: what a rider calls the length of the trip. A train tomorrow morning does not
     /// make it ten hours long.
     public var tripSeconds: Double { max(0, totalSeconds - idleSeconds) }
+    /// The minute of arriving, as a rider works it out from what stands beside it: 「12:00 出發、約 43 分鐘」 is 12:43,
+    /// where cutting the seconds off the exact moment said 12:42.
+    public var arrival: Date { arrival(after: totalSeconds) }
+    private func arrival(after seconds: Double) -> Date {
+        let leaving = floor((referenceDate.timeIntervalSince1970 + idleSeconds) / 60) * 60
+        return Date(timeIntervalSince1970: leaving + Double(minutes(seconds - idleSeconds)) * 60)
+    }
     public var label: String {
         summaryLabel()
     }
@@ -133,9 +140,9 @@ public struct JourneyDuration: Equatable, Sendable {
     public var arrivalClockLabel: String {
         if unknownWaits > 0 { return AppText.text("抵達待確認") }
         if latestTotalSeconds - earliestTotalSeconds >= 120 {
-            return clock(referenceDate.addingTimeInterval(earliestTotalSeconds)) + "–" + clock(referenceDate.addingTimeInterval(latestTotalSeconds))
+            return clock(referenceDate.addingTimeInterval(earliestTotalSeconds)) + "–" + clock(arrival(after: latestTotalSeconds))
         }
-        return clock(referenceDate.addingTimeInterval(totalSeconds))
+        return clock(arrival)
     }
     public var ridingSourceLabel: String {
         RidingTimeEstimate(seconds: ridingSeconds, evidence: ridingEvidence, observedVehicles: 0).sourceLabel
@@ -177,15 +184,15 @@ public struct JourneyDuration: Equatable, Sendable {
     public var arrivalLabel: String {
         if unknownWaits > 0 { return AppText.text("抵達待確認") }
         if latestTotalSeconds - earliestTotalSeconds >= 120 {
-            return joined(AppText.text("約 %@–%@ 抵達", clock(referenceDate.addingTimeInterval(earliestTotalSeconds)), clock(referenceDate.addingTimeInterval(latestTotalSeconds))))
+            return joined(AppText.text("約 %@–%@ 抵達", clock(referenceDate.addingTimeInterval(earliestTotalSeconds)), clock(arrival(after: latestTotalSeconds))))
         }
-        return joined(AppText.text("約 %@ 抵達", clock(referenceDate.addingTimeInterval(totalSeconds))))
+        return joined(AppText.text("約 %@ 抵達", clock(arrival)))
     }
     /// The central estimate is the first thing to read; detailed bounds remain
     /// available in the journey's timing explanation.
     public var expectedArrivalLabel: String {
         if unknownWaits > 0 { return arrivalLabel }
-        return joined(AppText.text("約 %@ 抵達", clock(referenceDate.addingTimeInterval(totalSeconds))))
+        return joined(AppText.text("約 %@ 抵達", clock(arrival)))
     }
     public var expectedWaitingLabel: String {
         guard !waits.isEmpty, unknownWaits == 0 else { return waitingLabel }
@@ -208,11 +215,14 @@ public struct JourneyDuration: Equatable, Sendable {
         public let board: Double
         public let alight: Double
     }
+    /// The Taipei clock time of `arrival`.
+    public var arrivalClock: String { clock(arrival) }
     /// A Taipei clock time `seconds` after `referenceDate`.
     public func clockLabel(after seconds: Double) -> String { clock(referenceDate.addingTimeInterval(seconds)) }
     /// 「約明天 00:31 抵達」: no gap between two words.
     private func joined(_ text: String) -> String { text.replacingOccurrences(of: "約 明", with: "約明") }
-    private func minutes(_ seconds: Double) -> Int { max(seconds > 0 ? 1 : 0, Int(ceil(max(0, seconds) / 60))) }
+    /// Started minutes count, but not a hair's breadth of one that adding up seconds leaves behind.
+    private func minutes(_ seconds: Double) -> Int { max(seconds > 0 ? 1 : 0, Int(ceil(max(0, seconds) / 60 - 0.001))) }
     private func clock(_ date: Date) -> String {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh_TW"); formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = formatter.timeZone!

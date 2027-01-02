@@ -61,7 +61,7 @@ struct JourneyItineraryView: View {
                             }
                         }
                         TripStop(name: planner.destination?.localizedName ?? AppText.text("目的地"), chinese: planner.destination?.name,
-                                 clock: duration.flatMap { $0.unknownWaits > 0 ? nil : AppText.text("約 %@", $0.clockLabel(after: $0.totalSeconds)) },
+                                 clock: duration.flatMap { $0.unknownWaits > 0 ? nil : AppText.text("約 %@", $0.arrivalClock) },
                                  mark: .end, above: .walk, below: .none,
                                  spoken: AppText.text("抵達") + " " + (planner.destination?.localizedName ?? AppText.text("目的地")))
                     }

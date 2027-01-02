@@ -701,7 +701,7 @@ struct JourneyOptionsView: View {
                     .accessibilityIdentifier("journey-recommendation-reason")
             }
             if live.language == .english, let first = option.rides.first, let last = option.rides.last {
-                Text(first.boarding.name + " → " + last.alighting.name).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(spacious ? nil : 1)
+                Text(first.boarding.localizedName + " → " + last.alighting.localizedName).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(spacious ? nil : 1)
             }
             if let unavailable = planner.unavailableBoarding(option) {
                 Text(unavailable.route + " · " + (unavailable.status == JourneyPlannerModel.missedTrainStatus ? AppText.text("來不及搭了") : EstimateFeed.label(unavailable.status))).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)

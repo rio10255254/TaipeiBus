@@ -117,4 +117,17 @@ final class ServiceTimingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(timing.upperTotalSeconds, timing.totalSeconds)
         XCTAssertTrue(timing.arrivalLabel.contains("–"))
     }
+    /// 「明天 12:00 出發、約 43 分鐘、約 12:42 抵達」 did not add up.
+    func testTheArrivalIsTheMinuteTheRiderWorksOut() {
+        let planned = JourneyDuration(riding: [1_218], walking: [180, 120], arrivals: [1_200], at: date("2026-10-04T04:00:00Z"))
+        XCTAssertEqual(planned.totalSeconds, 2_538)
+        XCTAssertEqual(planned.conciseLabel, "約 43 分鐘"); XCTAssertEqual(planned.expectedArrivalLabel, "約 12:43 抵達")
+        XCTAssertEqual(planned.arrivalClock, "12:43")
+        for second in stride(from: 0, to: 60, by: 7) {
+            let now = JourneyDuration(riding: [1_218], walking: [180, 120], arrivals: [1_200], at: date("2026-10-04T04:10:00Z").addingTimeInterval(Double(second)))
+            XCTAssertEqual(now.arrivalClock, "12:53", "The phone's clock reads 12:10 all that minute")
+        }
+        let whole = JourneyDuration(riding: [1_200], walking: [180, 120], arrivals: [1_200], at: date("2026-10-04T04:00:00Z"))
+        XCTAssertEqual(whole.conciseLabel, "約 42 分鐘"); XCTAssertEqual(whole.arrivalClock, "12:42")
+    }
 }

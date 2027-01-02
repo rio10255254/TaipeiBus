@@ -377,7 +377,7 @@ final class JourneyPlannerModel: ObservableObject {
     /// When the shown route is expected to arrive, from the planned departure.
     var expectedArrival: Date? {
         guard let option = selected ?? options.first, let timing = duration(option, at: Date()) else { return nil }
-        return timing.referenceDate.addingTimeInterval(timing.totalSeconds)
+        return timing.arrival
     }
     var preferences = LiveSettings.Planning()
     var lastMetadata: TransitMetadata?
