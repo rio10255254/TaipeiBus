@@ -126,8 +126,30 @@ jobs:
         with:
           name: street-probe
           path: ${{ runner.temp }}/street-probe.log
+  # What decides which routes are listed is checked with every push that touches it: a bicycle to the same
+  # station once stayed out of the list for three days because these checks were only run by hand.
+  planning_changed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      value: ${{ steps.look.outputs.value }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          AFTER: ${{ github.event.pull_request.head.sha }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[].filename') || files=unknown
+          echo "$files"
+          if grep -qE '^unknown$|^ios/TransitCore/Sources/|^ios/billing/|^ios/TaipeiBus/(JourneyPlannerModel|TransitAppModel|TransitService|DepartureReminder)' <<< "$files"; then value=true; else value=false; fi
+          echo "value=$value" >> "$GITHUB_OUTPUT"
   bike_behavior:
-    if: github.event_name == 'workflow_dispatch' && inputs.billing_tests && (inputs.usability_scope == 'youbike' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'planning-engine' || inputs.usability_scope == 'route-reliability' || inputs.usability_scope == 'navigation-readiness')
+    needs: planning_changed
+    if: ${{ !cancelled() && (needs.planning_changed.outputs.value == 'true' || (github.event_name == 'workflow_dispatch' && inputs.billing_tests && (inputs.usability_scope == 'youbike' || inputs.usability_scope == 'mixed-route-menu' || inputs.usability_scope == 'planning-engine' || inputs.usability_scope == 'route-reliability' || inputs.usability_scope == 'navigation-readiness'))) }}
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -146,7 +168,8 @@ jobs:
           if [ '${{ inputs.usability_scope }}' = 'route-reliability' ] && [ '${{ inputs.native_suite }}' != 'navigation' ]; then
             selection+=('SWIFT_OPTIMIZATION_LEVEL=-O' 'SWIFT_COMPILATION_MODE=wholemodule')
           fi
-          if [ '${{ inputs.native_suite }}' = 'features' ] || [ '${{ inputs.native_suite }}' = 'memory' ] || [ '${{ inputs.native_suite }}' = 'races' ]; then
+          # With a push, the same as 'features': the live walking suite is asked for by hand.
+          if [ '${{ github.event_name }}' = 'pull_request' ] || [ '${{ inputs.native_suite }}' = 'features' ] || [ '${{ inputs.native_suite }}' = 'memory' ] || [ '${{ inputs.native_suite }}' = 'races' ]; then
             selection+=('-skip-testing:TaipeiBusBillingTests/RouteReliabilityTests')
           fi
           if [ '${{ inputs.native_suite }}' = 'memory' ]; then selection+=('-enableAddressSanitizer' 'YES'); fi

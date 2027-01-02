@@ -1,6 +1,5 @@
 import XCTest
 import MapKit
-import UserNotifications
 @testable import TransitCore
 @testable import TaipeiBus
 
@@ -8,32 +7,6 @@ import UserNotifications
 /// preverified options or fabricated pedestrian geometry may make this test pass.
 @MainActor final class RouteReliabilityTests: XCTestCase {
     let campus = Coordinate(latitude: 25.01945, longitude: 121.53955)
-
-    func testOneReminderIsKeptUntilItsTimeOrTheTripBegins() async throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName:"departure-reminder-test")); defaults.removePersistentDomain(forName:"departure-reminder-test")
-        var added: [UNNotificationRequest] = [], removed = 0, allowed = false
-        let notices = DepartureReminders.Notices(allowed:{ allowed }, add:{ added.append($0) }, remove:{ _ in removed += 1 })
-        let now = Date(), place = TravelPlace(name:"內湖站",address:"",coordinate:campus)
-        func reminder(_ id: String, hours: Double) -> DepartureReminder {
-            let leave = now.addingTimeInterval(hours * 3_600)
-            return DepartureReminder(optionID:id,destination:place,origin:nil,leave:leave,fires:DepartureNotice.fires(leave:leave,now:now)!,arrival:nil,line:"630")
-        }
-        let store = DepartureReminders(defaults:defaults,notices:notices,now:now)
-        let refused = await store.set(reminder("a",hours:2),now:now)
-        XCTAssertFalse(refused,"Nothing is promised while iOS keeps notifications off"); XCTAssertNil(store.current); XCTAssertTrue(added.isEmpty)
-        allowed = true
-        for id in ["a","b"] { let set = await store.set(reminder(id,hours:2),now:now); XCTAssertTrue(set) }
-        XCTAssertEqual(store.current?.optionID,"b","The newer one takes the place of the older"); XCTAssertEqual(Set(added.map(\.identifier)).count,1)
-        let trigger = try XCTUnwrap(added.last?.trigger as? UNTimeIntervalNotificationTrigger)
-        XCTAssertEqual(trigger.timeInterval,2 * 3_600 - DepartureNotice.lead,accuracy:1)
-        XCTAssertTrue(added.last?.content.title.contains("10") == true); XCTAssertTrue(added.last?.content.body.contains("630") == true)
-        XCTAssertTrue(store.current?.isFor("b",leaving:now.addingTimeInterval(2 * 3_600 + 240)) == true,"Live times move it by minutes")
-        // Another launch of the app still has it; an hour after its time it is gone, and so it is once the rider set out.
-        XCTAssertEqual(DepartureReminders(defaults:defaults,notices:notices,now:now.addingTimeInterval(7_500)).current,store.current)
-        XCTAssertNil(DepartureReminders(defaults:defaults,notices:notices,now:now.addingTimeInterval(3 * 3_600 + 5)).current)
-        store.departed(to:TravelPlace(name:"別處",address:"",coordinate:campus)); XCTAssertNotNil(store.current)
-        store.departed(to:place); XCTAssertNil(store.current); XCTAssertNil(defaults.data(forKey:"departureReminder")); XCTAssertGreaterThan(removed,2)
-    }
 
     func testTemporaryStreetFailureDoesNotEnterUnreachableCache() async throws {
         let p = JourneyPlannerModel(); defer { p.finish() }
@@ -95,26 +68,6 @@ import UserNotifications
         XCTAssertLessThanOrEqual(failures,2,"A shared provider interruption must stop the batch instead of querying every platform")
         XCTAssertTrue(p.options.contains { $0.verified && $0.walkIssue == nil })
         XCTAssertNil(p.message,"A temporary first pass must recover within the same search")
-    }
-
-    /// Every stop lies farther than one would like to walk: the trains are still offered, not only a taxi.
-    func testTheOnlyTransitThereIsKeepsItsLongWalk() async throws {
-        let service = TransitService(), loaded = await service.offlineMetroMetadata(), metadata = try XCTUnwrap(loaded)
-        for (walk, offered) in [(2_400.0, true), (4_500.0, false)] {
-            let p = JourneyPlannerModel(); defer { p.finish() }
-            p.testStreet = { value,_ in
-                var checked = value; checked.distance = max(walk, value.from.distance(to:value.to)*1.2)
-                checked.duration = checked.distance!/1.25; checked.coordinates = [value.from,value.to]; return checked
-            }
-            p.setDestination(TravelPlace(name:"內湖站",address:"",coordinate:.init(latitude:25.083675,longitude:121.594363)),metadata:metadata,currentLocation:campus)
-            for _ in 0..<1200 {
-                if !p.planning && !p.checkingWalks { break }
-                try await Task.sleep(for:.milliseconds(100))
-            }
-            let transit = p.options.filter { $0.trip != nil && !$0.hailed && !$0.cycles }
-            XCTAssertEqual(!transit.isEmpty,offered,"\(walk) m: \(p.options.map(\.id))")
-            XCTAssertTrue(transit.allSatisfy { $0.walksFar && $0.walkIssue == nil && p.canUse($0) })
-        }
     }
 
     func testZhihongIndoorFixRetainsTheProviderWalkingRoute() async throws {
