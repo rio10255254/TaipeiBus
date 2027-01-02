@@ -28,7 +28,7 @@ extension JourneyPlannerModel {
             walking: timing.onFootSeconds, waiting: timing.waitingOnTheWay,
             transfers: max(0,option.rides.count-1), rentals: option.walks.filter { $0.bike != nil }.count,
             unknownWaits: timing.unknownWaits, fare: option.trainFare, expense: option.expense(at: clock(date)), hailed: option.hailed, idle: timing.idleSeconds,
-            haste: hastes[option.id])
+            haste: hastes[option.id], change: timing.change)
     }
     private func noteBetterRoute(_ best: JourneyOption?, replaced: JourneyOption?, at date: Date) {
         func news(over current: JourneyOption) -> BetterRoute? {
@@ -153,6 +153,9 @@ extension JourneyPlannerModel {
                     walkingDurations: option.walks.map(\.duration), ridingDurations: riding, ridingSpreads: estimates.map(\.spreadSeconds),
                     departures: boardingDepartures(trip.rides, at: date))
             }
+            duration.changes = TripRanking.changes(trip, assessed: assessment, estimates: latestSnapshot.estimates, at: date, preferences: preferences,
+                walkingDurations: option.walks.map(\.duration), ridingDurations: riding, ridingSpreads: estimates.map(\.spreadSeconds),
+                departures: boardingDepartures(trip.rides, at: date), relief: relief(for: trip.rides, at: date))
             duration.cyclingSeconds = option.cyclingSeconds
             duration.cyclingHandlingSeconds = option.walks.compactMap(\.bike).reduce(0) { $0 + $1.handlingSeconds }
             duration.stationSeconds = option.walks.reduce(0) { $0 + $1.stationAllowance }
@@ -168,6 +171,21 @@ extension JourneyPlannerModel {
         duration.drivingSeconds = option.walks.reduce(0) { $0 + $1.drivingSeconds }
         duration.hailingSeconds = option.walks.reduce(0) { $0 + $1.hailSeconds }
         return duration
+    }
+    /// The other buses that go from the same stop to the same place.
+    func companions(of ride: TransitRide, in metadata: TransitMetadata) -> [TransitRide] {
+        if companionRides.revision != metadata.revision { companionRides = (metadata.revision, [:]) }
+        if let known = companionRides.rides[ride.id] { return known }
+        let found = metadata.companions(of: ride)
+        companionRides.rides[ride.id] = found
+        return found
+    }
+    /// How long they are in coming, for a change that may fail.
+    func relief(for rides: [TransitRide], at date: Date) -> (Int, Double) -> Double? {
+        { [weak self] index, seconds in
+            guard let self, let metadata = lastMetadata, rides.indices.contains(index), rides[index].route.mode == .bus else { return nil }
+            return CompanionBus.wait(companions(of: rides[index], in: metadata), metadata: metadata, from: date.addingTimeInterval(seconds))
+        }
     }
     func connectionStarts(_ option: JourneyOption, at suppliedDate: Date) -> [Double] {
         let date = clock(suppliedDate)
@@ -217,7 +235,7 @@ extension JourneyPlannerModel {
                 unknownWaits: timing.unknownWaits, supplyRisk: supplyRisk(option, at: date), preferences: preferences,
                 transitLed: isTransitLed(option,timing:timing,hasTransit:hasTransit), fare: option.trainFare, expense: option.expense(at: date), coach: !option.coaches.isEmpty,
                 trunk: option.coaches.first?.route.parentID, corridor: option.trip?.corridorID.map { $0 + "|bikes:" + legs }, ending: option.trip?.endingID,
-                lines: option.trip?.linesID.map { $0 + "|bikes:" + legs }, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds, haste: timing.haste))
+                lines: option.trip?.linesID.map { $0 + "|bikes:" + legs }, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds, haste: timing.haste, change: timing.change))
         }
         metrics = JourneyChoiceRanking.weighed(metrics)
         hastes = Dictionary(metrics.compactMap { choice in choice.hurry.map { (choice.id, $0) } }, uniquingKeysWith: { first, _ in first })
@@ -298,10 +316,15 @@ extension JourneyPlannerModel {
         guard verdictGiven, let best = ranked.first, let shown = options.first, shown.id != best.id, comparedRoutes.contains(best.id),
               let leader = usableRoutes(at: clock(date)).first(where: { $0.id == shown.id }), constraints.allows(leader),
               supplyRisk(leader, at: date).isFinite, let now = duration(leader, at: date), let next = duration(best, at: date),
-              !JourneyRevisionPolicy.shouldOffer(current: now.totalSeconds + (hastes[leader.id]?.seconds ?? 0), alternative: next.totalSeconds + (hastes[best.id]?.seconds ?? 0), currentUsable: true) else { challenger = nil; return ranked }
+              !JourneyRevisionPolicy.shouldOffer(current: weight(leader, now), alternative: weight(best, next), currentUsable: true) else { challenger = nil; return ranked }
         if challenger?.id != best.id { challenger = (best.id, steadyClock) }
         if patienceOver { challenger = nil; return ranked }
         return [leader] + ranked.filter { $0.id != leader.id }
+    }
+    /// The time a route takes, and what it risks: a bus that is about to leave, a change that may fail. What decides
+    /// whether another one is better enough to take its place.
+    private func weight(_ option: JourneyOption, _ timing: JourneyDuration) -> Double {
+        timing.totalSeconds + (hastes[option.id]?.seconds ?? 0) + (timing.change?.seconds ?? 0)
     }
     private var steadyClock: Date {
 #if DEBUG
@@ -333,7 +356,7 @@ extension JourneyPlannerModel {
         if let current = retained, let best = ranked.first, best.id != current.id {
             if settled { selectionConfirmed = false }
             else if let shown = duration(current, at: date), let faster = duration(best, at: date),
-                    JourneyRevisionPolicy.shouldOffer(current: shown.totalSeconds, alternative: faster.totalSeconds, currentUsable: true) {
+                    JourneyRevisionPolicy.shouldOffer(current: weight(current, shown), alternative: weight(best, faster), currentUsable: true) {
                 selectionConfirmed = false
             }
         }
@@ -360,6 +383,7 @@ extension JourneyPlannerModel {
             }
             // The best there is, and its bus is about to go: that is what the rider has to know.
             if hastes[choice.id]?.presses == true { return (choice.id, AppText.text("現在出發才趕得上")) }
+            if choice.change?.presses == true { return (choice.id, AppText.text("轉車時間很緊")) }
             // A taxi leads where nothing else runs for hours: 「少走 20 分」 is not why.
             guard choice.group != "taxi", let other = comparisons.first(where: { $0.id != choice.id }),
                   let reason = JourneyChoiceRanking.reason(for: choice, comparedTo: other) else { return nil }

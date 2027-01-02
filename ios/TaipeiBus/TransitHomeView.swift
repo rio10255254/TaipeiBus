@@ -181,6 +181,7 @@ struct TransitHomeView: View {
                     TimelineView(.periodic(from: .now, by: 1)) { timeline in
                         let records: [[String: Any]] = planner.options.map { option in
                             let timing = model.journeyDuration(option, at: timeline.date)
+                            let rush: Double = planner.hastes[option.id]?.seconds ?? 0, tight: Double = timing?.change?.seconds ?? 0
                             return ["id": option.id, "verified": option.verified, "can_start": planner.canUse(option), "label": planner.optionLabels[option.id] ?? "",
                                 "transfers": max(0, option.rides.count - 1),
                                 "bike_legs": option.walks.indices.filter { option.walks[$0].bike != nil },
@@ -190,6 +191,7 @@ struct TransitHomeView: View {
                                 "total": timing?.totalSeconds ?? -1, "travel": timing?.travelSeconds ?? -1,
                                 "walking": timing?.walkingSeconds ?? -1, "waiting": timing?.waitingSeconds ?? -1,
                                 "riding": timing?.ridingSeconds ?? -1, "trip": timing?.tripSeconds ?? -1, "stranded": timing?.strandedSeconds ?? -1, "unknown": timing?.unknownWaits ?? -1,
+                                "rush": rush, "tight": tight,
                                 "duration_label": timing?.label ?? "", "waiting_label": timing?.waitingLabel ?? "",
                                 "arrival_label": timing?.arrivalLabel ?? ""]
                         }

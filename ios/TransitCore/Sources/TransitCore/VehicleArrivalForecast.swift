@@ -65,6 +65,8 @@ public struct VehicleArrivalDisplay: Equatable, Sendable {
     public let explanation: String
     /// Present only when there is sufficient evidence and no known source conflict.
     public let prediction: VehicleArrivalPrediction?
+    /// The official time of the stop counts down to this very bus: beside that time, its own says the same minutes.
+    public var isOfficialNext = false
 }
 
 /// A whole-ride planning estimate, never the official arrival time of a named bus.
@@ -442,7 +444,9 @@ public struct VehicleArrivalForecast: Sendable {
             return VehicleArrivalPrediction(seconds: seconds, uncertaintySeconds: spread, evidence: .official, nearStop: false)
         }
         func shown(_ value: VehicleArrivalPrediction) -> VehicleArrivalDisplay {
-            VehicleArrivalDisplay(label: value.label, positionLabel: position, explanation: value.evidenceLabel, prediction: value)
+            VehicleArrivalDisplay(label: value.label, positionLabel: position, explanation: value.evidenceLabel, prediction: value,
+                // Much later than that time, it is another bus that is meant, one that reports no position.
+                isOfficialNext: officialNext(nil).map { value.seconds <= $0.seconds + max(150, $0.seconds * 0.3) } ?? false)
         }
         guard let result = prediction(bus, stopID: stopID, metadata: metadata, at: date,
                                       allowTypicalWhenStopped: allowTypicalWhenStopped) else {

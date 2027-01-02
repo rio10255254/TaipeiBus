@@ -58,13 +58,17 @@ extension TransitAppModel {
         if ProcessInfo.processInfo.arguments.contains("--usability-fixture"), previewNotice != nil { return }
 #endif
         guard canConsiderJourneyAlternative else { if alternativeJourneyTask != nil || journeySuggestion != nil { clearJourneySuggestion() }; return }
-        guard alternativeJourneyTask == nil, force || Date().timeIntervalSince(alternativeCheckedAt) >= 60,
+        // A change of buses that has just been lost is no moment to wait for the next look round.
+        let since = Date().timeIntervalSince(alternativeCheckedAt), now = planner.selected.flatMap { journeyDuration($0, at: Date()) }
+        let slipped = now.flatMap { now in watchedTrip.map { $0.id == planner.selectedID && now.hasSlipped(since: $0.timing, by: 600) } } ?? false
+        if !slipped { watchedTrip = now.flatMap { timing in planner.selectedID.map { (id: $0, timing: timing) } } }
+        guard alternativeJourneyTask == nil, force || since >= 60 || (slipped && since >= 15),
               let point = location.usableCoordinate, let accuracy = location.accuracy, accuracy <= 35,
               let fix = location.updatedAt, Date().timeIntervalSince(fix) < 20,
               let active = planner.selected, let destination = planner.destination else { return }
         let date = Date(), step = planner.stepIndex
-        guard journeyDuration(active, at: date) != nil else { return }
-        alternativeCheckedAt = date
+        guard let timing = journeyDuration(active, at: date) else { return }
+        alternativeCheckedAt = date; watchedTrip = (id: active.id, timing: timing)
         let generation = UUID(); alternativeJourneyGeneration = generation
         let start = TravelPlace(name: "目前位置", address: "", coordinate: point, englishName: "Current location")
         var settings = liveSettings; settings.planning = effectivePlanning
@@ -94,7 +98,8 @@ extension TransitAppModel {
         let candidateScore = planner.preferenceScore(option, at: date)
         guard candidateScore.isFinite, (!usable || timing.unknownWaits <= current.unknownWaits),
               (!usable || candidateScore < currentScore - 60),
-              JourneyRevisionPolicy.shouldOffer(current: current.totalSeconds, alternative: timing.totalSeconds, currentUsable: usable) else { return nil }
+              // Nobody gives up a trip for one that hangs on a change that may well fail.
+              JourneyRevisionPolicy.shouldOffer(current: current.totalSeconds, alternative: timing.totalSeconds + (timing.change?.seconds ?? 0), currentUsable: usable) else { return nil }
         return JourneySuggestion(option: option, origin: start, activeID: active.id, activeStep: planner.stepIndex, createdAt: date,
             savedSeconds: usable && current.unknownWaits == 0 && timing.unknownWaits == 0 ? max(0,current.totalSeconds-timing.totalSeconds) : nil)
     }

@@ -41,6 +41,32 @@ final class ArrivalPlanningTests: XCTestCase {
         XCTAssertNil(haste(179), "That one has gone: the trip is on the next, with time enough")
         XCTAssertNil(haste(60, walk: 0), "At the stop already")
     }
+    /// Off one bus and on to another that comes every forty minutes.
+    func testAChangeThatMayFailSaysWhatItWouldCost() throws {
+        let noon = ISO8601DateFormatter().date(from: "2026-10-21T04:00:00Z")!
+        let rare = BusDayService(window: BusServiceWindow(first: "0600", last: "2200"), headway: nil, departures: [737, 777, 817])
+        let often = BusDayService(window: BusServiceWindow(first: "0600", last: "2200"), headway: BusHeadway(lowerSeconds: 240, upperSeconds: 360), departures: [])
+        func trip(_ second: Int, _ service: BusDayService, relief: ((Int, Double) -> Double?)? = nil) -> JourneyDuration {
+            JourneyDuration(riding: [360, 1_800], walking: [300, 60, 60], arrivals: [480, second], services: [often, service],
+                            boardingOffsets: [0, 0], ridingSpreads: [72, 360], at: noon, boardingBuffers: [60, 90], relief: relief)
+        }
+        // At the second stop after fifteen minutes, its bus two and a half minutes later.
+        let near = trip(1_050, rare), change = try XCTUnwrap(near.change)
+        XCTAssertEqual(near.changes.count, 2); XCTAssertNil(near.changes[0])
+        XCTAssertEqual(change.cost, 2_370, accuracy: 1); XCTAssertEqual(change.chance, 0.07, accuracy: 0.01); XCTAssertTrue(change.presses)
+        XCTAssertEqual(near.totalSeconds, 2_910, accuracy: 0.1, "No time that is shown changes")
+        XCTAssertEqual(near.ahead?.map(\.board), [480, 1_050]); XCTAssertEqual(near.ahead?.map(\.alight), [840, 2_850])
+        XCTAssertEqual(near.changeNote(1), "轉車很趕，沒趕上要多等約 40 分。"); XCTAssertNil(near.changeNote(0))
+        XCTAssertNil(trip(1_260, rare).change, "Six minutes to change are enough")
+        XCTAssertNotEqual(trip(1_050, often).change?.presses, true, "The next one comes at once")
+        let other = trip(1_050, rare) { index, leaves in
+            XCTAssertEqual(index, 1); XCTAssertEqual(leaves, 1_050, accuracy: 0.1)
+            return 300
+        }
+        XCTAssertEqual(other.change?.cost, 300); XCTAssertNotEqual(other.change?.presses, true, "Another bus goes there too")
+        XCTAssertNil(other.changeNote(1))
+        XCTAssertEqual(trip(960, rare).changeNote(1), "前一班可能趕不上，已算搭下一班。")
+    }
     func testMissingServiceDataCannotInventFutureDeparture() {
         XCTAssertNil(ArrivalPlanning.assess(trip(published: false), metadata: .init(), arriveBy: deadline, walking: [120, 180], now: now))
     }

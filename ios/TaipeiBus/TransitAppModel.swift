@@ -891,7 +891,8 @@ final class TransitAppModel: ObservableObject {
     var riderSurroundings = StationSurroundings(), mapSurroundings = StationSurroundings()
 
     /// 「也可搭」 of a ride, kept while the timetables stay the same: the views ask every few seconds.
-    var companionRides: (revision: UUID, rides: [String: [TransitRide]]) = (UUID(), [:])
+    /// What the trip under way takes, as last looked at: when a bus it counts on is lost, another way is looked for at once.
+    var watchedTrip: (id: String, timing: JourneyDuration)?
 
     /// The feed reports each bus only every 20–60 s, so on board the rider's phone is ahead of
     /// the reported bus. While the plate is confirmed, a precise fix on that bus's route replaces

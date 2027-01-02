@@ -151,11 +151,13 @@ public struct BoardingWait: Equatable, Sendable {
     public var isEstimated: Bool { evidence == .headway || evidence == .unknown }
     public func arrivalLabel(readyAt: Double, at date: Date = Date()) -> String {
         let remaining = departureSeconds ?? max(0,readyAt)+seconds
-        if let clock = WaitClock.label(after: remaining, at: date) { return evidence == .official ? clock : AppText.text("約 %@", clock) }
-        if evidence == .official {
-            return remaining <= 60 ? AppText.text("即將到站") : AppText.minutes(max(1,Int(remaining/60)))
-        }
+        if evidence == .official { return Self.officialLabel(remaining, at: date) }
+        if let clock = WaitClock.label(after: remaining, at: date) { return AppText.text("約 %@", clock) }
         return remaining <= 30 ? AppText.text("即將到站") : AppText.text("約 %@ 分",max(1,Int(ceil(remaining/60))))
+    }
+    /// An official time as every boarding card prints it.
+    public static func officialLabel(_ seconds: Double, at date: Date = Date()) -> String {
+        WaitClock.label(after: seconds, at: date) ?? (seconds <= 60 ? AppText.text("即將到站") : AppText.minutes(max(1, Int(seconds / 60))))
     }
     /// One number, the one the trip's clocks are built on: 「候車約 2–69 分」 tells a rider nothing.
     public var expectedLabel: String {

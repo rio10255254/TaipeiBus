@@ -300,6 +300,19 @@ final class IntegratedPlanningTests: XCTestCase {
         XCTAssertEqual(JourneyChoiceRanking.headline(for: weighed[1], versus: weighed[0]), "不用趕車")
         XCTAssertEqual(JourneyChoiceRanking.reason(for: weighed[1], comparedTo: weighed[0]), "不用趕車")
     }
+    func testATripThatHangsOnATightChangeHasToSaveMoreThanItRisks() {
+        func choice(_ id: String, _ elapsed: Double, chance: Double? = nil, transfers: Int = 1) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: elapsed, walking: 300, waiting: 200, transfers: transfers, rentals: 0, unknownWaits: 0,
+                          change: chance.map { .init(chance: $0, cost: 2_400) })
+        }
+        let metro = choice("metro", 2_820), buses = choice("288+278", 2_700, chance: 0.2)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("288+278", 2_700), metro]).first, "288+278")
+        XCTAssertEqual(JourneyChoiceRanking.recommended([buses, metro]), ["metro", "288+278"])
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("288+278", 2_220, chance: 0.2), metro]).first, "288+278", "Ten minutes are worth the risk of eight")
+        XCTAssertEqual(JourneyChoiceRanking.tradeoff(for: buses, versus: metro), "快 2 分，轉車很趕")
+        XCTAssertEqual(JourneyChoiceRanking.reason(for: metro, comparedTo: buses), "轉車不趕")
+        XCTAssertEqual(JourneyChoiceRanking.reason(for: choice("direct", 2_820, transfers: 0), comparedTo: buses), "多花 2 分，少轉乘 1 次")
+    }
     func testAlternativesSayWhatTheyGainAndWhatTheyCost() {
         let metro = JourneyChoice(id:"metro",group:"BL",elapsed:1440,walking:1020,waiting:180,transfers:0,rentals:0,unknownWaits:0)
         let feeder = JourneyChoice(id:"bus+bike",group:"bus-bike",elapsed:1320,walking:120,waiting:300,transfers:0,rentals:1,unknownWaits:0)

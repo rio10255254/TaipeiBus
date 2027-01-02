@@ -192,7 +192,8 @@ extension TransitAppModel {
             boardingBuffers: ConnectionTiming.buffers(rides: remainingRides, walking: walking,
                 transferDistances: transfers, ridingSpreads: spreads),
             departures: remainingRides.map { arrivalForecast.departures(for: $0, metadata: metadata, snapshot: snapshot, at: date) },
-            trains: remainingRides.enumerated().map { onboard && $0.offset == 0 ? nil : $0.element.train?.departure })
+            trains: remainingRides.enumerated().map { onboard && $0.offset == 0 ? nil : $0.element.train?.departure },
+            relief: planner.relief(for: remainingRides, at: date))
         duration.cyclingSeconds = max(0,cycling); duration.cyclingHandlingSeconds = max(0,handling)
         duration.stationSeconds = option.walks.enumerated().reduce(0) { result, item in
             result + (item.offset < index || (onboard && item.offset == index) ? 0 : item.element.stationAllowance)
@@ -204,13 +205,7 @@ extension TransitAppModel {
         duration.ridingEvidence = RidingTimeEstimate.weakest(rideEstimates)
         return duration
     }
-    func companions(of ride: TransitRide) -> [TransitRide] {
-        if companionRides.revision != metadata.revision { companionRides = (metadata.revision, [:]) }
-        if let known = companionRides.rides[ride.id] { return known }
-        let found = metadata.companions(of: ride)
-        companionRides.rides[ride.id] = found
-        return found
-    }
+    func companions(of ride: TransitRide) -> [TransitRide] { planner.companions(of: ride, in: metadata) }
 
     func boardCurrentRide(at date: Date = Date()) {
         clearJourneySuggestion()

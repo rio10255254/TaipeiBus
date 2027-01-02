@@ -90,6 +90,15 @@ import XCTest
         XCTAssertNotNil(model.rideActivityState(at: date)?.nextInstruction)
         XCTAssertEqual(model.rideActivityState(at: date)?.next?.symbol, "figure.walk")
     }
+    /// 14:59 on a Saturday: an hour and a half left at the top, and below it a change of buses in sixteen minutes.
+    func testTheStepsOfATripUnderWayAddUpToTheTimeAboveThem() throws {
+        let date = Date(), (model, _, option) = makeModel(at: date)
+        defer { model.finishJourney() }
+        let timing = try XCTUnwrap(model.journeyDuration(option, at: date)), ahead = try XCTUnwrap(timing.ahead)
+        XCTAssertEqual(ahead.count, 1)
+        XCTAssertEqual(try XCTUnwrap(ahead.first).board, 900, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(ahead.last).alight, timing.totalSeconds, accuracy: 0.1)
+    }
     func testLiveActivityTracksAllThreeBikeConnectorPhasesBeforeTransit() throws {
         let date = Date(), model = TransitAppModel()
         defer { model.finishJourney() }

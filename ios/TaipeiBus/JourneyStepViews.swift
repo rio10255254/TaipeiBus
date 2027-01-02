@@ -308,10 +308,22 @@ private struct JourneyRideStep: View {
     private var ridden: Bool { planner.started && (planner.steps.firstIndex(of: .ride(index)) ?? .max) < planner.stepIndex }
     private var tint: Color { RouteTint.accent(for: ride.route.name) }
     private var ink: Color { RouteTint.ink(for: ride.route.name) }
+    /// Where this ride stands in `duration.waits`: under way, what lies behind the rider is no longer in it.
+    private var place: Int? {
+        guard planner.started else { return index }
+        switch planner.currentStep {
+        case .walk(let now)?: return index >= now ? index - now : nil
+        case .ride(let now)?: return index > now ? index - now : nil
+        case nil: return nil
+        }
+    }
     /// When this ride is boarded and left, on the same clock as the arrival at the top of the page.
-    /// Under way, the live rows above say it better, so a trip in progress shows none.
     private func times(at date: Date) -> (board: String, alight: String)? {
-        guard !planner.started, let duration = model.journeyDuration(option, at: date) else { return nil }
+        guard let duration = model.journeyDuration(option, at: date), let place else { return nil }
+        if planner.started, ride.train == nil {
+            guard let ahead = duration.ahead, ahead.indices.contains(place) else { return nil }
+            return (duration.clockLabel(after: ahead[place].board), duration.clockLabel(after: ahead[place].alight))
+        }
         if let run = ride.train { return (RailClock.label(run.departure, now: duration.referenceDate), RailClock.label(run.arrival, now: duration.referenceDate)) }
         let riding = planner.ridingEstimates(option, at: duration.referenceDate).map(\.seconds)
         guard let times = duration.rideTimes(walking: option.walks.map { $0.duration ?? 0 }, riding: riding), times.indices.contains(index) else { return nil }
@@ -319,7 +331,11 @@ private struct JourneyRideStep: View {
     }
     /// When the rider gets to this ride's stop, before any wait there.
     private func reachesStop(at date: Date) -> Date? {
-        guard !planner.started, let duration = model.journeyDuration(option, at: date), duration.waits.indices.contains(index),
+        if planner.started {
+            guard let place, place > 0, let duration = model.journeyDuration(option, at: date), let ahead = duration.ahead, ahead.indices.contains(place) else { return nil }
+            return date.addingTimeInterval(max(0, ahead[place].board - duration.waits[place].seconds))
+        }
+        guard let duration = model.journeyDuration(option, at: date), duration.waits.indices.contains(index),
               let times = duration.rideTimes(walking: option.walks.map { $0.duration ?? 0 }, riding: planner.ridingEstimates(option, at: duration.referenceDate).map(\.seconds)),
               times.indices.contains(index) else { return nil }
         return duration.referenceDate.addingTimeInterval(max(0, times[index].board - duration.waits[index].seconds))
@@ -327,8 +343,8 @@ private struct JourneyRideStep: View {
     /// How long the rider will wait once they are there. What is pulling in now is worth telling only to
     /// someone who could be on it: with ten minutes left to walk, 「進站中」 was about a train long gone.
     private func waitOnArrival(_ duration: JourneyDuration?) -> String? {
-        guard let duration, duration.waits.indices.contains(index) else { return nil }
-        let wait = duration.waits[index]
+        guard let duration, let place, duration.waits.indices.contains(place) else { return nil }
+        let wait = duration.waits[place]
         if wait.evidence == .unknown || (wait.evidence == .official && !wait.missedNext) { return nil }
         // Of a trip for later the clocks beside the stops tell enough, but not the half hour at a change of buses.
         if planner.scheduledDeparture != nil || duration.idleSeconds >= TripRanking.longWait, index == 0 || wait.seconds < 600 { return nil }
@@ -374,12 +390,12 @@ private struct JourneyRideStep: View {
                 } else {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         VStack(alignment: .leading, spacing: 5) {
-                            let duration = planner.duration(option, at: timeline.date), wait = waitOnArrival(duration)
+                            let duration = planner.started ? model.journeyDuration(option, at: timeline.date) : planner.duration(option, at: timeline.date), wait = waitOnArrival(duration)
                             // 「末班已過」 is about tonight, not about a trip that sets out in the morning.
                             let later = (duration?.idleSeconds ?? 0) >= TripRanking.longWait
                             // 「候車約 51 分」 beside 「最晚 05:03 出發」 counted the time still spent at home.
                             if duration?.waitsAtHome(index) != true, !later || wait != nil {
-                                JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: wait)
+                                JourneyArrivalView(model: model, ride: ride, walk: option.walks[index], wait: wait, note: place.flatMap { duration?.changeNote($0) })
                             }
                             if !later {
                                 // Minutes only for the first bus, setting out now: when the rider changes buses is a guess.

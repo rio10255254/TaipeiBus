@@ -50,6 +50,20 @@ public extension TransitMetadata {
 }
 
 /// A bus that will do as well, and when it comes.
+public extension CompanionBus {
+    /// How long the first of `rides` is in coming for someone who is at the stop from `date` on, by the timetables. Nil
+    /// when none of them says.
+    static func wait(_ rides: [TransitRide], metadata: TransitMetadata, from date: Date) -> Double? {
+        rides.compactMap { ride -> Double? in
+            guard let service = ride.route.servicePlans[ride.direction]?.service(at: date), !service.rests else { return nil }
+            let ride = metadata.timed(ride, at: date)
+            let wait = BoardingTime.wait(official: nil, readyAt: 0, buffer: 0, service: service, secondsOfDay: BusServiceWindow.secondsOfDay(at: date),
+                boardingOffset: ride.boardingOffsetSeconds,
+                minimumServiceWait: ride.route.minimumServiceWait(direction: ride.direction, at: date, fullRouteSeconds: ride.fullRouteSeconds))
+            return wait.evidence == .unknown ? nil : wait.seconds
+        }.min()
+    }
+}
 public struct CompanionBus: Identifiable, Sendable {
     public var id: String { ride.id }
     public let ride: TransitRide

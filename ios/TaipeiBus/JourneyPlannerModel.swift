@@ -298,6 +298,7 @@ final class JourneyPlannerModel: ObservableObject {
     var comparedRoutes = Set<String>()
     /// The routes whose first bus is about to leave, and what missing it would cost.
     var hastes: [String: TripRanking.Haste] = [:]
+    var companionRides: (revision: UUID, rides: [String: [TransitRide]]) = (UUID(), [:])
     /// The listed routes that say so.
     var listedRushes = Set<String>()
     func rushes(among options: [JourneyOption]) -> Set<String> { Set(options.map(\.id).filter { hastes[$0]?.presses == true }) }

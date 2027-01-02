@@ -109,7 +109,7 @@ private struct BusApproachLine: View {
     }
     private func button(_ approach: VehicleApproach, leading: Bool) -> some View {
         let selected = model.selectedVehicleID == approach.id, following = selected && model.following
-        let arrival: String = model.arrivalDisplay(approach.vehicle, stopID: ride.boarding.id, at: date).label
+        let arrival: String = model.approachLabel(approach.vehicle, to: ride, at: date)
         let state: String = following ? AppText.text("追蹤中") : selected ? AppText.text("已選擇") : ""
         let hint: String = following ? AppText.text("停止追蹤") : AppText.text("點一下追蹤這輛公車")
         return Button {
@@ -254,7 +254,7 @@ private struct BoardingVehicleRow: View {
                 }
                 if !large { Spacer(minLength: 4) }
                 HStack(spacing: 12) {
-                    let arrival = model.arrivalDisplay(approach.vehicle, stopID: ride.boarding.id, at: date).label
+                    let arrival = model.approachLabel(approach.vehicle, to: ride, at: date)
                     Text(arrival)
                         .liveFont(.subheadline, weight: .semibold, design: .rounded).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
                         .liveNumericText(arrival, countsDown: true)

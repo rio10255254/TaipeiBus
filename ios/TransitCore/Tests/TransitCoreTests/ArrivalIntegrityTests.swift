@@ -107,7 +107,7 @@ final class ArrivalIntegrityTests: XCTestCase {
         XCTAssertTrue(alone.label.contains("分")); XCTAssertEqual(alone.prediction?.evidence, .cityPace)
         // As the next bus, its official estimate stands in for the city's pace.
         let official = forecast.display(far, stopID: ride.boarding.id, metadata: metadata, at: now, officialSeconds: 900)
-        XCTAssertEqual(official.prediction?.evidence, .official); XCTAssertEqual(official.label, "約 15 分")
+        XCTAssertEqual(official.prediction?.evidence, .official); XCTAssertEqual(official.label, "約 15 分"); XCTAssertTrue(official.isOfficialNext)
         // Not when another bus is ahead of it (the estimate is that bus's), nor when it is impossible for this one.
         let ahead = bus("ahead", along: 2_000, metadata: metadata)
         var behind = VehicleArrivalForecast(); behind.ingest([far, ahead], metadata: metadata, at: now)

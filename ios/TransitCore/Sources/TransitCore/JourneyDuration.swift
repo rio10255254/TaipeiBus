@@ -40,6 +40,20 @@ public struct JourneyDuration: Equatable, Sendable {
     public var stationSeconds: Double = 0
     /// Weighed when routes are compared, and no part of any time here.
     public var haste: TripRanking.Haste? = nil
+    /// How likely each change of buses fails, and what it costs then: as `waits`, or empty.
+    public var changes: [TripRanking.Haste?] = []
+    /// The worst of them.
+    public var change: TripRanking.Haste? { changes.compactMap { $0 }.max { $0.seconds < $1.seconds } }
+    /// What to know about changing to the ride at this place in `waits`: that the bus on the sign leaves too early, or that
+    /// it is a near thing, and what that costs.
+    public func changeNote(_ place: Int) -> String? {
+        guard place > 0, waits.indices.contains(place) else { return nil }
+        if waits[place].missedNext { return AppText.text("前一班可能趕不上，已算搭下一班。") }
+        guard changes.indices.contains(place), let change = changes[place], change.presses else { return nil }
+        return AppText.text("轉車很趕，沒趕上要多等約 %@ 分。", Int((change.cost / 60).rounded()))
+    }
+    /// Under way: when each ride still ahead is boarded and left. Before setting out the planner works this out.
+    public private(set) var ahead: [RideTime]? = nil
     /// Part of `walkingSeconds` that is driven in a car or taxi, with the wait for the taxi beside it.
     public var drivingSeconds: Double = 0
     public var hailingSeconds: Double = 0
@@ -235,12 +249,20 @@ public struct JourneyDuration: Equatable, Sendable {
 
     public init(riding: [Double], walking: [Double], arrivals: [Int?], minimumServiceWaits: [Double] = [],
                 services: [BusDayService?] = [], boardingOffsets: [Double] = [], ridingSpreads: [Double] = [],
-                at date: Date = Date(), boardingBuffers: [Double] = [], departures: [[BoardingDeparture]] = [], trains: [Date?] = []) {
+                at date: Date = Date(), boardingBuffers: [Double] = [], departures: [[BoardingDeparture]] = [], trains: [Date?] = [],
+                relief: ((Int, Double) -> Double?)? = nil) {
         let assessment = TripRanking.assess(riding: riding, walking: walking, arrivals: arrivals,
             minimumServiceWaits: minimumServiceWaits, services: services, boardingOffsets: boardingOffsets,
             ridingSpreads: ridingSpreads, at: date, boardingBuffers: boardingBuffers, departures: departures, trains: trains)
         self.init(assessment: assessment, riding: riding)
         idleSeconds = 0
+        ahead = rideTimes(walking: walking, riding: riding)
+        changes = riding.count < 2 ? [] : TripRanking.changes(assessment, riding: riding, walking: walking, spreads: ridingSpreads, buffers: boardingBuffers,
+            booked: riding.indices.map { trains.indices.contains($0) && trains[$0] != nil }, relief: relief) { late in
+            TripRanking.assess(riding: riding, walking: late, arrivals: arrivals,
+                minimumServiceWaits: minimumServiceWaits, services: services, boardingOffsets: boardingOffsets,
+                ridingSpreads: ridingSpreads, at: date, boardingBuffers: boardingBuffers, departures: departures, trains: trains)
+        }
     }
     public init(assessment: TripAssessment, riding: [Double]) {
         walkingSeconds = assessment.walkingSeconds

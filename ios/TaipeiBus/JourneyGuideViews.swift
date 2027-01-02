@@ -250,6 +250,8 @@ struct JourneyArrivalView: View {
     var walk: WalkingLeg?
     /// Said instead of the next arrival when the rider cannot be there for it.
     var wait: String? = nil
+    /// What the rider has to know about the change of buses here.
+    var note: String? = nil
     /// Variants that stop here too but do not go where this ride does.
     private var otherVariants: [BusRoute] {
         guard !ride.route.isLoop else { return [] }
@@ -281,7 +283,8 @@ struct JourneyArrivalView: View {
                     Text(others.contains { $0.localizedDisplayName.hasPrefix(name) } ? AppText.text("有些 %@ 不到「%@」，上車前請確認。", name, ride.alighting.localizedName)
                          : AppText.text("上車前請確認「%@」走法。", name)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
                 }
-                if self.wait == nil, let eta, eta >= 0, let duration = walk?.duration, duration > Double(eta) + 45 {
+                if let note { Text(note).liveFont(.caption).foregroundStyle(MapChrome.caution).fixedSize(horizontal: false, vertical: true) }
+                if note == nil, self.wait == nil, let eta, eta >= 0, let duration = walk?.duration, duration > Double(eta) + 45 {
                     Text(live.text("步行時間較長，這班可能趕不上。")).liveFont(.caption).foregroundStyle(MapChrome.caution)
                 }
             }

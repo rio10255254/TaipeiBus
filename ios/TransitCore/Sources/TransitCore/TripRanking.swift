@@ -261,7 +261,7 @@ public enum TripRanking {
     public struct Haste: Sendable, Equatable {
         /// The time someone takes from seeing a route until they are on their way: read it, get up, out of the door.
         public static let settingOut = 120.0
-        /// How much of that time the bus no longer leaves them, from none to all of it.
+        /// How much of that time the bus no longer leaves them, from none to all of it. At a change: how likely it fails.
         public let chance: Double
         /// How much later the trip arrives on the bus after it.
         public let cost: Double
@@ -289,6 +289,58 @@ public enum TripRanking {
                                ridingSpreads: ridingSpreads, cyclingSeconds: nil, rentalCount: nil, supplyRisk: nil, departures: departures)
         let cost = next.unavailable ? longWait : min(longWait, next.elapsedSeconds - value.elapsedSeconds)
         return cost > 0 ? Haste(chance: 1 - slack / Haste.settingOut, cost: cost) : nil
+    }
+    /// How likely each change of buses fails, and what that would cost: one entry for every wait, nil where it hardly
+    /// matters. The trip counts on a bus it reaches by two minutes; when the next one is forty minutes behind, the rider
+    /// should know, and a trip without that gamble is worth a few minutes more.
+    /// `again` is the same trip with other walks; `relief` how long another bus to the same stop is in coming, for the
+    /// ride with this number and a moment in seconds.
+    static func changes(_ value: TripAssessment, riding: [Double], walking: [Double], spreads: [Double], buffers: [Double], booked: [Bool],
+                        relief: ((Int, Double) -> Double?)?, again: ([Double]) -> TripAssessment) -> [Haste?] {
+        value.waits.indices.map { index in
+            let wait = value.waits[index]
+            guard index > 0, !value.unavailable, riding.indices.contains(index), walking.indices.contains(index), booked.indices.contains(index), !booked[index],
+                  [.official, .gps, .timetable].contains(wait.evidence), !wait.untilOpening else { return nil }
+            // The times of arrival are a minute or two out themselves, then comes what the ride before may take longer.
+            let before = value.waits[index - 1], ride = spreads.indices.contains(index - 1) ? spreads[index - 1] / 1.5 : 0
+            let waited = max(0, before.upperSeconds - before.lowerSeconds) / 4
+            let spread = (90 * 90 + ride * ride + waited * waited).squareRoot()
+            let chance = 0.5 * erfc(wait.seconds / (spread * 2.0.squareRoot()))
+            guard chance >= 0.03 else { return nil }
+            var late = walking; late[index] += max(0, wait.seconds - (buffers.indices.contains(index) ? buffers[index] : 0)) + 1
+            let next = again(late)
+            var lost = Haste(chance: chance, cost: next.unavailable ? longWait : min(longWait, next.elapsedSeconds - value.elapsedSeconds + value.heldSeconds))
+            if let relief, lost.seconds >= 60 {
+                let leaves = value.heldSeconds + walking[...index].reduce(0, +) + (0..<index).reduce(0) { $0 + value.waits[$1].seconds + riding[$1] } + wait.seconds
+                if let other = relief(index, leaves) { lost = Haste(chance: chance, cost: min(lost.cost, other)) }
+            }
+            return lost.cost > 0 ? lost : nil
+        }
+    }
+    public static func changes(_ trip: TransitTrip, assessed value: TripAssessment, estimates: EstimateFeed, at date: Date,
+                               preferences: LiveSettings.Planning = .init(), walkingDurations: [Double?]? = nil, ridingDurations: [Double]? = nil,
+                               ridingSpreads: [Double]? = nil, departures: [[BoardingDeparture]] = [],
+                               relief: ((Int, Double) -> Double?)? = nil) -> [Haste?] {
+        guard trip.rides.count > 1 else { return [] }
+        // A trip that sets out later is timed on timetables alone.
+        let start = date.addingTimeInterval(value.heldSeconds), live = value.heldSeconds == 0
+        let walking = walks(of: trip, walkingDurations), spreads = spreads(of: trip, riding: ridingDurations, ridingSpreads)
+        return changes(value, riding: ridingDurations ?? trip.rideSeconds, walking: walking, spreads: spreads, buffers: ConnectionTiming.buffers(for: trip, walking: walking, ridingSpreads: spreads),
+                       booked: trip.rides.map { $0.train != nil }, relief: relief) { late in
+            assessedNow(trip, estimates: live ? estimates : .init(), at: start, preferences: preferences, walkingDurations: late, ridingDurations: ridingDurations,
+                        ridingSpreads: spreads, cyclingSeconds: nil, rentalCount: nil, supplyRisk: nil, departures: live ? departures : [])
+        }
+    }
+    private static func walks(of trip: TransitTrip, _ durations: [Double?]?) -> [Double] {
+        trip.planningWalkSeconds.enumerated().map { index, seconds -> Double in
+            if let durations, durations.indices.contains(index), let seconds = durations[index] { return seconds }
+            return seconds
+        }
+    }
+    private static func spreads(of trip: TransitTrip, riding: [Double]?, _ known: [Double]?) -> [Double] {
+        known ?? zip(trip.rides, riding ?? trip.rideSeconds).map { ride, seconds in
+            seconds * (ride.train != nil ? RidingTimeEstimate.Evidence.railTimetable : ride.route.mode == .bus ? .officialProfile : .railProfile).spreadFraction
+        }
     }
     /// A city trip that would wait hours at a transfer: set out later, if that arrives as early. The first bus of five o'clock
     /// at a metro that opens at six is such a trip too; `value` itself may set out later than `date` already.
@@ -330,13 +382,7 @@ public enum TripRanking {
     private static func assessedNow(_ trip: TransitTrip, estimates: EstimateFeed, at date: Date, preferences: LiveSettings.Planning,
                                     walkingDurations: [Double?]?, ridingDurations: [Double]?, ridingSpreads: [Double]?, cyclingSeconds: Double?,
                                     rentalCount: Int?, supplyRisk: Double?, departures: [[BoardingDeparture]]) -> TripAssessment {
-        let walking = trip.planningWalkSeconds.enumerated().map { index, seconds -> Double in
-            if let durations = walkingDurations, durations.indices.contains(index), let seconds = durations[index] { return seconds }
-            return seconds
-        }
-        let spreads = ridingSpreads ?? zip(trip.rides, ridingDurations ?? trip.rideSeconds).map { ride, seconds in
-            seconds * (ride.train != nil ? RidingTimeEstimate.Evidence.railTimetable : ride.route.mode == .bus ? .officialProfile : .railProfile).spreadFraction
-        }
+        let walking = walks(of: trip, walkingDurations), spreads = spreads(of: trip, riding: ridingDurations, ridingSpreads)
         return assess(riding: ridingDurations ?? trip.rideSeconds, walking: walking,
             arrivals: trip.rides.map { estimates.value(routeID: $0.route.parentID, stopID: $0.boarding.id, at: date) },
             preferences: preferences, minimumServiceWaits: trip.rides.map {
