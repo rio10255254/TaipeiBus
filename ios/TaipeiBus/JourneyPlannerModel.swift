@@ -305,7 +305,8 @@ final class JourneyPlannerModel: ObservableObject {
     @Published var message: String?
     var timetableMissing = false
     @Published var started = false
-    @Published var stepIndex = 0
+    @Published var stepIndex = 0 { didSet { stepBegan = Date() } }
+    var stepBegan = Date()
     /// When a trip by train has to leave the door: the train's time less the way there, seven minutes for
     /// each earlier wait and five on the platform.
     nonisolated static func setsOut(_ trip: TransitTrip) -> Date? {

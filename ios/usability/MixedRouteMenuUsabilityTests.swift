@@ -31,6 +31,11 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         // Often the first touch of a launch, which the simulator may take back; the log tells that from a deaf row.
         XCTAssertTrue(tapMiddle("journey-compare-"+id, leadsTo:"journey-go-"+id), app.staticTexts["touch-log"].label)
     }
+    /// The first touch of a launch: one the log proves the simulator took back is given once more, any other fails.
+    private func firstTap(_ id: String, leadsTo next: String, line: UInt = #line) {
+        XCTAssertTrue(button(id).isHittable, id + " can be tapped", line: line)
+        XCTAssertTrue(tapMiddle(id, leadsTo: next), app.staticTexts["touch-log"].label, line: line)
+    }
     private func waitFor(_ description: String, _ condition: @escaping () -> Bool) {
         let item = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in condition() }, object:nil)
         let result = XCTWaiter.wait(for:[item],timeout:30)
@@ -241,8 +246,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-compare-"+recommended).isHittable)
         XCTAssertFalse(button("journey-refresh-options").exists, "One hint, on the route itself")
         capture("mixed-late-recommendation-keeps-preview")
-        button("journey-steps-"+inspected).tap()
-        XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10))
+        firstTap("journey-steps-"+inspected, leadsTo:"journey-start-navigation")
         XCTAssertTrue(button("journey-better-route").waitForExistence(timeout:10), "Reading the steps does not turn the better route down")
         button("返回路線").tap()
         XCTAssertTrue(button("journey-compare-"+recommended).waitForExistence(timeout:10))
@@ -298,7 +302,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertGreaterThan(options.count,5)
         XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","journey-compare-")).count,2,"The card weighs a few; the rest are one tap away")
         capture("mixed-more-options-compact")
-        button("journey-all-options").tap()
+        firstTap("journey-all-options", leadsTo:"journey-option-"+(options.first?["id"] as? String ?? ""))
         let last = options.last?["id"] as? String ?? ""
         let row = button("journey-option-"+last)
         let list = app.scrollViews.firstMatch
@@ -332,8 +336,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertLessThanOrEqual(chip.frame.maxX, app.frame.maxX)
         XCTAssertTrue(chip.label.contains("NT$") || chip.label.contains("元"), chip.label)
         capture("taxi-\(name)-chip")
-        chip.tap()
-        XCTAssertTrue(button("journey-call-taxi").waitForExistence(timeout:10))
+        firstTap("journey-taxi", leadsTo:"journey-call-taxi")
         XCTAssertEqual(state()["selected"] as? String,"taxi")
         XCTAssertFalse(chip.exists)
         capture("taxi-\(name)-card")
@@ -388,8 +391,8 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     func testTaiwanTaxiTellsWhatToSayAndStartsWhenACarIsFound() {
         launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection","--test-taxi-opened"])
         guard requireRouteMenu() else { return }
-        XCTAssertTrue(button("journey-taxi").waitForExistence(timeout:10)); button("journey-taxi").tap()
-        XCTAssertTrue(button("journey-call-taxi").waitForExistence(timeout:10)); button("journey-call-taxi").tap()
+        XCTAssertTrue(button("journey-taxi").waitForExistence(timeout:10)); firstTap("journey-taxi", leadsTo:"journey-call-taxi")
+        button("journey-call-taxi").tap()
         XCTAssertTrue(button("taxi-55688").waitForExistence(timeout:10), "Without Uber, 55688 stands first")
         XCTAssertTrue(button("taxi-uber").exists)
         capture("taxi-55688-choices")
@@ -423,9 +426,10 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
     func testACarToTheMetroHandsOverToTheTrain() {
         launch(["--preview-mixed-planning","--preview-taxi","--usability-fixture","--test-journey-selection"])
         guard requireRouteMenu() else { return }
-        let id = (state()["options"] as? [[String:Any]] ?? []).compactMap { $0["id"] as? String }.first { $0.contains("#taxi-access") } ?? ""
+        let ids = (state()["options"] as? [[String:Any]] ?? []).compactMap { $0["id"] as? String }
+        let id = ids.first { $0.contains("#taxi-access") } ?? ""
         XCTAssertFalse(id.isEmpty)
-        button("journey-all-options").tap()
+        firstTap("journey-all-options", leadsTo:"journey-option-"+(ids.first ?? ""))
         let row = button("journey-option-"+id), list = app.scrollViews.firstMatch
         for _ in 0..<6 where !(row.exists && row.isHittable && row.frame.maxY <= list.frame.maxY - 44) { list.swipeUp() }
         capture("taxi-part-full-list")
@@ -473,8 +477,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
             if minutes.indices.contains(position) { XCTAssertEqual(chain.label,"Ride \(minutes[position]) min") }
         }
         XCTAssertTrue(button("journey-steps-"+id).isEnabled)
-        button("journey-steps-"+id).tap()
-        XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10))
+        firstTap("journey-steps-"+id, leadsTo:"journey-start-navigation")
         XCTAssertTrue(button("journey-bike-pickup-0").exists)
         let options = state()["options"] as? [[String:Any]] ?? []
         let selected = options.first { $0["id"] as? String == id }
@@ -536,8 +539,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertFalse(button("journey-go-"+id).isEnabled)
         let steps = button("journey-steps-"+id)
         XCTAssertTrue(steps.isEnabled,"The rider must be able to inspect and adjust an unavailable pickup")
-        steps.tap()
-        XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout:10))
+        firstTap("journey-steps-"+id, leadsTo:"journey-start-navigation")
         XCTAssertFalse(button("journey-start-navigation").isEnabled)
         XCTAssertTrue(button("journey-bike-pickup-0").exists)
         XCTAssertEqual(state()["started"] as? Bool,false)

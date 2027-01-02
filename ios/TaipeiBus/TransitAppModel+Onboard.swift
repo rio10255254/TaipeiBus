@@ -458,26 +458,23 @@ extension TransitAppModel {
     /// The train the rider boards: the next one, or while they are still on the way to the station the first one they can
     /// reach. 「即將進站」 above a walk of ten minutes only made people run. `seconds` is nil where the headway alone is known.
     func trainInformation(_ ride: TransitRide, at date: Date) -> (label: String, source: String, seconds: Double?) {
-        let next: Double?
-        if let run = ride.train { next = run.departure.timeIntervalSince(date) + Double(delay(of: run, at: date) ?? 0) * 60 }
-        else if let official = metroArrival(ride, at: date) { next = Double(official) }
-        else if let estimate = metroPlatformEstimate(ride, at: date) { next = estimate.seconds }
-        else { next = timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date).map { Double($0) * 60 } }
-        if let theirs = reachableTrain(ride, next: next, at: date) { return theirs }
-        return (metroWaitLabel(ride, at: date), metroWaitSource(ride, at: date, brief: true), next)
+        if let theirs = reachableTrain(ride, at: date) { return (theirs.label, theirs.source, theirs.seconds) }
+        return (metroWaitLabel(ride, at: date), metroWaitSource(ride, at: date, brief: true), nextTrain(ride, at: date))
     }
-    /// Timed like the rest of the trip, so that it agrees with the arrival. Nil when the next train is theirs, and once
-    /// they are at the station, where no position says how far the platform is.
-    private func reachableTrain(_ ride: TransitRide, next: Double?, at date: Date) -> (label: String, source: String, seconds: Double?)? {
-        guard ride.train == nil, planner.started, case .walk(let index) = planner.currentStep, planner.stillWalking(at: index),
+    private func nextTrain(_ ride: TransitRide, at date: Date) -> Double? {
+        if let run = ride.train { return run.departure.timeIntervalSince(date) + Double(delay(of: run, at: date) ?? 0) * 60 }
+        if let official = metroArrival(ride, at: date) { return Double(official) }
+        if let estimate = metroPlatformEstimate(ride, at: date) { return estimate.seconds }
+        return timetabledWait(serviceID: ride.route.id, stationID: ride.boarding.stationID, direction: ride.direction, to: ride.alighting.stationID, at: date).map { Double($0) * 60 }
+    }
+    /// Timed like the rest of the trip, so that it agrees with the arrival. Nil when the next train is theirs.
+    func reachableTrain(_ ride: TransitRide, at date: Date) -> (label: String, source: String, seconds: Double)? {
+        guard ride.train == nil, case .walk(let index) = planner.currentStep, let ready = planner.secondsToPlatform(at: index, date: date),
               let option = planner.selected, option.rides.indices.contains(index), option.rides[index].id == ride.id,
-              let progress = planner.walkingProgress, let seen = progress.confirmedAt, date.timeIntervalSince(seen) < 90,
+              (nextTrain(ride, at: date) ?? 0) < ready,
               let wait = journeyDuration(option, at: date)?.waits.first, wait.evidence != .unknown, !wait.untilOpening else { return nil }
-        let leg = option.walks[index]
-        let ready = (leg.bike.map { $0.remaining(meters: progress.remainingDistance).total } ?? progress.remainingSeconds) + leg.stationAllowance
-        guard (next ?? 0) < ready else { return nil }
         let source = wait.evidence == .timetable ? AppText.text("依時刻表") : AppText.text("班距推估")
-        return (wait.arrivalLabel(readyAt: ready, at: date), AppText.text("可搭班次 · %@", source), ready + wait.seconds)
+        return (wait.arrivalLabel(readyAt: ready, at: date), AppText.text("可搭班次 · %@", source), wait.departureSeconds ?? (ready + wait.seconds))
     }
     /// Where the wait shown above comes from, so an estimate is never read as an official time.
     func metroWaitSource(_ ride: TransitRide, at date: Date, brief: Bool = false) -> String {

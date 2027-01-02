@@ -224,6 +224,19 @@ extension JourneyPlannerModel {
         return stillWalking(at: index)
     }
 
+    /// Seconds until a rider on the way to a station can board there. Until the phone has found them on the walk, as planned
+    /// less what has passed since; 「進站中」 stood above a walk of half an hour. Nil at the station, where no position
+    /// says how far the platform is, and when their last place is an old one.
+    func secondsToPlatform(at index: Int, date: Date) -> Double? {
+        guard started, currentStep == .walk(index), let leg = selected?.walks[index], !leg.drives, !leg.internalTransfer,
+              (leg.distance ?? 0) > 80, let planned = leg.duration else { return nil }
+        guard walkingLegIndex == index, let progress = walkingProgress, let seen = progress.confirmedAt else {
+            let left = planned - max(0, date.timeIntervalSince(stepBegan))
+            return left > 0 ? left : nil
+        }
+        guard stillWalking(at: index), date.timeIntervalSince(seen) < 90 else { return nil }
+        return (leg.bike.map { $0.remaining(meters: progress.remainingDistance).total } ?? progress.remainingSeconds) + leg.stationAllowance
+    }
     /// Beside 「步行剩餘」 stands a walker, also on the way to the bicycle and away from it.
     func legSymbol(at index: Int) -> String {
         guard let option = selected, option.walks.indices.contains(index), option.walks[index].bike != nil else { return "figure.walk" }
