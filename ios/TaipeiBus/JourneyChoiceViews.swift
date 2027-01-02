@@ -724,7 +724,7 @@ struct JourneySavedShortcuts: View {
                 ForEach(library.journeys.prefix(3)) { saved in
                     Button { choose(saved) } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: saved.symbol).foregroundStyle(MapChrome.secondaryText).frame(width: 24)
+                            Image(systemName: saved.symbol).foregroundStyle(MapChrome.secondaryText).symbolFrame(24)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(saved.title).liveFont(.body, weight: .medium)
                                 Text((saved.origin?.localizedName ?? AppText.text("目前位置")) + " → " + saved.destination.localizedName)
@@ -784,7 +784,7 @@ struct JourneyTimingExplanation: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(duration.components) { component in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: symbol(component.kind)).foregroundStyle(MapChrome.secondaryText).frame(width: 24)
+                    Image(systemName: symbol(component.kind)).foregroundStyle(MapChrome.secondaryText).symbolFrame(24)
                     Text(component.title).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Text(component.durationLabel).monospacedDigit().fixedSize()

@@ -236,7 +236,7 @@ struct TransitPanel: View {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: model.favorites.contains(station.id) ? "star.fill" : model.recentStationIDs.contains(station.id) ? "clock" : station.mode == .bus ? "mappin.circle.fill" : station.mode.isTrain ? "train.side.front.car" : "tram.circle.fill")
                             .foregroundStyle(model.favorites.contains(station.id) ? Color.yellow : MapChrome.secondaryText)
-                            .liveFont(.title2).frame(width: 30)
+                            .liveFont(.title2).symbolFrame(30, as: .title2)
                         VStack(alignment: .leading, spacing: 5) {
                             BilingualName(station).liveFont(.body, weight: .semibold)
                             // Which side of the road tells two stops of one name apart; the address only when that is unknown.
@@ -856,7 +856,7 @@ struct VehicleRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "bus.fill").foregroundStyle(.secondary).liveFont(.title3).frame(width: 30)
+                Image(systemName: "bus.fill").foregroundStyle(.secondary).liveFont(.title3).symbolFrame(30, as: .title3)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(vehicle.plate).liveFont(.body, weight: .semibold).monospaced()
                     Text(vehicle.destination == "方向未提供" ? vehicle.localizedRouteName : AppText.text("%@ · 往 %@", vehicle.localizedRouteName, vehicle.localizedDestination)).liveFont(.footnote).foregroundStyle(.secondary).lineLimit(2)

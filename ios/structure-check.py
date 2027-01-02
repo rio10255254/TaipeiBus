@@ -1,4 +1,5 @@
 """A few things about how the app is put together that the compiler does not say (see ARCHITECTURE.md)."""
+import json
 import re
 from pathlib import Path
 
@@ -49,6 +50,19 @@ for path in sources:
         if re.search(r"\.periodic\(from:.*by: (?!1\))", line):
             problems.append(f"{path.name}:{number} redraws its time on a beat of its own; use .together(seconds)")
 
+# A symbol in a width of its own beside text grows with it, or it lies over its neighbours at the large text sizes.
+for path in sources:
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if re.search(r"Image\(systemName:.*\.liveFont\(.*\.frame\(width: [1-3]?\d(?:, height: [1-3]?\d)?\)", line):
+            problems.append(f"{path.name}:{number} keeps a symbol in a fixed width; use .symbolFrame(width, as: style)")
+
+# A fill drawn with a picture ignores the night's colours: it stayed a bright patch on the dark map.
+appearance = (root / "TaipeiBus" / "NativeBusMap+Appearance.swift").read_text()
+listed = set(re.findall(r'"([^"]+)"', re.search(r"patternedFills: Set<String> = \[(.*?)\]", appearance, re.S)[1]))
+patterned = {layer["id"] for layer in json.loads((root / "TaipeiBus" / "taipei.json").read_text())["layers"] if "fill-pattern" in layer.get("paint", {})}
+if listed != patterned:
+    problems.append(f"NativeBusMap+Appearance.swift: patternedFills is {sorted(listed)}, the map's style has {sorted(patterned)}")
+
 if problems:
     raise SystemExit("Structure check failed:\n" + "\n".join(problems))
-print(f"Structure check passed: {len(sources)} files are in the project, screens set only what is theirs, notes under lists look alike, and times change together.")
+print(f"Structure check passed: {len(sources)} files are in the project, screens set only what is theirs, notes under lists look alike, times change together, symbols grow with their text, and the night map knows its patterns.")

@@ -573,6 +573,15 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         Thread.sleep(forTimeInterval: 1)
         button("journey-board").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         if button("journey-alight").waitForExistence(timeout: 10) { settle(2); review("audit-10h-on-board-large-text") }
+        // Choosing a route and reading its steps: the two screens a trip is decided on.
+        app.terminate()
+        launch(["--preview-mixed-planning", "--usability-fixture", "--test-journey-selection"] + size)
+        guard starting("journey-steps-").waitForExistence(timeout: 90) else { lost("route choices"); return }
+        settle(3); review("audit-10i-routes-large-text")
+        app.swipeUp(); settle(1); capture("audit-10j-routes-large-text-scrolled")
+        guard reach(starting("journey-steps-"), "steps in large text", timeout: 10) else { return }
+        settle(2); review("audit-10k-steps-large-text")
+        app.swipeUp(); settle(1); capture("audit-10l-steps-large-text-scrolled")
     }
 
     // MARK: Map taps: stops, YouBike and places

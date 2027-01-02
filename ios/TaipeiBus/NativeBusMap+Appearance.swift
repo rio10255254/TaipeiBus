@@ -394,6 +394,8 @@ extension NativeBusMap.Coordinator {
         }
     }
 
+    /// The layers the map's style fills with a picture (ios/structure-check.py compares them with it).
+    private static let patternedFills: Set<String> = ["landcover_wetland", "road_area_pattern"]
     private func applyBasePalette(_ style: MLNStyle) {
         func color(_ value: String) -> NSExpression { NSExpression(forConstantValue: UIColor(liveHex: value)) }
         for (id, day) in dayPaints {
@@ -413,9 +415,9 @@ extension NativeBusMap.Coordinator {
                 else { shade = "#222327" }
                 layer.fillColor = darkMode ? color(shade) : day["fill"]
                 layer.fillOutlineColor = darkMode ? color(shade) : day["outline"]
-                // Only the road-area layer has a pattern. Writing a captured empty pattern
-                // back to ordinary fills stops them drawing, so water and parks vanished.
-                if id == "road_area_pattern" { layer.fillPattern = darkMode ? nil : day["pattern"] }
+                // A pattern is a picture made for the day and covers the colour. Writing a captured empty
+                // pattern back to ordinary fills stops them drawing, so water and parks vanished.
+                if Self.patternedFills.contains(id) { layer.fillPattern = darkMode ? nil : day["pattern"] }
             }
             if let layer = layer as? MLNLineStyleLayer {
                 let shade: String

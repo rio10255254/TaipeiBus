@@ -179,7 +179,7 @@ struct DepartureReminderCard: View {
             Button { Haptics.selection(); open() } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "bell.fill").liveFont(.caption, weight: .semibold).foregroundStyle(.white)
-                        .frame(width: 28, height: 28).background(Circle().fill(Color(accentFill: live.appearance.accentColor)))
+                        .symbolFrame(28, 28, as: .caption).background(Circle().fill(Color(accentFill: live.appearance.accentColor)))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(AppText.text("往 %@", reminder.destination.localizedName)).liveFont(.subheadline, weight: .semibold).lineLimit(1)
                         Text([AppText.text("最晚 %@ 出發", RailClock.label(reminder.leave)), reminder.line].compactMap { $0 }.joined(separator: " · "))

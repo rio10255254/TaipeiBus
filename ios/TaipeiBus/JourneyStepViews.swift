@@ -103,7 +103,7 @@ private struct TripStop: View {
         .accessibilityElement(children: .combine)
         .padding(.leading, TripRail.width + TripRail.gap).padding(.vertical, 8).frame(minHeight: 40)
         .background(alignment: .leading) {
-            VStack(spacing: 0) { above.line.frame(maxHeight: .infinity); symbol; below.line.frame(maxHeight: .infinity) }
+            VStack(spacing: 0) { above.line.frame(maxHeight: .infinity); symbol.dynamicTypeSize(...DynamicTypeSize.xLarge); below.line.frame(maxHeight: .infinity) }
                 .frame(width: TripRail.width).accessibilityHidden(true)
         }
         .opacity(faded ? 0.5 : 1)
@@ -144,7 +144,7 @@ private struct JourneyWalkingStep: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: walked ? "checkmark.circle.fill" : leg.internalTransfer ? "arrow.triangle.swap" : leg.drives ? "car.fill" : "figure.walk").liveFont(.body, weight: .semibold)
-                .foregroundStyle(walked ? MapChrome.positive : MapChrome.secondaryText).frame(width: 24)
+                .foregroundStyle(walked ? MapChrome.positive : MapChrome.secondaryText).symbolFrame(24)
                 .symbolSwap(walked)
             VStack(alignment: .leading, spacing: 5) {
                 // Where it leads is the next place on the line; here stands only how long and how far.

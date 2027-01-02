@@ -46,7 +46,7 @@ struct BikeStationCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Image(systemName: returning ? "parkingsign.circle.fill" : "bicycle").liveFont(.subheadline, weight: .semibold).foregroundStyle(.white)
-                        .frame(width: 36, height: 36).background(Circle().fill(tint(returning ? docks : bikes)))
+                        .symbolFrame(36, 36, as: .subheadline).background(Circle().fill(tint(returning ? docks : bikes)))
                         // A new station bounces its mark; the colour follows its supply.
                         .symbolBounce(station.id).smoothChanges(returning ? docks : bikes)
                     VStack(alignment: .leading, spacing: 2) {

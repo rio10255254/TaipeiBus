@@ -599,7 +599,7 @@ struct JourneyPlanningView: View {
                         choose(TravelPlace(name: station.name, address: station.localizedPlace, coordinate: station.coordinate, englishName: station.englishName))
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: station.mode.symbol).foregroundStyle(MapChrome.secondaryText).frame(width: 22)
+                            Image(systemName: station.mode.symbol).foregroundStyle(MapChrome.secondaryText).symbolFrame(22)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(station.localizedBearing.isEmpty ? station.localizedName : station.localizedBearing).liveFont(.subheadline, weight: .medium)
                                 Text(station.address.isEmpty ? station.localizedName : station.mode.isTrain ? AppText.text(station.address) : station.address).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(2)
@@ -611,7 +611,7 @@ struct JourneyPlanningView: View {
                 }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: (group.stations.first { $0.mode != .bus } ?? group.stations[0]).mode.symbol).foregroundStyle(MapChrome.secondaryText).frame(width: 22)
+                        Image(systemName: (group.stations.first { $0.mode != .bus } ?? group.stations[0]).mode.symbol).foregroundStyle(MapChrome.secondaryText).symbolFrame(22)
                         BilingualName(chinese: group.name, english: group.localizedName).liveFont(.body, weight: .medium).foregroundStyle(Color.primary)
                         Spacer(minLength: 4)
                         Text(AppText.text("%@ 處", group.stations.count)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
@@ -634,7 +634,7 @@ struct JourneyPlanningView: View {
     private func placeButton(_ place: TravelPlace, symbol: String) -> some View {
         Button { choose(place) } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol).liveFont(.title3).foregroundStyle(MapChrome.secondaryText).frame(width: 24)
+                Image(systemName: symbol).liveFont(.title3).foregroundStyle(MapChrome.secondaryText).symbolFrame(24, as: .title3)
                 VStack(alignment: .leading, spacing: 3) {
                     BilingualName(chinese: place.name, english: place.englishName ?? AppText.text(place.name)).liveFont(.body, weight: .medium)
                     if !place.address.isEmpty { Text(place.address).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(1) }

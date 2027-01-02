@@ -177,10 +177,25 @@ private struct JourneyDockSurface: ViewModifier {
     @Environment(\.liveSettings) private var live
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    /// Where the card may not grow as tall as its content, the content scrolls inside it, its buttons in sight first.
+    var maxHeight: CGFloat? = nil
+    @State private var contentHeight: CGFloat = 0
+    /// A line at the edge fades out; cut straight through, it read as a fault.
+    private func scrolling(_ content: some View, within limit: CGFloat) -> some View {
+        let height = contentHeight > 0 ? min(contentHeight, limit) : limit, edge = contentHeight > limit + 1 ? Color.clear : Color.black
+        return ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 } }
+            .scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.bottom)
+            .frame(height: height)
+            .mask {
+                LinearGradient(stops: [.init(color: edge, location: 0), .init(color: .black, location: 16 / height),
+                                       .init(color: .black, location: 1 - 12 / height), .init(color: edge, location: 1)], startPoint: .top, endPoint: .bottom)
+            }
+    }
     func body(content: Content) -> some View {
         let shape = live.shape(.card)
-        content.padding(.horizontal, 16 * CGFloat(live.appearance.spacingScale)).padding(.top, 14)
+        let padded = content.padding(.horizontal, 16 * CGFloat(live.appearance.spacingScale)).padding(.top, 14)
             .padding(.bottom, 16)
+        Group { if let maxHeight { scrolling(padded, within: maxHeight) } else { padded } }
             .background {
                 if reduceTransparency || live.appearance.solidSurfaces { shape.fill(Color(uiColor: .secondarySystemBackground)) }
                 else { shape.fill(.thickMaterial) }
@@ -190,7 +205,7 @@ private struct JourneyDockSurface: ViewModifier {
     }
 }
 extension View {
-    func journeyDockSurface() -> some View { modifier(JourneyDockSurface()) }
+    func journeyDockSurface(maxHeight: CGFloat? = nil) -> some View { modifier(JourneyDockSurface(maxHeight: maxHeight)) }
 }
 
 private struct JourneyWaitingActions: View {
@@ -347,6 +362,7 @@ struct JourneyGuideCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
+    var maxHeight: CGFloat? = nil
     let showJourney: () -> Void
     @State private var chooseVehicle = false
     /// The step on screen before the latest change, so a step forward rises into place and
@@ -485,7 +501,7 @@ struct JourneyGuideCard: View {
                 .id(stageKey)
                 .transition(stageTransition)
             }
-            .journeyDockSurface()
+            .journeyDockSurface(maxHeight: maxHeight)
             .environment(\.tripStageNamespace, stageSpace)
             .smoothChanges(planner.currentStep)
             .smoothChanges(model.language)

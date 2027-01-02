@@ -86,13 +86,12 @@ extension Color {
         }
     }
 }
-private struct LiveFontModifier: ViewModifier {
-    @Environment(\.liveSettings) private var live
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let style: Font.TextStyle
-    let weight: Font.Weight
-    let design: Font.Design
-    private var uiStyle: UIFont.TextStyle {
+/// What a measure of the design becomes at the reader's text size.
+private enum TextGrowth {
+    static func scaled(_ value: CGFloat, as style: UIFont.TextStyle, at size: DynamicTypeSize) -> CGFloat {
+        UIFontMetrics(forTextStyle: style).scaledValue(for: value, compatibleWith: UITraitCollection(preferredContentSizeCategory: size.contentSizeCategory))
+    }
+    static func style(_ style: Font.TextStyle) -> UIFont.TextStyle {
         switch style {
         case .largeTitle: return .largeTitle
         case .title: return .title1
@@ -107,12 +106,31 @@ private struct LiveFontModifier: ViewModifier {
         default: return .body
         }
     }
+}
+private struct LiveFontModifier: ViewModifier {
+    @Environment(\.liveSettings) private var live
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let style: Font.TextStyle
+    let weight: Font.Weight
+    let design: Font.Design
     func body(content: Content) -> some View {
-        let category = UITraitCollection(preferredContentSizeCategory: .large)
-        let base = UIFont.preferredFont(forTextStyle: uiStyle, compatibleWith: category).pointSize
-        let traits = UITraitCollection(preferredContentSizeCategory: dynamicTypeSize.contentSizeCategory)
-        let size = UIFontMetrics(forTextStyle: uiStyle).scaledValue(for: base * CGFloat(live.appearance.textScale), compatibleWith: traits)
+        let uiStyle = TextGrowth.style(style)
+        let base = UIFont.preferredFont(forTextStyle: uiStyle, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+        let size = TextGrowth.scaled(base * CGFloat(live.appearance.textScale), as: uiStyle, at: dynamicTypeSize)
         return content.font(.system(size: size, weight: weight, design: design))
+    }
+}
+/// The place of a symbol beside text. It grows with the text, or the symbol would lie over its neighbours; but only to the
+/// first of the accessibility sizes, as from there on the words need the width more than their picture does.
+private struct SymbolFrameModifier: ViewModifier {
+    @Environment(\.liveSettings) private var live
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let width: CGFloat
+    let height: CGFloat?
+    let style: Font.TextStyle
+    func body(content: Content) -> some View {
+        let growth = max(1, TextGrowth.scaled(100 * CGFloat(live.appearance.textScale), as: TextGrowth.style(style), at: min(dynamicTypeSize, .accessibility1)) / 100)
+        content.dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: width * growth, height: height.map { $0 * growth })
     }
 }
 extension DynamicTypeSize {
@@ -137,6 +155,10 @@ extension DynamicTypeSize {
 extension View {
     func liveFont(_ style: Font.TextStyle, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
         modifier(LiveFontModifier(style: style, weight: weight, design: design))
+    }
+    /// The width, or the disc, a symbol has beside its text; `style` is the one the symbol is drawn in.
+    func symbolFrame(_ width: CGFloat, _ height: CGFloat? = nil, as style: Font.TextStyle = .body) -> some View {
+        modifier(SymbolFrameModifier(width: width, height: height, style: style))
     }
     /// The small explanation under a list's section. Said out loud, because a sheet's first one was at times drawn like a heading, large and bold.
     func sectionNote() -> some View {

@@ -172,7 +172,7 @@ private struct NextBusRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "bus.fill").liveFont(.subheadline, weight: .semibold).foregroundStyle(MapChrome.secondaryText)
-                .frame(width: 28)
+                .symbolFrame(28, as: .subheadline)
             VStack(alignment: .leading, spacing: 2) {
                 Text(live.text("下一班")).liveFont(.body, weight: .semibold)
                 Text(live.text(guide.emptyPositionLabel)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText).lineLimit(2)

@@ -360,13 +360,9 @@ struct TransitHomeView: View {
             if dynamicTypeSize.isAccessibilitySize {
                 // At accessibility sizes the card would grow over the instruction banner; it scrolls
                 // within the space below the banner instead.
-                ScrollView {
-                    JourneyGuideCard(model: model, planner: planner) { showJourneyItinerary = true; journeyDetent = .large; showJourney = true }
+                JourneyGuideCard(model: model, planner: planner, maxHeight: max(220, viewportHeight - bannerOffset - 72 * CGFloat(live.appearance.spacingScale))) {
+                    showJourneyItinerary = true; journeyDetent = .large; showJourney = true
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .defaultScrollAnchor(.bottom)
-                .frame(maxHeight: max(220, viewportHeight - bannerOffset - 72 * CGFloat(live.appearance.spacingScale)))
-                .clipShape(live.shape(.card))
             } else {
                 JourneyGuideCard(model: model, planner: planner) { showJourneyItinerary = true; journeyDetent = .large; showJourney = true }
             }
@@ -849,7 +845,7 @@ private struct MapPlaceCard: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: category?.symbol ?? "mappin").liveFont(.subheadline, weight: .semibold).foregroundStyle(.white)
-                .frame(width: 36, height: 36)
+                .symbolFrame(36, 36, as: .subheadline)
                 .background(Circle().fill(Color(liveHex: colorScheme == .dark ? category?.darkHex ?? "#A7B3C6" : category?.hex ?? "#6E7C91")))
             VStack(alignment: .leading, spacing: 2) {
                 Text(place.localizedName).liveFont(.headline, weight: .semibold).lineLimit(2).minimumScaleFactor(0.85)
@@ -905,7 +901,7 @@ private struct NearbyStationChips: View {
             HStack(spacing: 8) {
                 Image(systemName: station.mode.symbol).liveFont(.caption, weight: .semibold)
                     .foregroundStyle(RouteTint.color(for: ""))
-                    .frame(width: 28, height: 28)
+                    .symbolFrame(28, 28, as: .caption)
                     .background(Circle().strokeBorder(RouteTint.color(for: ""), lineWidth: 1.6))
                 VStack(alignment: .leading, spacing: 2) {
                     // One name and a short bearing: the chip is half a phone wide.

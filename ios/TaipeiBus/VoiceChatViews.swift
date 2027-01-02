@@ -207,7 +207,7 @@ struct VoiceChatPanel: View {
                 // cost iOS 26 6% of the main thread.
                 Image(systemName: status.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 22)
+                    .symbolFrame(22, as: .subheadline)
                 Text(status.text).font(.subheadline.weight(.semibold))
                     .contentTransition(.opacity)
                 Spacer(minLength: 4)
@@ -376,7 +376,7 @@ private struct PlaceChoiceCard: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: place.isTransitPlace == true ? "tram.fill" : "mappin.circle.fill")
-                    .font(.title3).foregroundStyle(.tint).frame(width: 28)
+                    .font(.title3).foregroundStyle(.tint).symbolFrame(28, as: .title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(place.localizedName).font(.subheadline.weight(.semibold)).lineLimit(1)
                     if !place.address.isEmpty {

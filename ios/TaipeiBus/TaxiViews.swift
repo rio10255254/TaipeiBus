@@ -224,7 +224,7 @@ private struct TaxiRow: View {
     var body: some View {
         Button { Haptics.selection(); action() } label: {
             HStack(spacing: 14) {
-                Image(systemName: symbol).liveFont(.body, weight: .semibold).foregroundStyle(Color(accentInk: live.appearance.accentColor)).frame(width: 28)
+                Image(systemName: symbol).liveFont(.body, weight: .semibold).foregroundStyle(Color(accentInk: live.appearance.accentColor)).symbolFrame(28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).liveFont(.body, weight: .semibold).foregroundStyle(Color.primary)
                     Text(detail).liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true)
