@@ -121,7 +121,9 @@ public struct VehicleArrivalForecast: Sendable {
     }
     private struct Crossing: Sendable { let index: Int; let date: Date }
     private struct SegmentSample: Sendable { let vehicleID: String; let seconds: Double; let date: Date }
-    private var history: [String: [Observation]] = [:]
+    private var history: [String: [Observation]] = [:] { didSet { onRoute = Self.byRoute(history) } }
+    /// The buses of each route and direction in `history`: a ride asks for those of its own line, not for all of the city's.
+    private var onRoute: [String: [String]] = [:]
     private var crossings: [String: Crossing] = [:]
     private var segments: [String: [SegmentSample]] = [:]
     private var metadataRevision: UUID?
@@ -131,6 +133,11 @@ public struct VehicleArrivalForecast: Sendable {
     /// The latest official arrival estimates, for segments the shared rule times from their differences.
     private var estimates: EstimateFeed?
     public init() {}
+    private static func byRoute(_ history: [String: [Observation]]) -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        for (id, records) in history { if let last = records.last { result[last.route + ":" + last.direction, default: []].append(id) } }
+        return result
+    }
 
     /// - Parameter estimates: the official arrival estimates that came with these positions, if any.
     public mutating func ingest(_ vehicles: [BusVehicle], metadata: TransitMetadata, at date: Date, estimates: EstimateFeed? = nil) {
@@ -591,10 +598,9 @@ public struct VehicleArrivalForecast: Sendable {
 
     /// Whether another bus on the same route and direction was last seen between `from` and `to`.
     private func hasBusAhead(of bus: BusVehicle, from: Double, to: Double, at date: Date) -> Bool {
-        history.contains { id, samples in
-            guard id != bus.id, let last = samples.last else { return false }
-            return last.route == bus.routeID && last.direction == bus.direction && last.along > from + 5 && last.along < to &&
-                date.timeIntervalSince(last.date) <= 90
+        (onRoute[bus.routeID + ":" + bus.direction] ?? []).contains { id in
+            guard id != bus.id, let last = history[id]?.last else { return false }
+            return last.along > from + 5 && last.along < to && date.timeIntervalSince(last.date) <= 90
         }
     }
 
@@ -607,8 +613,8 @@ public struct VehicleArrivalForecast: Sendable {
         let terminalStart = journey.anchors.first!.match.along * Double(journey.direction)
         let terminalEnd = journey.anchors.last!.match.along * Double(journey.direction)
         var durations = 0.0, distance = 0.0, positions: [Double] = []
-        for records in history.values {
-            guard let latest = records.last, latest.route == ride.route.id, latest.direction == ride.direction,
+        for id in onRoute[ride.route.id + ":" + ride.direction] ?? [] {
+            guard let records = history[id], let latest = records.last,
                   (-5...30).contains(date.timeIntervalSince(latest.date)) else { continue }
             let samples = records.filter { latest.date.timeIntervalSince($0.date) <= 180 }
             guard samples.count >= 3, let earliest = samples.first else { continue }

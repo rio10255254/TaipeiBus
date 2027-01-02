@@ -251,6 +251,8 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         option.tap(); settle(2.5); capture("audit-02j-choice-on-map")
         // With real buses the row may have changed between finding it and touching it: what opened is what counts.
         let shown = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch
+        // A row that left the list while the finger was on it opens nothing; a rider touches the next one.
+        if !shown.waitForExistence(timeout: 10), firstOption.exists { firstOption.tap(); settle(2.5); capture("audit-02j-choice-on-map-again") }
         guard shown.waitForExistence(timeout: 10) else { note("the chosen route on the map", false); return }
         let id = String(shown.identifier.dropFirst("journey-steps-".count))
         guard tap(button("journey-steps-" + id), "steps of the chosen route", timeout: 15) else { return }
