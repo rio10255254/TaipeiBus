@@ -312,10 +312,13 @@ extension JourneyPlannerModel {
     /// Whether a bus three minutes away can still be caught changes with every reading, and the trip with it, by minutes.
     /// Such a route took the recommendation for a moment and then kept it. A clear gain and a route found only now do not
     /// wait, nor does anything once the recommended one cannot be taken: its last bus gone, its bicycles out.
+    /// A gain that hangs on a change is never clear: whether that bus, a quarter of an hour away, can be caught goes back
+    /// and forth with its own time, and nobody has to hurry for it.
     private func steadied(_ ranked: [JourneyOption], at date: Date) -> [JourneyOption] {
         guard verdictGiven, let best = ranked.first, let shown = options.first, shown.id != best.id, comparedRoutes.contains(best.id),
               let leader = usableRoutes(at: clock(date)).first(where: { $0.id == shown.id }), constraints.allows(leader),
               supplyRisk(leader, at: date).isFinite, let now = duration(leader, at: date), let next = duration(best, at: date),
+              now.waits.dropFirst().contains(where: \.missedNext) || next.change != nil ||
               !JourneyRevisionPolicy.shouldOffer(current: weight(leader, now), alternative: weight(best, next), currentUsable: true) else { challenger = nil; return ranked }
         if challenger?.id != best.id { challenger = (best.id, steadyClock) }
         if patienceOver { challenger = nil; return ranked }

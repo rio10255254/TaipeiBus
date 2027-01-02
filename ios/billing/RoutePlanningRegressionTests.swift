@@ -139,6 +139,30 @@ import XCTest
         hear(80, 600); p.refreshRecommendations()
         XCTAssertEqual(p.options.first?.id, soon.id, "Asked for, the recommendation does not wait")
     }
+    /// The bus to change to is a quarter of an hour away; each reading says something else about whether it can be caught.
+    func testAChangeThatIsJustMissedDoesNotTurnTheListOverAtOnce() throws {
+        var first = try XCTUnwrap(choice("1", rideSeconds: 600).rides.first), second = try XCTUnwrap(choice("2", rideSeconds: 600).rides.first)
+        first.railService = BusDayService(headway: try XCTUnwrap(BusHeadway(published: "3030")))
+        second.railService = BusDayService(headway: try XCTUnwrap(BusHeadway(published: "2020")))
+        let trip = TransitTrip(rides: [first, second], accessDistance: 0, egressDistance: 0, transferDistance: 0, score: 0, rideSeconds: [600, 600])
+        let walks = [90.0, 60, 0].map { WalkingLeg(from: start, to: start, duration: $0) }
+        let changing = JourneyOption(id: trip.id, trip: trip, walks: walks), direct = choice("3", rideSeconds: 2_100)
+        let now = JourneyDuration.previewDate(Date()), p = planner([])
+        func hear(_ seconds: Double, change: Int) {
+            p.fixtureClock = now.addingTimeInterval(seconds)
+            p.updateSnapshot(TransitSnapshot(estimates: EstimateFeed(seconds: ["1:1-a": 400, "2:2-a": change, "3:3-a": 400], updatedAt: p.fixtureClock!)))
+        }
+        hear(0, change: 1_400)
+        p.auditLoadChoices([changing, direct], from: p.origin!, to: p.destination!)
+        XCTAssertEqual(p.options.first?.id, changing.id); p.retainVisiblePreview()
+        hear(10, change: 1_080)
+        XCTAssertGreaterThan(try XCTUnwrap(p.duration(changing, at: now)).totalSeconds, 2_800, "Missed by seconds, it is the bus twenty minutes later")
+        XCTAssertEqual(p.options.first?.id, changing.id, "The next reading may take that back")
+        hear(25, change: 1_400); hear(40, change: 1_080)
+        XCTAssertEqual(p.options.first?.id, changing.id)
+        p.fixtureClock = now.addingTimeInterval(75); p.passTime()
+        XCTAssertEqual(p.options.first?.id, direct.id, "Missed for good, it gives way")
+    }
     func testAChosenBusThatHasGoneMakesTheOneTurnedDownWorthAnotherLook() throws {
         let (soon, later, p, now) = try aBusOnItsWay()
         // Passed over a moment ago for a bus that came sooner.
