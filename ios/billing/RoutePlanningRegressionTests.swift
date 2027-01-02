@@ -89,7 +89,7 @@ import XCTest
         p.fixtureClock = now
         p.updateSnapshot(TransitSnapshot(estimates: EstimateFeed(seconds: ["37:37-a": 200, "311:311-a": 510], updatedAt: now)))
         p.auditLoadChoices([soon, later], from: p.origin!, to: p.destination!)
-        XCTAssertEqual(p.options.map(\.id), [soon.id, later.id])
+        XCTAssertEqual(p.options.map(\.id), [soon.id], "While the sooner one can be caught, the other has nothing to offer")
         return (soon, later, p, now)
     }
     func testTheRecommendationDoesNotWaitForTheNextAnswerOnceItsBusHasGone() throws {
