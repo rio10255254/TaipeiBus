@@ -17,7 +17,7 @@ public enum TransitServiceCalendar {
     public static func isHoliday(_ date: Date) -> Bool {
         // Thousands of boarding/transfer labels ask about the same one or two
         // service days. Reuse that answer without rounding the departure time.
-        let day = Int(floor((date.timeIntervalSince1970 + Double(zone.secondsFromGMT(for:date)))/86_400))
+        let day = TaipeiClock.dayNumber(date)
         cache.lock.lock(); defer { cache.lock.unlock() }
         if let value = cache.values[day] { return value }
         let parts = calendar.dateComponents([.year, .month, .day, .weekday], from: date)

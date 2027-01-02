@@ -17,6 +17,25 @@ final class TwoCityFeedTests: XCTestCase {
         ]
     }
 
+    /// The app builds the indexes once, after the metro has joined the buses, and finds all it found before.
+    func testIndexesBuiltOnceFindTheSame() throws {
+        let sources = [(source: "tpe", feeds: try city(route: 100, path: 10, name: "307", stops: [(101, 5000, "西門", 121.508), (102, 5001, "台北車站", 121.517)])),
+                       (source: "ntpc", feeds: try city(route: 200, path: 20, name: "藍39", stops: [(201, 5001, "臺北車站", 121.5171), (202, 6000, "板橋", 121.46)]))]
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let metro = try MetroNetwork(data: Data(contentsOf: root.appendingPathComponent("TaipeiBus/MetroNetwork.json")))
+        var twice = try FeedDecoder.metadata(sources: sources), once = try FeedDecoder.metadata(sources: sources, indexed: false)
+        XCTAssertTrue(once.routeCatalog.groups.isEmpty)
+        XCTAssertEqual(once.journeys.count, twice.journeys.count)
+        metro.attach(to: &twice); metro.attach(to: &once)
+        XCTAssertEqual(once.routeCatalog.groups.map(\.id), twice.routeCatalog.groups.map(\.id))
+        XCTAssertEqual(Set(once.parents.keys), Set(twice.parents.keys))
+        XCTAssertEqual(once.routeCatalog.search("藍39").first?.name, "藍39")
+        let here = Coordinate(latitude: 25.04, longitude: 121.51)
+        for text in ["西門", "板橋", "台北車站"] {
+            let found = once.stationSearch.search(text, near: here).map(\.id)
+            XCTAssertFalse(found.isEmpty); XCTAssertEqual(found, twice.stationSearch.search(text, near: here).map(\.id))
+        }
+    }
     func testAStopLocationBothCitiesServeIsOneStationWithBothRoutes() throws {
         let taipei = try city(route: 100, path: 10, name: "307", stops: [(101, 5000, "西門", 121.508), (102, 5001, "台北車站", 121.517)])
         let newTaipei = try city(route: 200, path: 20, name: "99", stops: [(201, 5001, "臺北車站", 121.5171), (202, 6000, "板橋", 121.46)])
@@ -37,6 +56,31 @@ final class TwoCityFeedTests: XCTestCase {
         let estimates = EstimateFeed(seconds: ["100:102": 300, "200:201": 120], updatedAt: Date())
         let rows = StationArrival.rows(station: shared, metadata: metadata, snapshot: TransitSnapshot(estimates: estimates), now: Date())
         XCTAssertEqual(rows.map(\.stop.routeID), ["200", "100"])
+    }
+
+    func testExpresswayMarkersStayInTheRouteButAreNeverStations() throws {
+        // New Taipei lists markers such as 「國道1號41Km(虛擬站不停靠)」 between real stops. A rider can neither
+        // board nor get off there, so trips must not start, end or change buses at one.
+        let express = try city(route: 300, path: 30, name: "9001", stops: [
+            (301, 8000, "板橋", 121.46), (302, 8001, "國道1號41Km(虛擬站不停靠)", 121.47), (303, 8002, "台北車站", 121.517)])
+        let metadata = try FeedDecoder.metadata(sources: [express])
+        XCTAssertEqual(metadata.orderedStops(routeID: "30", direction: "0").map(\.id), ["301", "302", "303"],
+                       "the marker keeps its place in the route's stop order")
+        XCTAssertNil(metadata.stations["8001"])
+        XCTAssertEqual(Set(metadata.stations.keys), ["8000", "8002"])
+        XCTAssertTrue(metadata.stationSearch.search("國道", near: .taipei).isEmpty)
+        let marker = try XCTUnwrap(metadata.stops["302"]).coordinate
+        let trips = TripPlanner(metadata: metadata).plan(from: marker, to: Coordinate(latitude: 25.04, longitude: 121.517),
+                                                         maximumWalk: 1_200, limit: 6)
+        XCTAssertTrue(trips.allSatisfy { trip in trip.rides.allSatisfy { $0.boarding.id != "302" && $0.alighting.id != "302" } })
+        // The wider search has its own list of stops.
+        let planner = MultimodalPlanner(metadata: metadata), board = try XCTUnwrap(metadata.stops["301"]).coordinate, end = try XCTUnwrap(metadata.stops["303"]).coordinate
+        for (from, to) in [(marker, end), (board, marker), (board, end)] {
+            for ride in planner.plan(from: from, to: to, maximumWalk: 1_200).flatMap(\.rides) {
+                XCTAssertEqual([ride.boarding.id, ride.alighting.id], ["301", "303"]); XCTAssertEqual(ride.stopCount, 1, "One stop on, whatever is passed")
+            }
+        }
+        XCTAssertFalse(planner.plan(from: board, to: end, maximumWalk: 1_200).isEmpty)
     }
 
     func testALaterCityNeverReplacesAnIdAndAnUnreadableOneIsLeftOut() throws {

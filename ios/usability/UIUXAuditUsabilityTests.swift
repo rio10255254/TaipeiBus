@@ -4,7 +4,8 @@ import XCTest
 /// Each screen keeps a screenshot, its element tree and a measured list of the controls
 /// that are under Apple's 44-point touch minimum, unlabeled, cut off at the screen edge or
 /// overlapping another control. Design findings never fail the run: a reviewer reads them.
-/// Only a step that cannot be reached is logged, and the tour continues past it.
+/// A step that cannot be reached is logged, and the tour continues past it. Where nothing after it can be reached either
+/// the run fails: once it stood on the home screen, saw nothing of a trip and counted as passed.
 final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
     private var steps: [[String: Any]] = []
     private var screens: [[String: Any]] = []
@@ -50,19 +51,31 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
     private func starting(_ prefix: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
     }
-    /// Taps a control as a rider would and records whether it could be reached.
+    /// Taps a control as a rider would and records whether it could be reached. The rows of a system menu are
+    /// tapped by their place (`inMenu`): on a slow machine XCTest at times finds no activation point for a row
+    /// that is plainly on screen, and ends the test there.
     @discardableResult
-    private func tap(_ element: XCUIElement, _ step: String, timeout: TimeInterval = 10) -> Bool {
+    private func tap(_ element: XCUIElement, _ step: String, timeout: TimeInterval = 10, inMenu: Bool = false) -> Bool {
         guard element.waitForExistence(timeout: timeout) else { note(step, false, "not found"); return false }
-        if element.isHittable { element.tap(); note(step, true); return true }
+        // While the app is still starting a control can be found long before it is in its place, and its frame is then
+        // given in other units: a third of the way down the screen, where the map was.
+        if !inMenu, !element.isHittable { waitUntil(5) { element.isHittable } }
+        if !inMenu, element.isHittable { element.tap(); note(step, true); return true }
         let frame = element.frame, screen = app.frame
         guard frame.width > 0, screen.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
             note(step, false, "exists but not on screen \(frame)"); return false
         }
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
-        note(step, true, "not hittable; tapped its centre \(frame)")
+        note(step, true, inMenu ? "" : "not hittable; tapped its centre \(frame)")
         return true
     }
+    /// For a step that everything after it depends on.
+    private func reach(_ element: XCUIElement, _ step: String, timeout: TimeInterval = 10, line: UInt = #line) -> Bool {
+        let reached = tap(element, step, timeout: timeout)
+        if !reached { XCTFail("The tour ends here: " + step, line: line) }
+        return reached
+    }
+    private func lost(_ step: String, line: UInt = #line) { note(step, false); XCTFail("The tour ends here: " + step, line: line) }
     private func back() {
         let bar = app.navigationBars.firstMatch
         if bar.exists, bar.buttons.firstMatch.exists { bar.buttons.firstMatch.tap() }
@@ -190,8 +203,15 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         tap(button("map-location"), "recentre"); settle(3)
         if tap(nearest, "nearby stop shortcut", timeout: 30) {
             settle(3.5); review("audit-01j-nearby-stop-on-map")
+            let folded = app.descendants(matching: .any).matching(identifier: "map-station-inline-label").firstMatch.frame
             if tap(button("map-station-expand"), "station label: expand", timeout: 8) {
                 settle(1.5); review("audit-01k-station-label-expanded")
+                // Above its pin the label grows upward, below it (a small phone) downward: the edge beside
+                // the pin stays where it was. Growing both ways from the middle is what covered the pin.
+                let grewDown = button("map-station-details").frame.maxY - folded.maxY
+                let grewUp = folded.minY - button("map-station-expand").frame.minY
+                note("the opened label stays clear of its pin", min(grewDown, grewUp) <= 14, "down \(grewDown), up \(grewUp)")
+                XCTAssertLessThanOrEqual(min(grewDown, grewUp), 14, "The opened label must not grow over the stop's pin")
                 if tap(button("map-station-details"), "station label: details", timeout: 5) {
                     settle(3); review("audit-01l-station-details-sheet")
                     tap(button("transit-details-close"), "close station details", timeout: 5); settle(1.5)
@@ -206,15 +226,15 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
 
     func test02DestinationSearchCompareAndNavigate() {
         launch(["--test-journey-selection"])
-        guard tap(button("home-destination-search"), "home: destination search", timeout: 60) else { return }
+        guard reach(button("home-destination-search"), "home: destination search", timeout: 60) else { return }
         settle(1.5); review("audit-02a-destination-search-empty")
         let field = app.textFields["journey-search-field"]
-        guard tap(field, "destination field") else { return }
+        guard reach(field, "destination field") else { return }
         field.typeText("內湖"); settle(3)
         review("audit-02b-typing-suggestions")
         field.typeText("站")
         let place = app.staticTexts["內湖站"].firstMatch
-        guard place.waitForExistence(timeout: 25) else { note("suggestion 內湖站", false); capture("audit-02x-no-suggestion"); return }
+        guard place.waitForExistence(timeout: 25) else { capture("audit-02x-no-suggestion"); lost("suggestion 內湖站"); return }
         let searched = Date()
         place.tap()
         settle(1); capture("audit-02c-planning-in-progress")
@@ -223,28 +243,32 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         settle(2); review("audit-02d-route-preview")
         if tap(button("journey-plan-more"), "more trip options menu", timeout: 5) {
             settle(1); review("audit-02e-more-menu")
-            if tap(app.buttons["推薦順序說明"].firstMatch, "recommendation order explanation", timeout: 3) {
-                settle(1); capture("audit-02f-ranking-explanation")
+            if tap(app.buttons["推薦順序說明"].firstMatch, "recommendation order explanation", timeout: 3, inMenu: true) {
+                XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "The menu's row opens the explanation")
+                capture("audit-02f-ranking-explanation")
                 dismissAlert(["知道了"])
             } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap() }
             settle(1)
         }
-        let pages = app.descendants(matching: .any).matching(identifier: "journey-preview-pages").firstMatch
-        if pages.exists {
-            pages.swipeLeft(); settle(3); review("audit-02g-second-route-page")
-            pages.swipeRight(); settle(2)
+        if tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-compare-")).firstMatch, "open another route in the list", timeout: 4) {
+            settle(3); review("audit-02g-second-route-open")
         }
         if tap(button("journey-all-options"), "all route choices", timeout: 5) {
             settle(2); review("audit-02h-all-choices")
             app.swipeUp(); settle(1.2); capture("audit-02i-all-choices-scrolled"); app.swipeDown(); settle(1)
         }
         let option = firstOption
-        guard option.waitForExistence(timeout: 10) else { note("a route choice", false); return }
-        let id = String(option.identifier.dropFirst("journey-option-".count))
+        guard option.waitForExistence(timeout: 10) else { lost("a route choice"); return }
         option.tap(); settle(2.5); capture("audit-02j-choice-on-map")
-        guard tap(button("journey-steps-" + id), "steps of the chosen route", timeout: 15) else { return }
+        // With real buses the row may have changed between finding it and touching it: what opened is what counts.
+        let shown = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-steps-")).firstMatch
+        // A row that left the list while the finger was on it opens nothing; a rider touches the next one.
+        if !shown.waitForExistence(timeout: 10), firstOption.exists { firstOption.tap(); settle(2.5); capture("audit-02j-choice-on-map-again") }
+        guard shown.waitForExistence(timeout: 10) else { lost("the chosen route on the map"); return }
+        let id = String(shown.identifier.dropFirst("journey-steps-".count))
+        guard reach(button("journey-steps-" + id), "steps of the chosen route", timeout: 15) else { return }
         settle(2); review("audit-02k-itinerary")
-        app.swipeUp(); settle(1.2); review("audit-02l-itinerary-scrolled")
+        // Before scrolling: the button sits at the top, and tapping where it scrolled away to reaches the status bar.
         if tap(button("journey-time-info"), "how times are estimated", timeout: 4) {
             settle(1.2); review("audit-02m-time-explanation")
             if !tap(button("journey-time-close"), "close time explanation", timeout: 3) {
@@ -252,16 +276,19 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             }
             settle(1)
         }
+        app.swipeUp(); settle(1.2); review("audit-02l-itinerary-scrolled")
         app.swipeDown(); settle(1)
-        guard tap(button("journey-start-navigation"), "start navigation") else { return }
+        guard reach(startFromSteps, "start navigation") else { return }
         settle(3.5); review("audit-02n-navigation-walking")
+        // A tap that starts nothing must fail here, not pass as a control the audit could not find.
+        XCTAssertFalse(startFromSteps.exists, "Go starts the trip on the first tap")
         if tap(button("journey-options"), "trip during navigation", timeout: 8) {
             settle(2); review("audit-02o-trip-during-navigation")
             tap(button("journey-back"), "back to the map", timeout: 5); settle(2)
         }
-        if tap(button("journey-end"), "end the trip", timeout: 8) {
-            settle(1.2); capture("audit-02p-end-confirmation")
-            dismissAlert(["結束行程"])
+        if tap(button("journey-more"), "more for this trip", timeout: 8) {
+            settle(1.2); capture("audit-02p-trip-menu")
+            tap(button("結束行程"), "end the trip", timeout: 5, inMenu: true)
             settle(2.5); capture("audit-02q-after-ending")
         }
     }
@@ -270,7 +297,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
 
     func test03StopsSearchAndStationDetails() {
         launch()
-        guard tap(button("站牌"), "home: stops button", timeout: 60) else { return }
+        guard reach(button("站牌"), "home: stops button", timeout: 60) else { return }
         let result = starting("station-result-")
         note("nearby stop list", result.waitForExistence(timeout: 30))
         settle(2.5); review("audit-03a-nearby-stops")
@@ -281,7 +308,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             review("audit-03c-stop-search-results")
             if tap(button("station-results-map"), "show results on the map", timeout: 4) { settle(3); review("audit-03d-stop-results-on-map") }
         }
-        guard tap(result, "first stop result", timeout: 15) else { return }
+        guard reach(result, "first stop result", timeout: 15) else { return }
         settle(3.5); review("audit-03e-station-details")
         let close = button("transit-details-close")
         if close.waitForExistence(timeout: 5) {
@@ -292,7 +319,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         }
         if tap(button("收藏站牌"), "favourite the stop", timeout: 4) { settle(1); capture("audit-03g-favourited") }
         let route = starting("station-route-")
-        guard tap(route, "a route at this stop", timeout: 15) else { return }
+        guard reach(route, "a route at this stop", timeout: 15) else { return }
         settle(3.5); review("audit-03h-route-at-the-stop")
         app.swipeUp(); settle(1.2); capture("audit-03i-route-at-the-stop-scrolled")
         if tap(starting("route-approaching-"), "an approaching bus", timeout: 6) {
@@ -309,13 +336,14 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
 
     func test04RouteKeypadAndRouteMap() {
         launch()
-        guard tap(button("路線"), "home: routes button", timeout: 60) else { return }
+        guard reach(button("路線"), "home: routes button", timeout: 60) else { return }
         note("route keypad", button("route-key-3").waitForExistence(timeout: 90))
         settle(1); review("audit-04a-route-keypad")
         for key in ["3", "0", "7"] { tap(button("route-key-" + key), "key " + key, timeout: 5) }
         settle(1.5); review("audit-04b-route-results")
         let route = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "route-result-", "307")).firstMatch
-        guard tap(route, "route 307") else { return }
+        // The unoptimized build takes its time over two cities' routes; the tour is here to see the pages.
+        guard reach(route, "route 307", timeout: 60) else { return }
         settle(4.5); review("audit-04c-route-details")
         if tap(button("route-boarding-selector"), "choose the boarding stop", timeout: 5) {
             settle(1.2); capture("audit-04d-boarding-stop-menu")
@@ -330,7 +358,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             tap(button("transit-details-close"), "close buses", timeout: 5); settle(2)
         }
         tap(button("關閉選取"), "leave the route", timeout: 5); settle(2)
-        guard tap(button("路線"), "routes again", timeout: 10) else { return }
+        guard reach(button("路線"), "routes again", timeout: 10) else { return }
         settle(1.5); review("audit-04i-route-history")
         if tap(button("route-text-keyboard"), "type a route name", timeout: 5) {
             let field = app.textFields["transit-search-field"]
@@ -342,7 +370,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
 
     func test05WaitingBoardingAndArrival() {
         launch(["--preview-boarding-fixture", "--usability-fixture"])
-        guard button("journey-board").waitForExistence(timeout: 90) else { note("waiting screen", false); return }
+        guard button("journey-board").waitForExistence(timeout: 90) else { lost("waiting screen"); return }
         settle(2); review("audit-05a-waiting-for-the-bus")
         if tap(button("boarding-vehicle-TEST-02"), "track the second bus") { settle(2.5); review("audit-05b-tracking-a-bus") }
         if tap(button("journey-all-vehicles"), "all arriving buses") {
@@ -354,7 +382,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             tap(button("返回地圖"), "back to map", timeout: 5); settle(1.5)
         }
         if tap(button("journey-walk-to-stop"), "walk to the stop", timeout: 5) { settle(3); review("audit-05e-walk-to-the-stop") }
-        guard tap(button("journey-board"), "on board") else { return }
+        guard reach(button("journey-board"), "on board") else { return }
         settle(2.5); review("audit-05f-on-board")
         if tap(button("journey-onboard-vehicle"), "which bus am I on", timeout: 5) {
             settle(1.5); review("audit-05g-choose-my-bus")
@@ -365,9 +393,9 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             settle(2); review("audit-05h-stops-along-the-ride")
             tap(button("journey-stops-done"), "close stops", timeout: 5); settle(1)
         }
-        guard tap(button("journey-alight"), "got off") else { return }
+        guard reach(button("journey-alight"), "got off") else { return }
         settle(2.5); review("audit-05i-last-walk")
-        guard tap(button("journey-arrive"), "arrived") else { return }
+        guard reach(button("journey-arrive"), "arrived") else { return }
         settle(2); review("audit-05j-arrived")
         tap(button("完成"), "finish", timeout: 5); settle(2)
         capture("audit-05k-home-after-trip")
@@ -384,8 +412,8 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             }
         } else { note("transfer waiting screen", false) }
         app.terminate()
-        launch(["--preview-metro-fixture", "--usability-fixture"])
-        guard button("journey-board").waitForExistence(timeout: 100) else { note("metro waiting screen", false); return }
+        launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls"])
+        guard button("journey-board").waitForExistence(timeout: 100) else { lost("metro waiting screen"); return }
         settle(2.5); review("audit-06c-metro-waiting")
         if tap(button("live-trains-trial"), "live trains trial chip", timeout: 4) { settle(3); review("audit-06d-live-trains") }
         Thread.sleep(forTimeInterval: 1)
@@ -393,6 +421,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         if button("journey-alight").waitForExistence(timeout: 10) {
             settle(2.5); review("audit-06e-metro-on-board")
             button("journey-alight").tap(); settle(2.5); review("audit-06f-metro-exit")
+            note("the destination's flag stands above the viaduct", camera()["flagsAboveTracks"] as? Bool == true && camera()["flagsShown"] as? Int ?? 0 > 0)
         } else { note("metro on board", false) }
     }
 
@@ -412,13 +441,13 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         } else { note("mixed choices", false) }
         app.terminate()
         launch(["--preview-youbike-planning", "--usability-fixture", "--test-journey-selection"])
-        guard tap(button("journey-all-options"), "YouBike choices", timeout: 120) else { return }
+        guard reach(button("journey-all-options"), "YouBike choices", timeout: 120) else { return }
         settle(2); review("audit-07e-youbike-choices")
         let option = firstOption
-        guard option.waitForExistence(timeout: 20) else { return }
+        guard option.waitForExistence(timeout: 20) else { lost("a YouBike route"); return }
         let id = String(option.identifier.dropFirst("journey-option-".count))
         option.tap(); settle(2)
-        guard tap(button("journey-steps-" + id), "YouBike steps", timeout: 20) else { return }
+        guard reach(button("journey-steps-" + id), "YouBike steps", timeout: 20) else { return }
         settle(2); review("audit-07f-youbike-steps")
         if tap(button("journey-bike-pickup-0"), "pickup station", timeout: 6) {
             settle(2.5); review("audit-07g-youbike-station-card")
@@ -431,7 +460,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
 
     func test08SettingsProAndInformation() {
         launch()
-        guard tap(button("資料來源與地圖設定"), "map: settings button", timeout: 60) else { return }
+        guard reach(button("資料來源與地圖設定"), "map: settings button", timeout: 60) else { return }
         _ = app.navigationBars["資訊與設定"].waitForExistence(timeout: 10)
         settle(1.5); review("audit-08a-settings")
         app.swipeUp(); settle(1); review("audit-08b-settings-bottom"); app.swipeDown(); settle(1)
@@ -474,6 +503,8 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         for _ in 0..<3 where english.exists && !english.isHittable { app.swipeDown(); settle(0.5) }
         if english.waitForExistence(timeout: 5) {
             english.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); settle(2)
+            // A tap on the list while it still glides only stops it.
+            if english.value as? String != "1" { english.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); settle(2) }
             review("audit-08j-settings-in-english")
             english.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); settle(2)
             note("language switched back", true, english.value as? String ?? "")
@@ -505,7 +536,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         }
         app.terminate()
         launch(["--test-language", "en", "--preview-boarding-fixture", "--usability-fixture"])
-        guard button("journey-board").waitForExistence(timeout: 90) else { return }
+        guard button("journey-board").waitForExistence(timeout: 90) else { lost("waiting screen"); return }
         settle(2); review("audit-09e-waiting-english")
         Thread.sleep(forTimeInterval: 1)
         button("journey-board").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -536,12 +567,21 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         }
         app.terminate()
         launch(["--preview-boarding-fixture", "--usability-fixture"] + size)
-        guard button("journey-board").waitForExistence(timeout: 90) else { return }
+        guard button("journey-board").waitForExistence(timeout: 90) else { lost("waiting screen"); return }
         settle(2); review("audit-10f-waiting-large-text")
         app.swipeUp(); settle(1); capture("audit-10g-waiting-large-text-scrolled")
         Thread.sleep(forTimeInterval: 1)
         button("journey-board").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         if button("journey-alight").waitForExistence(timeout: 10) { settle(2); review("audit-10h-on-board-large-text") }
+        // Choosing a route and reading its steps: the two screens a trip is decided on.
+        app.terminate()
+        launch(["--preview-mixed-planning", "--usability-fixture", "--test-journey-selection"] + size)
+        guard starting("journey-steps-").waitForExistence(timeout: 90) else { lost("route choices"); return }
+        settle(3); review("audit-10i-routes-large-text")
+        app.swipeUp(); settle(1); capture("audit-10j-routes-large-text-scrolled")
+        guard reach(starting("journey-steps-"), "steps in large text", timeout: 10) else { return }
+        settle(2); review("audit-10k-steps-large-text")
+        app.swipeUp(); settle(1); capture("audit-10l-steps-large-text-scrolled")
     }
 
     // MARK: Map taps: stops, YouBike and places
@@ -559,6 +599,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             settle(1); review("audit-11a-place-card")
             if tap(button("place-card-route"), "route to the place", timeout: 4) {
                 settle(6); review("audit-11b-route-to-place")
+                note("a place around the corner is walked to", button("journey-go-walking").waitForExistence(timeout: 20))
                 if !tap(button("journey-close"), "close the route", timeout: 5) { app.swipeDown(velocity: .fast) }
                 settle(2)
             }
@@ -581,7 +622,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
             } else { note("open a YouBike station", false) }
         }
         // Stop markers are reported while the stop list is browsing the map.
-        guard tap(button("站牌"), "stops for map markers", timeout: 10) else { return }
+        guard reach(button("站牌"), "stops for map markers", timeout: 10) else { return }
         let marker = waitUntil(30) { (self.camera()["markerID"] as? String) != nil }
         note("a stop marker on screen", marker)
         if marker, let x = camera()["markerX"] as? Double, let y = camera()["markerY"] as? Double {

@@ -153,7 +153,7 @@ final class NavigationReadinessUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertFalse(probe()["started"] as? Bool ?? true)
         let go = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-go-")).firstMatch
         XCTAssertTrue(go.waitForExistence(timeout: 10)); go.tap()
-        XCTAssertTrue(button("journey-end").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("journey-more").waitForExistence(timeout: 10))
         waitState("An explicit departure begins the trip", { $0["started"] as? Bool == true })
         let phase = probe()["step"] as? Int
         XCTAssertNotNil(phase)
@@ -161,19 +161,15 @@ final class NavigationReadinessUsabilityTests: JourneyUsabilityTestBase {
         capture(english ? "navigation-background-english" : "navigation-background-chinese")
         app.activate()
         waitState("Returning keeps the same step", { $0["started"] as? Bool == true && $0["step"] as? Int == phase })
-        button("journey-end").tap()
-        let keep = button(english ? "Continue navigation" : "繼續導航")
-        XCTAssertTrue(keep.waitForExistence(timeout: 10)); keep.tap()
-        waitState("Cancelling end keeps navigation", { $0["started"] as? Bool == true })
-        button("journey-end").tap()
-        capture(english ? "navigation-confirm-end-english" : "navigation-confirm-end-chinese")
-        let confirm = app.buttons.matching(identifier: "journey-confirm-end").firstMatch
-        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
-        else {
-            let end = app.buttons.matching(NSPredicate(format: "label == %@", english ? "End trip" : "結束行程"))
-                .allElementsBoundByIndex.first { $0.isHittable }
-            XCTAssertNotNil(end); end?.tap()
-        }
+        // Ending is one deliberate step away: opening the menu and leaving it keeps the trip.
+        let end = english ? "End trip" : "結束行程"
+        button("journey-more").tap()
+        XCTAssertTrue(button(end).waitForExistence(timeout: 10))
+        capture(english ? "navigation-end-choice-english" : "navigation-end-choice-chinese")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()
+        XCTAssertTrue(button(end).waitForNonExistence(timeout: 10))
+        waitState("Leaving the menu keeps navigation", { $0["started"] as? Bool == true })
+        chooseInTripMenu(end)
         waitState("Ending clears the trip and its background work", {
             $0["started"] as? Bool == false && $0["background"] as? Bool == false && $0["liveActivity"] as? Bool == false
         })

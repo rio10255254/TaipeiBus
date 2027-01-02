@@ -65,18 +65,21 @@ public struct VehicleArrivalDisplay: Equatable, Sendable {
     public let explanation: String
     /// Present only when there is sufficient evidence and no known source conflict.
     public let prediction: VehicleArrivalPrediction?
+    /// The official time of the stop counts down to this very bus: beside that time, its own says the same minutes.
+    public var isOfficialNext = false
 }
 
 /// A whole-ride planning estimate, never the official arrival time of a named bus.
 public struct RidingTimeEstimate: Equatable, Sendable {
     public enum Evidence: String, Sendable {
-        case stationHistory, officialProfile, officialEstimates, railProfile, recentTraffic, typical
+        case stationHistory, officialProfile, officialEstimates, railProfile, railTimetable, recentTraffic, typical
         /// Share of the ride time it may plausibly run early or late, by how the time was obtained.
         /// Calibrated remotely (ForecastTuning) against recorded arrivals.
         public var spreadFraction: Double {
             let tuning = ForecastTuning.current
             switch self {
             case .railProfile: return tuning.railSpread
+            case .railTimetable: return 0
             case .stationHistory: return tuning.stationHistorySpread
             // Official arrival estimates measured as close to actual times as the profiles (TravelTimeModel).
             case .officialProfile, .officialEstimates: return tuning.officialProfileSpread
@@ -94,7 +97,7 @@ public struct RidingTimeEstimate: Equatable, Sendable {
     public var spreadSeconds: Double { seconds * evidence.spreadFraction }
     /// What a whole journey's riding rests on: its weakest ride's evidence.
     public static func weakest(_ estimates: [RidingTimeEstimate]) -> Evidence {
-        let order: [Evidence] = [.typical, .recentTraffic, .officialEstimates, .officialProfile, .railProfile]
+        let order: [Evidence] = [.typical, .recentTraffic, .officialEstimates, .officialProfile, .railProfile, .railTimetable]
         return order.first { kind in estimates.contains { $0.evidence == kind } } ?? .stationHistory
     }
     public var sourceLabel: String {
@@ -103,6 +106,7 @@ public struct RidingTimeEstimate: Equatable, Sendable {
         case .officialProfile: return AppText.text("依官方分時段車程")
         case .officialEstimates: return AppText.text("依官方到站預估")
         case .railProfile: return AppText.text("依官方捷運站間車程")
+        case .railTimetable: return AppText.text("依時刻表")
         case .recentTraffic: return AppText.text("依目前路線車流")
         case .typical: return AppText.text("一般車程估計")
         }
@@ -111,15 +115,18 @@ public struct RidingTimeEstimate: Equatable, Sendable {
 
 /// Predictions belong to a physical vehicle. Official route/stop ETAs have no vehicle identifier.
 public struct VehicleArrivalForecast: Sendable {
-    private struct Observation: Sendable {
-        let route: String
-        let direction: String
-        let along: Double
-        let date: Date
+    private struct Observation: Sendable { let along: Double; let date: Date }
+    /// What one bus reported while it stayed on one route and direction.
+    private struct Track: Sendable {
+        let route: String, direction: String
+        var reports: [Observation]
+        func follows(_ bus: BusVehicle) -> Bool { route == bus.routeID && direction == bus.direction }
     }
     private struct Crossing: Sendable { let index: Int; let date: Date }
     private struct SegmentSample: Sendable { let vehicleID: String; let seconds: Double; let date: Date }
-    private var history: [String: [Observation]] = [:]
+    private var history: [String: Track] = [:] { didSet { onRoute = Self.byRoute(history) } }
+    /// The buses of each route and direction in `history`: a ride asks for those of its own line, not for all of the city's.
+    private var onRoute: [String: [String]] = [:]
     private var crossings: [String: Crossing] = [:]
     private var segments: [String: [SegmentSample]] = [:]
     private var metadataRevision: UUID?
@@ -129,15 +136,25 @@ public struct VehicleArrivalForecast: Sendable {
     /// The latest official arrival estimates, for segments the shared rule times from their differences.
     private var estimates: EstimateFeed?
     public init() {}
+    private static func byRoute(_ history: [String: Track]) -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        for (id, track) in history { result[track.route + ":" + track.direction, default: []].append(id) }
+        return result
+    }
+    /// What the bus reported on the way it runs now, in the three minutes before its latest report.
+    private func recentReports(of bus: BusVehicle) -> ArraySlice<Observation> {
+        guard let track = history[bus.id], track.follows(bus) else { return [] }
+        let reports = track.reports
+        let first = reports.firstIndex { (-5...180).contains(bus.observedAt.timeIntervalSince($0.date)) } ?? reports.endIndex
+        return reports[first...].prefix { (-5...180).contains(bus.observedAt.timeIntervalSince($0.date)) }
+    }
 
     /// - Parameter estimates: the official arrival estimates that came with these positions, if any.
     public mutating func ingest(_ vehicles: [BusVehicle], metadata: TransitMetadata, at date: Date, estimates: EstimateFeed? = nil) {
         if let estimates { self.estimates = estimates }
         if metadataRevision != metadata.revision {
             var signatures: [String: Int] = [:]
-            let contexts = vehicles.map { ($0.routeID, $0.direction) } + history.values.compactMap { values in
-                values.last.map { ($0.route, $0.direction) }
-            }
+            let contexts = vehicles.map { ($0.routeID, $0.direction) } + history.values.map { ($0.route, $0.direction) }
             for (route, direction) in contexts {
                 let key = route + ":" + direction
                 guard signatures[key] == nil else { continue }
@@ -150,9 +167,8 @@ public struct VehicleArrivalForecast: Sendable {
                 }
                 signatures[key] = hash.finalize()
             }
-            history = history.filter { _, values in
-                guard let latest = values.last else { return false }
-                let key = latest.route + ":" + latest.direction
+            history = history.filter { _, track in
+                let key = track.route + ":" + track.direction
                 return signatures[key] != nil && signatures[key] == roadSignatures[key]
             }
             crossings = crossings.filter { history[$0.key] != nil }
@@ -160,7 +176,7 @@ public struct VehicleArrivalForecast: Sendable {
         }
         // One missing packet must not erase the preceding traffic sample. The
         // public prediction still requires a fresh GPS report from this vehicle.
-        var current = history.filter { $0.value.last.map { (-5...90).contains(date.timeIntervalSince($0.date)) } ?? false }
+        var current = history.filter { $0.value.reports.last.map { (-5...90).contains(date.timeIntervalSince($0.date)) } ?? false }
         var currentCrossings = crossings.filter { current[$0.key] != nil }
         for bus in vehicles {
             current[bus.id] = nil; currentCrossings[bus.id] = nil
@@ -168,10 +184,8 @@ public struct VehicleArrivalForecast: Sendable {
                   let journey = metadata.journey(routeID: bus.routeID, direction: bus.direction) else {
                 timingFeedback.discard(vehicle: bus.id); continue
             }
-            var samples = (history[bus.id] ?? []).filter {
-                $0.route == bus.routeID && $0.direction == bus.direction &&
-                (-5...600).contains(date.timeIntervalSince($0.date))
-            }
+            var samples = history[bus.id].flatMap { $0.follows(bus) ? $0.reports : nil } ?? []
+            samples.removeAll { !(-5...600).contains(date.timeIntervalSince($0.date)) }
             let along = match.along * Double(journey.direction)
             var crossing = samples.isEmpty ? nil : crossings[bus.id]
             if let last = samples.last,
@@ -183,13 +197,11 @@ public struct VehicleArrivalForecast: Sendable {
                 if let last = samples.last {
                     let interval = bus.observedAt.timeIntervalSince(last.date), moved = along - last.along
                     if (1...90).contains(interval), moved > 2, moved / interval <= 25 {
-                        for (index, anchor) in journey.anchors.enumerated() {
-                            let point = anchor.match.along * Double(journey.direction)
-                            guard point > last.along, point <= along else { continue }
+                        for (index, point) in journey.travelled.enumerated() where point > last.along && point <= along {
                             let time = last.date.addingTimeInterval(interval * (point - last.along) / moved)
                             if index > 0 {
                                 timingFeedback.crossed(vehicle: bus.id,
-                                    key: segmentKey(bus.routeID,bus.direction,journey,index,metadata),stopID: anchor.stop.id,at: time)
+                                    key: segmentKey(bus.routeID,bus.direction,journey,index,metadata),stopID: journey.anchors[index].stop.id,at: time)
                             }
                             if let prior = crossing, prior.index == index - 1 {
                                 let seconds = time.timeIntervalSince(prior.date)
@@ -203,9 +215,10 @@ public struct VehicleArrivalForecast: Sendable {
                         }
                     }
                 }
-                samples.append(Observation(route: bus.routeID, direction: bus.direction, along: along, date: bus.observedAt))
+                samples.append(Observation(along: along, date: bus.observedAt))
             }
-            current[bus.id] = Array(samples.suffix(40)); currentCrossings[bus.id] = crossing
+            if samples.count > 40 { samples.removeFirst(samples.count - 40) }
+            current[bus.id] = Track(route: bus.routeID, direction: bus.direction, reports: samples); currentCrossings[bus.id] = crossing
         }
         history = current; crossings = currentCrossings
         segments = segments.compactMapValues { values in
@@ -264,9 +277,7 @@ public struct VehicleArrivalForecast: Sendable {
             guard age <= 30 else { return nil }
             return VehicleArrivalPrediction(seconds: 0, uncertaintySeconds: 30, evidence: .recentMovement, nearStop: true)
         }
-        let samples = (history[bus.id] ?? []).filter {
-            $0.route == bus.routeID && $0.direction == bus.direction && (-5...180).contains(bus.observedAt.timeIntervalSince($0.date))
-        }
+        let samples = recentReports(of: bus)
         var speed: Double?, movingHistory = false, matureHistory = false, observedDistance = 0.0, speedVariation = 0.3
         if let first = samples.first, let last = samples.last {
             let interval = last.date.timeIntervalSince(first.date), moved = last.along - first.along
@@ -291,11 +302,30 @@ public struct VehicleArrivalForecast: Sendable {
         let route = metadata.route(bus.routeID) ?? BusRoute(id: bus.routeID, parentID: bus.parentRouteID, name: "", variantName: "", departure: "", destination: "")
         let inService = movingHistory || (bus.hasSpeed && bus.speed >= 5) || along > firstAlong + 150
         let live = TravelTimeModel.liveEstimates(estimates, at: date)
+        /// What a time to a stop `distance` metres ahead rests on, when each segment is timed by the shared rule
+        /// and this bus's own pace.
+        func ownEvidence(seconds: Double, distance: Double, learned: Int, profiled: Int, estimated: Int,
+                         fallback: Int) -> VehicleArrivalPrediction.Evidence {
+            // A short movement sample cannot describe distant traffic or extrapolate a terminal dwell over the whole route.
+            let withinObservedHorizon = seconds <= 900 && distance <= max(1_200, observedDistance * 4 + 40)
+            // One fresh moving GPS report can provide a short-range estimate before
+            // history matures. Never extend a terminal layover or a 50-minute crawl
+            // across the route, and never use a straight-line distance to the stop.
+            let localGPS = age <= 30 && inService && bus.hasSpeed && (5...80).contains(bus.speed) &&
+                seconds <= 600 && distance <= 2_500
+            return age > 30 ? .limited :
+                fallback == 0 && profiled + estimated > 0 ? (estimated > profiled ? .officialEstimates : .officialProfile) :
+                learned > 0 && fallback == 0 ? .roadHistory : matureHistory && withinObservedHorizon ? .recentMovement :
+                localGPS ? .routeProgress : .limited
+        }
         // One walk along the remaining segments by the shared rule. Segments without crossings, an official
         // profile or official estimates take this bus's own pace, or with `cityPace` the city's pace for the hour.
         func walk(cityPace: Bool) -> (seconds: Double, variance: Double, learned: Int, profiled: Int, estimated: Int,
-                                      fallback: Int, paced: Double)? {
+                                      fallback: Int, paced: Double, reached: Double)? {
             var seconds = 0.0, variance = 0.0, learned = 0, profiled = 0, estimated = 0, fallback = 0, paced = 0.0
+            // The time to the last stop before the target that this bus's own evidence still describes.
+            var reached = 0.0
+            let leads = along < firstAlong
             for index in journey.anchors.indices.dropFirst().prefix(target) {
                 let start = journey.anchors[index - 1].match.along * Double(journey.direction)
                 let end = journey.anchors[index].match.along * Double(journey.direction)
@@ -337,30 +367,30 @@ public struct VehicleArrivalForecast: Sendable {
                 case .cityPace: fallback += 1; paced += segment.seconds
                 }
                 seconds += segment.seconds; variance += segment.margin * segment.margin
+                if !cityPace, index < target, ownEvidence(seconds: seconds, distance: end - along, learned: learned, profiled: profiled,
+                                                          estimated: estimated, fallback: fallback + (leads ? 1 : 0)) != .limited {
+                    reached = seconds
+                }
             }
             if target == 0 || along < firstAlong {
                 guard let pace = speed ?? (allowTypicalWhenStopped || cityPace ? tuning.typicalSpeed : nil) else { return nil }
                 let leading = (target == 0 ? progress.distance : firstAlong - along) * tuning.paceFactor(at: date.addingTimeInterval(seconds))
                 seconds += leading / pace; variance += pow(leading / pace * speedVariation, 2); fallback += 1
+                if reached > 0 { reached += leading / pace }
             }
-            return seconds > 0 ? (seconds, variance, learned, profiled, estimated, fallback, paced) : nil
+            return seconds > 0 ? (seconds, variance, learned, profiled, estimated, fallback, paced, reached) : nil
         }
         guard var timed = walk(cityPace: false) else { return nil }
-        // A short movement sample cannot describe distant traffic or extrapolate a terminal dwell over the whole route.
-        let withinObservedHorizon = timed.seconds <= 900 && progress.distance <= max(1_200, observedDistance * 4 + 40)
-        // One fresh moving GPS report can provide a short-range estimate before
-        // history matures. Never extend a terminal layover or a 50-minute crawl
-        // across the route, and never use a straight-line distance to the stop.
-        let localGPS = age <= 30 && inService && bus.hasSpeed && (5...80).contains(bus.speed) &&
-            timed.seconds <= 600 && progress.distance <= 2_500
-        var evidence: VehicleArrivalPrediction.Evidence = age > 30 ? .limited :
-            timed.fallback == 0 && timed.profiled + timed.estimated > 0 ? (timed.estimated > timed.profiled ? .officialEstimates : .officialProfile) :
-            timed.learned > 0 && timed.fallback == 0 ? .roadHistory : matureHistory && withinObservedHorizon ? .recentMovement :
-            localGPS ? .routeProgress : .limited
+        var evidence = ownEvidence(seconds: timed.seconds, distance: progress.distance, learned: timed.learned,
+            profiled: timed.profiled, estimated: timed.estimated, fallback: timed.fallback)
         if evidence == .limited, isUnderWay(bus, journey: journey, at: date), let city = walk(cityPace: true) {
             // This bus's own pace would be extrapolated past what it describes (a bus held at a light made
             // distant stops 5–12 minutes late): the segments without evidence take the city's pace instead.
+            // A bus slower than the city would then reach this stop before a nearer one timed by its own pace,
+            // so the change of rule never goes back behind that stop.
+            let reached = timed.reached
             timed = city; evidence = .cityPace
+            timed.seconds = max(city.seconds, reached)
         }
         // Do not count down a stopped bus, or manufacture an arrival after GPS updates cease.
         let elapsed = bus.hasSpeed && bus.speed >= 5 ? min(age, 15, timed.seconds * 0.1) : 0
@@ -414,7 +444,9 @@ public struct VehicleArrivalForecast: Sendable {
             return VehicleArrivalPrediction(seconds: seconds, uncertaintySeconds: spread, evidence: .official, nearStop: false)
         }
         func shown(_ value: VehicleArrivalPrediction) -> VehicleArrivalDisplay {
-            VehicleArrivalDisplay(label: value.label, positionLabel: position, explanation: value.evidenceLabel, prediction: value)
+            VehicleArrivalDisplay(label: value.label, positionLabel: position, explanation: value.evidenceLabel, prediction: value,
+                // Much later than that time, it is another bus that is meant, one that reports no position.
+                isOfficialNext: officialNext(nil).map { value.seconds <= $0.seconds + max(150, $0.seconds * 0.3) } ?? false)
         }
         guard let result = prediction(bus, stopID: stopID, metadata: metadata, at: date,
                                       allowTypicalWhenStopped: allowTypicalWhenStopped) else {
@@ -434,6 +466,15 @@ public struct VehicleArrivalForecast: Sendable {
             if let official = officialNext(result) { return shown(official) }
             return VehicleArrivalDisplay(label: position, positionLabel: position,
                 explanation: AppText.text("行駛紀錄較少或變化較大，先顯示站數，等待時間確認。") + officialAdvice, prediction: nil)
+        }
+        // The official estimate is for the next bus, so one with another bus ahead of it cannot come sooner:
+        // the list read 「約 2 分」 for the first bus and 「約 1 分」 for the second.
+        if let official = officialSeconds, !result.nearStop, result.seconds < Double(official), let match = bus.roadMatch {
+            let along = match.along * Double(journey.direction)
+            if hasBusAhead(of: bus, from: along, to: along + progress.distance, at: date) {
+                return shown(VehicleArrivalPrediction(seconds: Double(official), uncertaintySeconds: result.uncertaintySeconds,
+                                                      evidence: result.evidence, nearStop: false))
+            }
         }
         return shown(result)
     }
@@ -485,6 +526,10 @@ public struct VehicleArrivalForecast: Sendable {
         let tuning = ForecastTuning.current
         let riderProgress = progress?.rideID == ride.id ? progress : nil
         let targetID = stopID ?? ride.alighting.id
+        if let train = ride.train {
+            let index = stopID.flatMap { id in ride.stops.firstIndex { $0.id == id } } ?? train.arrivals.count - 1
+            return RidingTimeEstimate(seconds: max(0, train.arrivals[index].timeIntervalSince(train.departure)), evidence: .railTimetable, observedVehicles: 0)
+        }
         if ride.route.mode != .bus, let seconds = metadata.metro.ridingSeconds(routeID: ride.route.id, direction: ride.direction,
             from: ride.boarding.stationID, to: ride.alighting.stationID) {
             return RidingTimeEstimate(seconds: seconds, evidence: .railProfile, observedVehicles: 0)
@@ -493,13 +538,13 @@ public struct VehicleArrivalForecast: Sendable {
         let live = TravelTimeModel.liveEstimates(estimates, at: start)
         var seconds = 0.0, sources: [TravelTimeModel.Source] = []
         func time(_ from: String, _ to: String, meters: Double, fraction: Double, crossings: (seconds: [Double], vehicles: Int) = ([], 0),
-                  pace: TravelTimeModel.Pace, correction: Double = 1) {
+                  scheduled: Double?, pace: TravelTimeModel.Pace, correction: Double = 1) {
             let at = start.addingTimeInterval(seconds)
             guard let segment = TravelTimeModel.segment(route: ride.route, meters: meters, fraction: fraction, crossings: crossings,
                 official: { metadata.officialTravelTimes.seconds(route: ride.route.parentID, subroute: ride.route.id,
                     direction: ride.direction, from: from, to: to, travellingAt: at, observedAt: date) },
                 estimates: { live.flatMap { TravelTimeModel.estimated($0, parentRouteID: ride.route.parentID, from: from, to: to) } },
-                pace: pace, travellingAt: at, correction: correction, tuning: tuning) else { return }
+                scheduled: scheduled, pace: pace, travellingAt: at, correction: correction, tuning: tuning) else { return }
             seconds += segment.seconds; sources.append(segment.source)
         }
         guard let journey = metadata.journey(routeID: ride.route.id, direction: ride.direction),
@@ -510,7 +555,8 @@ public struct VehicleArrivalForecast: Sendable {
                 let from = ride.stops[index - 1], to = ride.stops[index]
                 let fraction: Double = riderProgress?.remainingSegmentFraction(from: from.id, to: to.id) ?? (riderProgress?.remainingFraction ?? 1.0)
                 guard fraction > 0 else { continue }
-                time(from.id, to.id, meters: TravelTimeModel.meters(from: from, to: to, along: [:]) * fraction, fraction: fraction, pace: .city)
+                time(from.id, to.id, meters: TravelTimeModel.meters(from: from, to: to, along: [:]) * fraction, fraction: fraction,
+                     scheduled: TravelTimeModel.scheduled(from: from, to: to), pace: .city)
             }
             return RidingTimeEstimate(seconds: seconds, evidence: Self.rideEvidence(sources), observedVehicles: 0)
         }
@@ -522,7 +568,8 @@ public struct VehicleArrivalForecast: Sendable {
             let key = segmentKey(ride.route.id, ride.direction, journey, index, metadata)
             let distance = abs(journey.anchors[index].match.along - journey.anchors[index - 1].match.along)
             time(journey.anchors[index - 1].stop.id, journey.anchors[index].stop.id, meters: distance * fraction, fraction: fraction,
-                 crossings: recentCrossings(key, at: date), pace: traffic.map { .fleet(metersPerSecond: $0.speed) } ?? .city,
+                 crossings: recentCrossings(key, at: date),
+                 scheduled: TravelTimeModel.scheduled(from: journey.anchors[index - 1].stop, to: journey.anchors[index].stop), pace: traffic.map { .fleet(metersPerSecond: $0.speed) } ?? .city,
                  correction: timingFeedback.factor(for: key, at: date))
         }
         return RidingTimeEstimate(seconds: seconds, evidence: Self.rideEvidence(sources), observedVehicles: traffic?.count ?? 0)
@@ -545,9 +592,7 @@ public struct VehicleArrivalForecast: Sendable {
         if bus.hasSpeed && bus.speed >= 5 { return true }
         let along = match.along * Double(journey.direction)
         if let first = journey.anchors.first, along > first.match.along * Double(journey.direction) + 150 { return true }
-        let samples = (history[bus.id] ?? []).filter {
-            $0.route == bus.routeID && $0.direction == bus.direction && (-5...180).contains(bus.observedAt.timeIntervalSince($0.date))
-        }
+        let samples = recentReports(of: bus)
         guard let oldest = samples.first, let newest = samples.last else { return false }
         let interval = newest.date.timeIntervalSince(oldest.date)
         return interval >= 20 && (newest.along - oldest.along) / interval >= 1
@@ -555,10 +600,9 @@ public struct VehicleArrivalForecast: Sendable {
 
     /// Whether another bus on the same route and direction was last seen between `from` and `to`.
     private func hasBusAhead(of bus: BusVehicle, from: Double, to: Double, at date: Date) -> Bool {
-        history.contains { id, samples in
-            guard id != bus.id, let last = samples.last else { return false }
-            return last.route == bus.routeID && last.direction == bus.direction && last.along > from + 5 && last.along < to &&
-                date.timeIntervalSince(last.date) <= 90
+        (onRoute[bus.routeID + ":" + bus.direction] ?? []).contains { id in
+            guard id != bus.id, let last = history[id]?.reports.last else { return false }
+            return last.along > from + 5 && last.along < to && date.timeIntervalSince(last.date) <= 90
         }
     }
 
@@ -571,8 +615,8 @@ public struct VehicleArrivalForecast: Sendable {
         let terminalStart = journey.anchors.first!.match.along * Double(journey.direction)
         let terminalEnd = journey.anchors.last!.match.along * Double(journey.direction)
         var durations = 0.0, distance = 0.0, positions: [Double] = []
-        for records in history.values {
-            guard let latest = records.last, latest.route == ride.route.id, latest.direction == ride.direction,
+        for id in onRoute[ride.route.id + ":" + ride.direction] ?? [] {
+            guard let records = history[id]?.reports, let latest = records.last,
                   (-5...30).contains(date.timeIntervalSince(latest.date)) else { continue }
             let samples = records.filter { latest.date.timeIntervalSince($0.date) <= 180 }
             guard samples.count >= 3, let earliest = samples.first else { continue }

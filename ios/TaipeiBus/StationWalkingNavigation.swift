@@ -5,7 +5,7 @@ import TransitCore
 /// One verified pedestrian route format shared by journey and station walking.
 enum PedestrianPath {
     static func leg(_ route: MKRoute, from: Coordinate, to: Coordinate,
-                    transport: MKDirectionsTransportType = .walking) -> WalkingLeg? {
+                    transport: MKDirectionsTransportType = .walking, openStart: Bool = false, openEnd: Bool = false) -> WalkingLeg? {
         guard route.polyline.pointCount >= 2, route.distance.isFinite, route.distance >= 0,
               route.expectedTravelTime.isFinite, route.expectedTravelTime >= 0 else { return nil }
         var points = Array(repeating: CLLocationCoordinate2D(), count: route.polyline.pointCount)
@@ -14,13 +14,23 @@ enum PedestrianPath {
         // Walking directions start at the public footpath, not necessarily at an
         // indoor GPS fix. Cycling retains its stricter station-to-station bound.
         let offset = transport == .walking ? AnchoredPedestrianPath.maximumWalkingAccess : 50
-        guard let anchored = AnchoredPedestrianPath.make(coordinates, from: from, to: to, maximumOffset:offset) else { return nil }
+        guard let anchored = AnchoredPedestrianPath.make(coordinates, from: from, to: to, maximumOffset: offset,
+                                                         openStart: openStart && transport == .walking, openEnd: openEnd && transport == .walking) else { return nil }
         var leg = WalkingLeg(from: from, to: to)
         leg.coordinates = anchored.coordinates
         leg.distance = route.distance + anchored.accessDistance
         leg.duration = route.expectedTravelTime + anchored.accessDistance / BikeRouting.walkingSpeed
+        if anchored.startGap > offset { leg.offPathStart = anchored.startGap }
+        if anchored.endGap > offset { leg.offPathEnd = anchored.endGap }
         leg.instructions = route.steps.map(\.instructions).filter { !$0.isEmpty }
-        leg.road = RouteLine(coordinates: anchored.coordinates)
+        let road = RouteLine(coordinates: anchored.coordinates)
+        leg.road = road
+        leg.turns = WalkingTurn.make(steps: route.steps.map { step in
+            let points = step.polyline.points()
+            return (step.instructions, (0..<step.polyline.pointCount).map {
+                Coordinate(latitude: points[$0].coordinate.latitude, longitude: points[$0].coordinate.longitude)
+            })
+        }, on: road)
         return leg
     }
 }
@@ -34,8 +44,6 @@ final class StationWalkingNavigation: ObservableObject {
     @Published private(set) var issue: String?
     @Published private(set) var revision = 0
     @Published private(set) var routeRevision = 0
-    private struct Instruction { let text: String; let along: Double }
-    private var instructions: [Instruction] = []
     private var task: Task<Void, Never>?
     private var request: MKDirections?
     private var generation = UUID()
@@ -46,13 +54,13 @@ final class StationWalkingNavigation: ObservableObject {
     var remainingDistance: Double? { progress?.remainingDistance ?? leg?.distance }
     var remainingSeconds: Double? { progress?.remainingSeconds ?? leg?.duration }
     var currentInstruction: String {
-        let along = progress?.match?.along ?? 0
-        return instructions.last(where: { $0.along <= along + 8 })?.text ?? instructions.first?.text ?? AppText.text("沿橘色路線步行")
+        let along = progress?.match?.along ?? 0, turns = leg?.turns ?? []
+        return turns.first(where: { $0.along > along + 8 })?.text ?? turns.last?.text ?? AppText.text("沿橘色路線步行")
     }
-    var nextInstruction: String? {
-        guard let progress, progress.locationConfirmed, let along = progress.match?.along,
-              let next = instructions.first(where: { $0.along > along + 8 }) else { return nil }
-        return AppText.text("再 %@ · %@", distanceLabel(next.along - along), next.text)
+    var nextTurn: (turn: WalkingTurn, meters: Double)? {
+        guard let leg, let progress, progress.hasConfirmedProgress, let along = progress.match?.along,
+              let turn = WalkingTurn.next(leg.turns, after: along) else { return nil }
+        return (turn, turn.along - along)
     }
     var locationConfirmed: Bool {
         progress?.locationConfirmed == true && progress?.lastFix.map { Date().timeIntervalSince($0) <= 20 } == true
@@ -96,23 +104,12 @@ final class StationWalkingNavigation: ObservableObject {
                 let response = try await DirectionsRequestGate.shared.calculate(operation, priority: .navigation)
                 guard !Task.isCancelled, generation == token, target?.id == station.id else { return }
                 let usable = response.routes.compactMap { route -> (MKRoute, WalkingLeg)? in
-                    PedestrianPath.leg(route, from: from, to: station.coordinate).map { (route, $0) }
+                    PedestrianPath.leg(route, from: from, to: station.coordinate, openStart: true).map { (route, $0) }
                 }.min { $0.0.expectedTravelTime < $1.0.expectedTravelTime }
                 calculating = false; request = nil
-                guard let (route, path) = usable else { issue = AppText.text("暫時找不到步行路線"); return }
+                guard let path = usable?.1 else { issue = AppText.text("暫時找不到步行路線"); return }
                 leg = path
                 progress = WalkingProgress(coordinates: path.coordinates, distance: path.distance ?? 0, seconds: path.duration ?? 0)
-                let line = RouteLine(coordinates: path.coordinates)
-                var previous = 0.0
-                instructions = route.steps.compactMap { step in
-                    guard !step.instructions.isEmpty, step.polyline.pointCount > 0 else { return nil }
-                    let point = step.polyline.points()[0].coordinate
-                    let coordinate = Coordinate(latitude: point.latitude, longitude: point.longitude)
-                    let along = line.candidates(coordinate, maximumDistance: 40)
-                        .filter { $0.along >= previous - 10 }.min { $0.distance + abs($0.along - previous) * 0.001 < $1.distance + abs($1.along - previous) * 0.001 }?.along ?? previous
-                    previous = max(previous, along)
-                    return Instruction(text: step.instructions, along: previous)
-                }
                 routeRevision += 1; revision += 1
             } catch {
                 if generation == token, !Task.isCancelled { calculating = false; request = nil; issue = AppText.text("步行路線暫時無法更新") }
@@ -122,7 +119,7 @@ final class StationWalkingNavigation: ObservableObject {
     func cancel() {
         task?.cancel(); task = nil; request?.cancel(); request = nil; generation = UUID()
         requestedAt = .distantPast; waitingForLocation = false
-        target = nil; leg = nil; progress = nil; instructions = []; calculating = false; issue = nil; revision += 1
+        target = nil; leg = nil; progress = nil; calculating = false; issue = nil; revision += 1
     }
 #if DEBUG
     func auditRoute(_ path: WalkingLeg, to station: Station) {
@@ -145,14 +142,15 @@ struct StationWalkingDock: View {
                     }
                     Spacer(minLength: 4)
                     Button { Haptics.ended(); model.finishStationWalk() } label: {
-                        Image(systemName: "xmark").liveFont(.subheadline, weight: .bold).frame(width: 40, height: 40)
+                        Image(systemName: "xmark").liveFont(.subheadline, weight: .bold).frame(width: 44, height: 44)
                     }
                     .buttonStyle(MapActionStyle(tint: Color.primary))
                     .accessibilityLabel(AppText.text("返回站牌")).accessibilityIdentifier("station-walk-close")
                 }
-                if navigation.calculating {
+                // A way already on the map stays through a tunnel or a moment without a connection.
+                if navigation.calculating, navigation.leg == nil {
                     HStack { ProgressView(); Text(AppText.text("正在規劃步行路線")) }.liveFont(.subheadline)
-                } else if let issue = navigation.issue {
+                } else if let issue = navigation.issue, navigation.leg == nil || model.location.permissionDenied {
                     Text(issue).liveFont(.subheadline).foregroundStyle(.secondary)
                     if model.location.permissionDenied {
                         Button(AppText.text("開啟定位設定")) {
@@ -170,7 +168,9 @@ struct StationWalkingDock: View {
                                 Text(minutes).liveFont(.title3, weight: .bold).monospacedDigit().liveNumericText(minutes, countsDown: true)
                                 Text(distance).liveFont(.subheadline).foregroundStyle(.secondary).monospacedDigit().liveNumericText(distance, countsDown: true)
                             }
-                            if !navigation.locationConfirmed { Text(AppText.text("定位確認中")).liveFont(.caption).foregroundStyle(.secondary) }
+                            if let note = navigation.calculating ? AppText.text("正在規劃步行路線") : navigation.issue ?? (navigation.locationConfirmed ? nil : AppText.text("定位確認中")) {
+                                Text(note).liveFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
                         }.accessibilityElement(children: .combine).accessibilityIdentifier("station-walk-progress")
                     }
                     HStack(spacing: 12) {
@@ -179,7 +179,8 @@ struct StationWalkingDock: View {
                         }.buttonStyle(MapActionStyle()).accessibilityIdentifier("station-walk-overview")
                         Button { Haptics.success(); model.finishStationWalk() } label: {
                             Text(AppText.text("已到站牌")).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
-                        }.buttonStyle(MapActionStyle(prominent: true)).accessibilityIdentifier("station-walk-arrive")
+                        }.buttonStyle(MapActionStyle(prominent: !navigation.locationConfirmed || (navigation.remainingDistance ?? 0) <= 80))
+                            .accessibilityIdentifier("station-walk-arrive")
                     }.liveFont(.body, weight: .semibold)
                 }
             }
@@ -191,29 +192,57 @@ struct StationWalkingDock: View {
     }
 }
 
+/// The corner ahead: which way as an arrow, onto what, and how far it still is.
+struct WalkingTurnRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let turn: WalkingTurn
+    let meters: Double
+    var body: some View {
+        let distance = distanceLabel(WalkingTurn.shownMeters(meters))
+        (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 14))) {
+            HStack(spacing: 14) {
+                Image(systemName: turn.direction.symbol).font(.system(size: 28, weight: .bold)).frame(width: 40)
+                    .symbolSwap(turn.direction)
+                Text(turn.text).liveFont(.title3, weight: .bold).lineLimit(3).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.layoutPriority(1)
+            Text(distance).liveFont(.title2, weight: .bold, design: .rounded).monospacedDigit().lineLimit(1).fixedSize()
+                .liveNumericText(distance, countsDown: true)
+        }
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(distance + " · " + turn.text).accessibilityIdentifier("walking-turn")
+    }
+}
+/// One tap in the hand when the corner is there, for a phone that is held but not looked at.
+struct TurnTap: ViewModifier {
+    let turn: (turn: WalkingTurn, meters: Double)?
+    func body(content: Content) -> some View {
+        content.sensoryFeedback(.impact(weight: .medium), trigger: turn.flatMap { $0.meters <= 25 ? $0.turn.along : nil }) { _, new in new != nil }
+    }
+}
+
 /// Turn-by-turn walking guidance in the same dark banner as bus navigation.
 struct StationWalkBanner: View {
     @ObservedObject var navigation: StationWalkingNavigation
     var body: some View {
-        if navigation.target != nil, navigation.leg != nil, !navigation.calculating, navigation.issue == nil {
+        if navigation.target != nil, navigation.leg != nil {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 14) {
-                    Image(systemName: "figure.walk").font(.system(size: 30, weight: .semibold)).frame(width: 40)
-                        .symbolBounce(navigation.currentInstruction)
-                    Text(navigation.currentInstruction).liveFont(.title3, weight: .bold).lineLimit(3).minimumScaleFactor(0.8)
-                        .accessibilityIdentifier("station-walk-instruction")
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 14)
-                if let next = navigation.nextInstruction {
-                    BannerStrip {
-                        Image(systemName: "arrow.turn.down.right").font(.caption.weight(.bold))
-                        Text(AppText.text("接著 · ") + next).lineLimit(2)
+                if let next = navigation.nextTurn {
+                    WalkingTurnRow(turn: next.turn, meters: next.meters).padding(.horizontal, 16).padding(.vertical, 14)
+                } else {
+                    HStack(spacing: 14) {
+                        Image(systemName: "figure.walk").font(.system(size: 30, weight: .semibold)).frame(width: 40)
+                            .symbolBounce(navigation.currentInstruction)
+                        Text(navigation.currentInstruction).liveFont(.title3, weight: .bold).lineLimit(3).minimumScaleFactor(0.8)
+                            .accessibilityIdentifier("station-walk-instruction")
+                        Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, 16).padding(.vertical, 14)
                 }
             }
             .modifier(InstructionBannerSurface())
             .smoothChanges(navigation.currentInstruction)
+            .modifier(TurnTap(turn: navigation.nextTurn))
         }
     }
 }

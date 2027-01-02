@@ -64,8 +64,8 @@ final class SmartDeparturesTests: XCTestCase {
     func testReasonsExplainTheActualTradeoff() {
         let a = JourneyChoice(id:"a",group:"",elapsed:1_800,walking:300,waiting:120,transfers:0,rentals:0,unknownWaits:0)
         let b = JourneyChoice(id:"b",group:"",elapsed:1_650,walking:600,waiting:120,transfers:1,rentals:0,unknownWaits:0)
-        XCTAssertEqual(JourneyChoiceRanking.reason(for:a,comparedTo:b),"多花 3 分，少轉乘 1 次")
-        XCTAssertEqual(JourneyChoiceRanking.reason(for:b,comparedTo:a),"快約 3 分")
+        XCTAssertEqual(JourneyChoiceRanking.reason(for:a,comparedTo:b),"多花 2 分，少轉乘 1 次","The cards read 30 and 28 minutes")
+        XCTAssertEqual(JourneyChoiceRanking.reason(for:b,comparedTo:a),"快約 2 分")
     }
     func testFrameSamplingRunsAnHourAcrossRefreshRatesAndResumes() throws {
         var sampler = FramePacingWindow(interval:60), reports: [FramePacingWindow.Report] = []

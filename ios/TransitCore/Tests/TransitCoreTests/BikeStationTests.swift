@@ -42,9 +42,14 @@ final class BikeStationTests: XCTestCase {
             XCTAssertLessThanOrEqual(station.capacity, 200, station.id)
         }
         // Both cities' stations, which never share a number (Taipei's 5001…, New Taipei's 5002…).
-        XCTAssertTrue(network.stations.allSatisfy { $0.district.hasSuffix("區") })
+        // The two cities whose list comes from TDX name no district.
+        XCTAssertTrue(network.stations.allSatisfy { $0.district.hasSuffix("區") || $0.district.isEmpty && $0.coordinate.latitude < 24.5 })
+        for (city, place, count) in [("Taichung", Coordinate(latitude: 24.15, longitude: 120.66), 1_700), ("Kaohsiung", Coordinate(latitude: 22.64, longitude: 120.31), 1_400)] {
+            XCTAssertGreaterThan(network.stations.filter { $0.coordinate.distance(to: place) < 45_000 }.count, count, city)
+        }
         XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5001") }.count, 1_200)
         XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5002") }.count, 1_000)
+        XCTAssertGreaterThan(network.stations.filter { $0.id.hasPrefix("5003") }.count, 700, "Taoyuan")
         XCTAssertNotNil(network.stations.first { $0.district == "板橋區" })
     }
 
@@ -70,6 +75,33 @@ final class BikeStationTests: XCTestCase {
         XCTAssertEqual(both.receivedAt, now, "the newer city's receipt marks the change")
         XCTAssertEqual(BikeAvailability.combining([taipei]), taipei)
         XCTAssertNil(BikeAvailability.combining([]))
+    }
+
+    func testTaoyuansWrappedRowsAreRead() throws {
+        let now = FeedDecoder.taipeiDate("2026/12/25 23:51:00")!
+        let network = BikeNetwork(stations: [BikeStation(id: "500301001", name: "君臨公園", district: "八德區", coordinate: Coordinate(latitude: 24.964524, longitude: 121.305469), capacity: 44)])
+        let json = #"{"retCode":1,"updated_at":"2026-12-25 23:50:47","retVal":[{"sna":"YouBike2.0_君臨公園","sno":"500301001","tot":"44","sbi":"9","mday":"20261225235005","bemp":"35","act":1}]}"#
+        let dock = try XCTUnwrap(BikeAvailability(data: Data(json.utf8), network: network, at: now).dock("500301001"))
+        XCTAssertEqual([dock.rentable, dock.returnable, dock.capacity], [9, 35, 44]); XCTAssertTrue(dock.active)
+        XCTAssertEqual(dock.observedAt, FeedDecoder.taipeiDate("2026/12/25 23:50:05"))
+        XCTAssertThrowsError(try BikeAvailability(data: Data(#"{"success":false,"code":500}"#.utf8), network: network, at: now))
+        // Its file is asked for only where it is of use.
+        XCTAssertEqual(RegionCatalog.shared.bikes.map(\.id), ["bike-tpe", "bike-ntpc", "bike-tyn", "bike-txg", "bike-khh"])
+        XCTAssertTrue(RegionCatalog.shared.bikes(around: [.taipei]).isEmpty)
+        XCTAssertEqual(RegionCatalog.shared.bikes(around: [Coordinate(latitude: 24.9537, longitude: 121.2256)]).map(\.id), ["bike-tyn"])
+    }
+
+    func testTaichungsAndKaohsiungsRowsAreReadHoweverTheyAreWrapped() throws {
+        let now = FeedDecoder.taipeiDate("2026/12/30 08:01:00")!
+        let network = BikeNetwork(stations: [BikeStation(id: "501201001", name: "捷運美麗島站(10號出口)", district: "", coordinate: Coordinate(latitude: 22.63213, longitude: 120.30212), capacity: 23)])
+        let row = #"{"sna":"YouBike2.0_捷運美麗島站(10號出口)","sno":"501201001","tot":"23","sbi":"9","mday":"20261230075402","bemp":"13","act":"1","sbi_detail":{"yb2":"9","eyb":"0"}}"#
+        for json in [row.asRows, #"{"retCode":1,"retVal":\#(row.asRows)}"#, #"{"contentType":"application/json","data":{"retCode":1,"retVal":\#(row.asRows)}}"#,
+                     #"{"success":true,"data":\#(row.asRows)}"#, #"{"retCode":1,"retVal":{"501201001":\#(row)}}"#] {
+            let dock = try XCTUnwrap(BikeAvailability(data: Data(json.utf8), network: network, at: now).dock("501201001"), json)
+            XCTAssertEqual([dock.rentable, dock.returnable, dock.capacity], [9, 13, 23])
+        }
+        XCTAssertEqual(RegionCatalog.shared.bikes(around: [Coordinate(latitude: 22.6313, longitude: 120.302)]).map(\.id), ["bike-khh"])
+        XCTAssertEqual(RegionCatalog.shared.bikes(around: [Coordinate(latitude: 24.137, longitude: 120.685)]).map(\.id), ["bike-txg"])
     }
 
     func testMalformedStationFilesAreRejectedInsteadOfPartlyLoaded() throws {
@@ -179,3 +211,5 @@ final class BikeStationTests: XCTestCase {
         print("BIKE_CITY_DECODE stations=\(network.stations.count) seconds=\(elapsed)")
     }
 }
+
+private extension String { var asRows: String { "[" + self + "]" } }

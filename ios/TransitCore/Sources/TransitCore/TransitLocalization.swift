@@ -50,7 +50,21 @@ public enum AppText {
     public static func remainingStops(_ count: Int, language: AppLanguage = .current) -> String {
         language == .english ? "\(stops(count, language: language)) left" : "還有 \(count) 站"
     }
+    /// 「約 46 分鐘」, and from an hour on 「約 3 小時 27 分」: nobody reads 207 minutes.
+    public static func about(_ minutes: Int, language: AppLanguage = .current) -> String {
+        if minutes < 60 { return text("約 %@ 分鐘", minutes, language: language) }
+        return minutes % 60 == 0 ? text("約 %@ 小時", minutes / 60, language: language) : text("約 %@ 小時 %@ 分", minutes / 60, minutes % 60, language: language)
+    }
+    /// 「候車約 12 分」, 「候車約 2 小時 41 分」: `key` is the sentence for minutes, ending in 「%@ 分」.
+    static func minutes(_ count: Int, in key: String) -> String {
+        count < 60 ? text(key, count) : text(key.replacingOccurrences(of: "%@ 分", with: "%@ 小時 %@ 分"), count / 60, count % 60)
+    }
     public static func minutes(_ count: Int, language: AppLanguage = .current) -> String {
-        language == .english ? "\(count) min" : "\(count) 分"
+        if count >= 60 {
+            let hours = count / 60, rest = count % 60
+            if language == .english { return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min" }
+            return rest == 0 ? "\(hours) 小時" : "\(hours) 小時 \(rest) 分"
+        }
+        return language == .english ? "\(count) min" : "\(count) 分"
     }
 }

@@ -27,7 +27,9 @@ final class MotionPerformanceUsabilityTests: JourneyUsabilityTestBase {
                 "windows": windows.count]
     }
     /// One launch of the lab: wait until it shows, then leave it alone for `seconds` before one read.
-    private func measure(_ component: String, still: Bool, seconds: Double = 27) -> (summary: [String: Any], report: [String: Any]) {
+    /// Once in a while the simulator's screen stops ticking after a few seconds, with the app idle at 0 % CPU: nothing was
+    /// measured then, and a second launch is. A second one without figures fails.
+    private func measure(_ component: String, still: Bool, seconds: Double = 27, again: Bool = true) -> (summary: [String: Any], report: [String: Any]) {
         launch(["--test-motion-lab", component] + (still ? ["--test-still-decor"] : []))
         XCTAssertTrue(app.staticTexts["motion-cost-state"].waitForExistence(timeout: 60))
         let since = Date().timeIntervalSince1970 + 0.5
@@ -36,6 +38,10 @@ final class MotionPerformanceUsabilityTests: JourneyUsabilityTestBase {
         if !still { capture("motion-lab-" + component) }
         app.terminate()
         let windows = quiet(value, since: since)
+        if windows.count < 3, again {
+            print("MOTION-COST-AGAIN \(component) still=\(still) windows=\(windows.count)")
+            return measure(component, still: still, seconds: seconds, again: false)
+        }
         XCTAssertGreaterThanOrEqual(windows.count, 3, "\(component): too few quiet windows in \(value)")
         return (summary(windows), value)
     }
@@ -75,6 +81,9 @@ final class MotionPerformanceUsabilityTests: JourneyUsabilityTestBase {
         // thread no more than holding still does, within measurement noise.
         for row in rows where ["pulse", "symbols", "orb", "orb-large", "glow", "preview"].contains(row["component"] as? String) {
             XCTAssertLessThanOrEqual(row["main_cpu_extra_pct"] as? Double ?? 99, 1.5, "\(row)")
+            // Held still, nothing goes on in the background: an effect that ignores the rest cost 5% in both
+            // runs, and only the noise of the difference ever showed it.
+            XCTAssertLessThanOrEqual((row["still"] as? [String: Any])?["main_cpu_pct"] as? Double ?? 99, 4, "\(row)")
         }
     }
 
@@ -128,7 +137,7 @@ final class MotionPerformanceUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("返回地圖").waitForExistence(timeout: 10))
         capture("motion-trip-itinerary-riding")
         button("返回地圖").tap()
-        button("返回等車").tap()
+        chooseInTripMenu("返回等車")
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         board.tap()
         XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 10))

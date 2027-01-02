@@ -8,7 +8,7 @@ final class PlaceLabelBudgetTests: XCTestCase {
                                 rank: Double(i % 258), landmark: i % 50 == 0)
         }
         let selected = PlaceLabelBudget.select(points, zoom: 19, width: 400, height: 650)
-        XCTAssertLessThanOrEqual(selected.count, 96)
+        XCTAssertLessThanOrEqual(selected.count, PlaceLabelBudget.maximum)
         XCTAssertGreaterThan(selected.count, 20)
         XCTAssertEqual(Set(selected).count, selected.count)
     }
@@ -27,6 +27,12 @@ final class PlaceLabelBudgetTests: XCTestCase {
         XCTAssertEqual(PlaceLabelBudget.select([replacement, current], zoom: 18, width: 400, height: 650,
                                              previous: ["current"]), ["current"])
     }
+    func testATripOnTheMapKeepsOnlyTheLandmarks() {
+        let shop = PlaceLabelCandidate(id: "shop", x: 100, y: 100, rank: 1, landmark: false)
+        let museum = PlaceLabelCandidate(id: "museum", x: 300, y: 300, rank: 3, landmark: true)
+        XCTAssertEqual(PlaceLabelBudget.select([shop, museum], zoom: 17, width: 400, height: 650, landmarksOnly: true), ["museum"])
+        XCTAssertEqual(Set(PlaceLabelBudget.select([shop, museum], zoom: 17, width: 400, height: 650)), ["shop", "museum"])
+    }
     func testSelectionIsDeterministicAcrossSourceTileDuplicates() {
         let a = PlaceLabelCandidate(id: "a", x: 100, y: 100, rank: 3, landmark: false)
         let b = PlaceLabelCandidate(id: "b", x: 200, y: 200, rank: 3, landmark: false)
@@ -39,7 +45,7 @@ final class PlaceLabelBudgetTests: XCTestCase {
         XCTAssertEqual(PlaceLabelBudget.limit(zoom: .nan, width: 400, height: 650), 0)
         XCTAssertLessThan(PlaceLabelBudget.limit(zoom: 15, width: 400, height: 650),
                           PlaceLabelBudget.limit(zoom: 18, width: 400, height: 650))
-        XCTAssertEqual(PlaceLabelBudget.limit(zoom: 22, width: 2000, height: 2000), 96)
+        XCTAssertEqual(PlaceLabelBudget.limit(zoom: 22, width: 2000, height: 2000), PlaceLabelBudget.maximum)
     }
     func testOverscanRingIsSeparatelyBudgetedAndNeverDisplacesVisiblePlaces() {
         let visible = (0..<10000).map { i in

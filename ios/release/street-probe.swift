@@ -68,4 +68,28 @@ import MapKit
     print("PROBE_SUMMARY gated=\(gated) attempted=\(points.count) providerRequests=\(providerRequests) deferred=\(deferred) primaryConfirmed=\(primaryConfirmed) failures=\(failures)")
     if gated, primaryConfirmed != 4 || failures > 0 { exit(1) }
 }
+
+/// Where the corner of each written direction lies: at the start or at the end of its own step.
+@MainActor func probeSteps() async {
+    let walks = [((25.0386,121.5597),(25.0333,121.5576)), ((25.0419,121.5437),(25.0522,121.5440)),
+                 ((25.0478,121.5172),(25.0421,121.5081)), ((25.0330,121.5434),(25.0265,121.5342))]
+    for (from, to) in walks {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark:MKPlacemark(coordinate:CLLocationCoordinate2D(latitude:from.0,longitude:from.1)))
+        request.destination = MKMapItem(placemark:MKPlacemark(coordinate:CLLocationCoordinate2D(latitude:to.0,longitude:to.1)))
+        request.transportType = .walking
+        do {
+            guard let route = try await MKDirections(request:request).calculate().routes.first else { continue }
+            print("STEPS route meters=\(route.distance) steps=\(route.steps.count)")
+            var walked = 0.0
+            for step in route.steps {
+                let count = step.polyline.pointCount
+                let ends = count > 0 ? [step.polyline.points()[0].coordinate, step.polyline.points()[count-1].coordinate] : []
+                print("STEP at=\(Int(walked)) meters=\(Int(step.distance)) points=\(count) \(ends.map { "\($0.latitude),\($0.longitude)" }.joined(separator: " -> ")) | \(step.instructions)")
+                walked += step.distance
+            }
+        } catch { print("STEPS_ERROR \(error)") }
+    }
+}
+await probeSteps()
 await probe()

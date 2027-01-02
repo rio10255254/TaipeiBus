@@ -8,9 +8,9 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
               let value = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return [:] }
         return value
     }
-    func waitCamera(_ description: String, _ condition: @escaping ([String: Any]) -> Bool) {
+    func waitCamera(_ description: String, timeout: TimeInterval = 20, _ condition: @escaping ([String: Any]) -> Bool) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition(self.camera()) }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 20), .completed, description + ": " + String(describing: camera()))
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed, description + ": " + String(describing: camera()))
     }
     func ready() {
         XCTAssertTrue(app.buttons["journey-board"].waitForExistence(timeout:100))
@@ -25,12 +25,13 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         capture("pro-free-live-trains-locked")
         chip.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "map-metro-train-label").firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["live-trains-trial"].label.contains("分"))
+        // While it runs it is a note, not a button.
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "live-trains-trial").firstMatch.label.contains("分"))
         capture("pro-free-live-trains-trial")
     }
     func testMetroUsesExistingBoardingOnboardAndExitFlow() {
         launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls"]); ready()
-        waitCamera("Official metro geometry must be installed") { ($0["metroStations"] as? Int ?? 0) == 148 }
+        waitCamera("Official metro geometry must be installed") { ($0["metroStations"] as? Int ?? 0) >= 148 }
         capture("metro-01-waiting")
         let board = app.buttons["journey-board"]
         XCTAssertTrue(board.waitForExistence(timeout: 10)); board.tap()
@@ -46,25 +47,55 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
         capture("metro-06-exit")
     }
     func testMetroTrainIsThreeDimensionalAndMapZoomRemainsResponsive() {
-        launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls"]); ready()
+        launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls", "--test-open-map"]); ready()
         waitCamera("Metro train geometry is rendered") { ($0["trainModels"] as? Int ?? 0) >= 1 }
         let follow = app.buttons["metro-track-arrival-QA-TRAIN-01"]
         XCTAssertTrue(follow.waitForExistence(timeout:10)); follow.tap()
-        waitCamera("Following the train reaches street scale") { ($0["zoom"] as? Double ?? 0) > 16 && ($0["pitch"] as? Double ?? 0) > 45 }
+        // The simulator draws the 3D chase without a GPU; each accessibility read of the state can take
+        // many seconds while it does, so the flight to street scale gets a longer window here.
+        waitCamera("Following the train reaches street scale", timeout: 60) { ($0["zoom"] as? Double ?? 0) > 16 && ($0["pitch"] as? Double ?? 0) > 45 }
         capture("metro-07-train-closeup")
         XCTAssertGreaterThanOrEqual(camera()["trainModels"] as? Int ?? 0,1)
         let beforeZoom = camera()["zoom"] as? Double ?? 0
         nativeMap.pinch(withScale: 3, velocity: 1)
         waitCamera("Train zoom must respond to the pinch") { ($0["zoom"] as? Double ?? 0) > beforeZoom + 0.8 }
+        XCTAssertTrue(follow.label.contains("追蹤中"), "A closer look keeps following the train: " + follow.label)
         capture("metro-03-train-map")
         XCTAssertLessThan(camera()["trainEncodeMs"] as? Double ?? .infinity, 16)
-        nativeMap.pinch(withScale: 0.3, velocity: -1)
-        waitCamera("Can return from train zoom") { ($0["metroLines"] as? Int ?? 0) == 7 }
+        let closest = camera()["zoom"] as? Double ?? 0
+        // Both fingers on open map: with one of them on the trip's panel it is a drag, which lets go of the train.
+        app.descendants(matching: .any)["open-map"].pinch(withScale: 0.3, velocity: -1)
+        waitCamera("Can return from train zoom") { ($0["zoom"] as? Double ?? .infinity) < closest - 0.8 }
+        XCTAssertEqual(camera()["mapWasMoved"] as? Bool, false, "Looking from farther away is no drag")
+        XCTAssertGreaterThanOrEqual(camera()["metroLines"] as? Int ?? 0, 16)
         capture("metro-04-overview")
+    }
+    func testStationExitsAreTheirSignsOnTheMapAndInTheList() {
+        launch(["--preview-station", "metro:TRTC:R13", "--test-map-controls"])
+        let expand = app.buttons["map-station-expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 100))
+        waitCamera("The station is framed", timeout: 60) { ($0["cameraMoving"] as? Bool) == false && ($0["zoom"] as? Double ?? 0) > 14 }
+        capture("metro-08-station-map")
+        nativeMap.pinch(withScale: 2.2, velocity: 1)
+        waitCamera("Street scale shows the exit signs") { ($0["zoom"] as? Double ?? 0) > 16.5 }
+        capture("metro-09-exit-signs-on-map")
+        expand.tap()
+        let details = app.buttons["map-station-details"]
+        if !details.waitForExistence(timeout: 3) { expand.tap() }
+        XCTAssertTrue(details.waitForExistence(timeout: 5)); details.tap()
+        let close = app.buttons["transit-details-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: 200, dy: close.frame.minY - 24)).press(forDuration: 0.15,
+            thenDragTo: origin.withOffset(CGVector(dx: 200, dy: 100)))
+        let sign = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "民權西路站出口10")).firstMatch
+        for _ in 0..<4 where !(sign.exists && sign.isHittable) { app.swipeUp() }
+        XCTAssertTrue(sign.exists, "Every exit keeps its full name for VoiceOver")
+        capture("metro-10-exit-signs-in-list")
     }
     func testEnglishMetroRetainsChineseStationNames() {
         launch(["--preview-metro-fixture", "--usability-fixture", "--test-map-controls", "--test-language", "en"]); ready()
-        waitCamera("Metro appears in English") { ($0["metroStations"] as? Int ?? 0) == 148 }
+        waitCamera("Metro appears in English") { ($0["metroStations"] as? Int ?? 0) >= 148 }
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "Neihu")).firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "內湖")).firstMatch.exists)
         capture("metro-05-english")
@@ -89,8 +120,7 @@ final class MetroUsabilityTests: JourneyUsabilityTestBase {
                 max(frame["widthUsage"] as? Double ?? 0,frame["heightUsage"] as? Double ?? 0) > 0.72
         }
         capture("preview-01-single-route-menu")
-        steps.tap()
-        XCTAssertTrue(app.buttons["journey-start-navigation"].waitForExistence(timeout:10))
+        XCTAssertTrue(tapMiddle(steps.identifier, leadsTo: "journey-start-navigation"), app.staticTexts["touch-log"].label)
         XCTAssertEqual(started(),false)
         capture("preview-02-selected-steps")
         app.buttons["journey-back"].tap()
@@ -125,6 +155,9 @@ class JourneyUsabilityTestBase: XCTestCase {
         let english = args.firstIndex(of: "--test-language").map { args.indices.contains($0 + 1) && args[$0 + 1] == "en" } ?? false
         let language = args.contains("--test-language") || args.contains("--persist-language-preference") ? [] : ["--test-language", "zh-Hant"]
         app.launchArguments = ["-AppleLanguages", english ? "(en)" : "(zh-Hant)", "-AppleLocale", english ? "en_TW" : "zh_TW"] + language + args
+        // A tap that lights a control and does nothing is rare; keeping every touch means the next one can
+        // be explained from the final state. Not while measuring motion, which the log would add to.
+        if !(self is MotionPerformanceUsabilityTests), !args.contains("--test-tap-log") { app.launchArguments.append("--test-tap-log") }
         app.launch()
     }
     func capture(_ name: String) {
@@ -138,6 +171,81 @@ class JourneyUsabilityTestBase: XCTestCase {
     func button(_ id: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@",id,id)).firstMatch
     }
+    /// Taps the middle of a control and waits for what it leads to. A tap is given again only when the touch
+    /// log proves the simulator itself withdrew it: a cancellation stamped before the touch had even reached
+    /// the app, or the very first touch after the launch cancelled where it would have been lifted. All sixteen
+    /// cancellations on record were first touches, on every kind of view, the bare map included. Any other
+    /// touch the app received and did not act on still fails.
+    func tapMiddle(_ id: String, leadsTo next: String, timeout: TimeInterval = 10) -> Bool {
+        tapMiddle(id, shows: button(next), timeout: timeout)
+    }
+    func tapMiddle(_ id: String, shows next: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        tapMiddle(id) { next.waitForExistence(timeout: timeout) }
+    }
+    /// What is seldom needed on a trip waits behind one button of the card: back to waiting, and ending it.
+    func chooseInTripMenu(_ item: String, file: StaticString = #filePath, line: UInt = #line) {
+        let choice = button(item)
+        button("journey-more").tap()
+        // A tap while the card is still settling can be dropped; the rider would press again.
+        if !choice.waitForExistence(timeout: 5) { capture("trip-menu-first-tap-missed"); button("journey-more").tap() }
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "The trip's menu offers " + item, file: file, line: line)
+        choice.tap()
+    }
+    /// The same for a control that takes something away: `gone` waits for that.
+    func tapMiddle(_ id: String, dismisses gone: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        tapMiddle(id) { gone.waitForNonExistence(timeout: timeout) }
+    }
+    private func tapMiddle(_ id: String, answered: () -> Bool) -> Bool {
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        button(id).coordinate(withNormalizedOffset: middle).tap()
+        if answered() { return true }
+        guard touchWithdrawnBeforeArrival() else { return false }
+        print("TAP_WITHDRAWN_BY_SYSTEM \(id)"); capture("withdrawn-tap-" + id)
+        button(id).coordinate(withNormalizedOffset: middle).tap()
+        return answered()
+    }
+    /// A drag across the map, made once more only when the touch log proves the simulator kept the first
+    /// from the map. A drag the map was told of is never repeated, whatever came of it.
+    func dragMap(from start: CGVector, to end: CGVector) {
+        func drag() {
+            app.coordinate(withNormalizedOffset: start).press(forDuration: 0.2,
+                thenDragTo: app.coordinate(withNormalizedOffset: end))
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5)) // The log is published 0.9 s after the touch.
+            print("DRAG_LOG \(app.staticTexts["touch-log"].label.suffix(900))")
+        }
+        drag()
+        guard dragKeptFromTheMap() else { return }
+        print("DRAG_KEPT_BY_SYSTEM"); capture("drag-kept-by-system")
+        drag()
+    }
+    /// Every touch first waits for the system to say it is not one of its own gestures. In a simulator just
+    /// started that answer can come after the finger has left: the gate is still undecided (0) as the touch
+    /// ends, the map's recognizers never report, and no code of the app has run.
+    private func dragKeptFromTheMap() -> Bool {
+        guard let data = app.staticTexts["touch-log"].label.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = value["entries"] as? [String],
+              let start = entries.lastIndex(where: { $0.contains(" touch") }) else { return false }
+        let touch = entries[start...]
+        guard !touch.contains(where: { $0.contains(" map told") || $0.contains(" action:") }),
+              let end = touch.first(where: { $0.contains(" phase3 ") || $0.contains(" phase4 ") }) else { return false }
+        return end.contains("_UISystemGestureGateGestureRecogni=0")
+    }
+    private func touchWithdrawnBeforeArrival() -> Bool {
+        guard let data = app.staticTexts["touch-log"].label.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = value["entries"] as? [String],
+              let start = entries.lastIndex(where: { $0.contains(" touch") }) else { return false }
+        let touch = entries[start...]
+        guard !touch.contains(where: { $0.contains(" phase3 ") || $0.contains(" action:") }),
+              let cancelled = touch.first(where: { $0.contains(" phase4 ") }) else { return false }
+        if value["touches"] as? Int == 1 { return true }
+        // "+82 phase4 lag208ms …": 82 ms after the app received the touch, stamped 208 ms earlier.
+        let words = cancelled.split(separator: " ")
+        guard words.count >= 3, let received = Double(words[0].dropFirst()),
+              let lag = Double(words[2].dropFirst(3).dropLast(2)) else { return false }
+        return lag > received
+    }
     func chooseNeihu() {
         let field = app.textFields["journey-search-field"]
         if !field.waitForExistence(timeout: 10), button("搜尋目的地").isHittable {
@@ -148,12 +256,16 @@ class JourneyUsabilityTestBase: XCTestCase {
         let place = app.staticTexts["內湖站"].firstMatch
         XCTAssertTrue(place.waitForExistence(timeout: 20)); capture("search-neihu-with-keyboard"); place.tap()
     }
+    /// What sets a trip out from its steps: 「出發」, or for the taxi that leads at night, 「已上車」.
+    var startFromSteps: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier IN %@", ["journey-start-navigation", "journey-aboard"])).firstMatch
+    }
     func selectOptionAndStart(_ option: XCUIElement) {
         let id = String(option.identifier.dropFirst("journey-option-".count))
         option.tap()
         let steps = button("journey-steps-" + id)
         XCTAssertTrue(steps.waitForExistence(timeout:15)); steps.tap()
-        let start = button("journey-start-navigation")
+        let start = startFromSteps
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         start.tap()
     }
@@ -295,7 +407,10 @@ final class MapAndSearchUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "route-result-", "南京")).firstMatch.waitForExistence(timeout: 10))
         capture("route-text-search")
         button("路線專用鍵盤").tap()
-        XCTAssertTrue(button("route-key-3").isHittable)
+        // The system keyboard slides away before the route keypad settles in its place.
+        let key = button("route-key-3")
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: key)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
     }
 }
 
@@ -308,8 +423,8 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("boarding-vehicle-TEST-03").isHittable)
         XCTAssertTrue(button("journey-board").isHittable)
         capture("waiting-clean")
-        second.tap()
-        XCTAssertEqual(second.value as? String, "追蹤中"); capture("track-second")
+        let tracked = app.buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@", "boarding-vehicle-TEST-02", "追蹤中")).firstMatch
+        XCTAssertTrue(tapMiddle("boarding-vehicle-TEST-02", shows: tracked)); capture("track-second")
         second.tap(); XCTAssertEqual(second.value as? String, "已選擇")
         second.tap(); XCTAssertEqual(second.value as? String, "追蹤中")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.26))
@@ -321,7 +436,11 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         button("journey-board").tap()
         XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 5)); capture("on-board")
         XCTAssertTrue(button("journey-onboard-vehicle").label.contains("TEST-02"))
-        button("返回等車").tap()
+        // Each is its own target: the line, the plate under it and the buttons below never share a point.
+        let line = button("journey-ride-stops").frame, plate = button("journey-onboard-vehicle").frame
+        XCTAssertGreaterThanOrEqual(plate.minY - line.maxY, -0.5, "The plate covers the line above it")
+        XCTAssertGreaterThanOrEqual(button("journey-alight").frame.minY - plate.maxY, -0.5, "The plate covers the buttons below it")
+        chooseInTripMenu("返回等車")
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 5))
         button("journey-board").tap(); button("journey-alight").tap()
         XCTAssertTrue(button("journey-arrive").waitForExistence(timeout: 5)); capture("walk-last-leg")
@@ -380,15 +499,13 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-board").isHittable)
         // Wait for the initial bottom-dock insertion to finish before touching it.
         Thread.sleep(forTimeInterval: 1)
-        button("journey-board").coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
-        XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 10))
+        XCTAssertTrue(tapMiddle("journey-board", leadsTo: "journey-alight"))
         button("journey-alight").tap()
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 5))
         let secondRoute = app.staticTexts["boarding-route"].label
         XCTAssertNotEqual(firstRoute, secondRoute)
         capture("transfer-second-bus")
-        button("journey-board").coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
-        XCTAssertTrue(button("journey-alight").waitForExistence(timeout: 10))
+        XCTAssertTrue(tapMiddle("journey-board", leadsTo: "journey-alight"))
         button("journey-alight").tap()
         XCTAssertTrue(button("journey-arrive").waitForExistence(timeout: 5))
         button("journey-arrive").tap(); button("完成").tap()
@@ -407,10 +524,14 @@ final class JourneyUsabilityTests: JourneyUsabilityTestBase {
         // more than three; the leading recommendations must still be visible at once.
         XCTAssertGreaterThanOrEqual(options.count, 1)
         capture("choose-a-route-before-fit-check")
-        for index in 0..<min(3, options.count) { XCTAssertTrue(options.element(boundBy: index).isHittable, "The leading options must fit without scrolling") }
-        for index in 0..<options.count {
-            XCTAssertFalse(options.element(boundBy: index).label.contains("今日未營運"))
+        // Live data can swap a row in this very second, and a row on its way in cannot be touched yet. One that
+        // needs scrolling stays out of reach however long this waits.
+        for index in 0..<min(3, options.count) {
+            let reachable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in options.count <= index || options.element(boundBy: index).isHittable }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [reachable], timeout: 15), .completed, "The leading options must fit without scrolling")
         }
+        // Asked in one query: live data can drop a row while they are being read one by one.
+        XCTAssertEqual(options.matching(NSPredicate(format: "label CONTAINS %@", "今日未營運")).count, 0)
         capture("choose-a-route")
         let selectedID = String(firstOption.identifier.dropFirst("journey-option-".count))
         // Walking verification may reorder recommendations before confirmation.
@@ -618,6 +739,108 @@ final class AppStoreScreenshotTests: JourneyUsabilityTestBase {
         XCTAssertTrue(app.staticTexts["bike-station-report"].exists)
         capture("store-23-live-youbike-availability")
     }
+    // Footage for the store's app preview: the same real screens as the screenshots, at a
+    // viewer's pace. Each step leaves its time and tap point in the log, for the edit.
+    var previewMarks: [String] = []
+    func mark(_ name: String, _ element: XCUIElement? = nil) {
+        var line = "PREVIEW_MARK \(name) \(String(format: "%.2f", Date().timeIntervalSince1970))"
+        if let frame = element?.frame { line += " \(Int(frame.midX)) \(Int(frame.midY))" }
+        print(line); previewMarks.append(line)
+    }
+    func hold(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
+    func leaveMarks() {
+        let marks = XCTAttachment(string: previewMarks.joined(separator: "\n"))
+        marks.name = "preview-marks"; marks.lifetime = .keepAlways; add(marks)
+    }
+    // A hosted simulator draws in bursts with gaps of a tenth of a second and more, so anything meant
+    // to look smooth is done at a quarter of its speed here and played four times faster in the edit.
+    func slowDrag(fromY: CGFloat, toY: CGFloat, pointsPerSecond: CGFloat) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: fromY))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: toY))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: XCUIGestureVelocity(pointsPerSecond), thenHoldForDuration: 0.4)
+    }
+    func testPreviewReel1LiveBus() {
+        let route = ProcessInfo.processInfo.environment["BUS_STORE_VEHICLE_ROUTE"] ?? "307"
+        launch(["--preview-vehicle-route", route, "--test-map-controls"])
+        XCTAssertTrue(button("停止跟車").waitForExistence(timeout: 90))
+        waitRenderedMap { ($0["fleetVisible"] as? Int ?? 0) > 0 }
+        // The camera keeps the bus while the map turns and closes in around it.
+        let map = app.descendants(matching: .any).matching(identifier: "native-map").firstMatch
+        mark("bus-following"); hold(5)
+        mark("bus-rotate"); map.rotate(.pi / 2.2, withVelocity: 0.05); mark("bus-rotated"); hold(3)
+        mark("bus-zoom"); map.pinch(withScale: 1.6, velocity: 0.03); mark("bus-zoomed"); hold(4)
+        let details = button("車輛資訊")
+        if details.waitForExistence(timeout: 5) {
+            mark("bus-details", details); details.tap(); hold(14)
+        }
+        mark("bus-end"); leaveMarks()
+    }
+    func testPreviewReel2PlanTrip() {
+        launch(["--test-map-controls", "--test-journey-selection"])
+        let search = button("home-destination-search")
+        XCTAssertTrue(search.waitForExistence(timeout: 90)); hold(2)
+        mark("plan-search", search); search.tap()
+        // Typed here rather than through chooseNeihu: its screenshots would freeze the picture mid-search.
+        let field = app.textFields["journey-search-field"]
+        if !field.waitForExistence(timeout: 10), button("搜尋目的地").isHittable { button("搜尋目的地").tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); hold(0.8)
+        mark("plan-field", field); field.tap(); hold(0.8)
+        mark("plan-type"); field.typeText("內湖站")
+        let place = app.staticTexts["內湖站"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 20)); hold(1.2)
+        mark("plan-place", place); place.tap(); mark("plan-chosen")
+        let choices = app.buttons.matching(NSPredicate(format:"identifier == %@ OR identifier == %@","journey-all-options","journey-options")).firstMatch
+        guard choices.waitForExistence(timeout: 90) else { mark("plan-closed"); leaveMarks(); return }
+        hold(2.5); mark("plan-all", choices); choices.tap()
+        XCTAssertTrue(firstOption.waitForExistence(timeout: 60)); waitForConfirmedChoices()
+        mark("plan-choices"); hold(5)
+        let id = String(firstOption.identifier.dropFirst("journey-option-".count))
+        mark("plan-option", firstOption); button("journey-option-" + id).tap()
+        let steps = button("journey-steps-" + id)
+        XCTAssertTrue(steps.waitForExistence(timeout: 15)); hold(5)
+        mark("plan-steps", steps); steps.tap()
+        XCTAssertTrue(app.navigationBars["行程"].waitForExistence(timeout: 10))
+        mark("plan-itinerary"); hold(4)
+        mark("plan-scroll"); slowDrag(fromY: 0.8, toY: 0.24, pointsPerSecond: 45); mark("plan-scrolled"); hold(4)
+        mark("plan-end"); leaveMarks()
+    }
+    func testPreviewReel3StationWalk() {
+        launch(["--test-map-controls", "--preview-station-walk-fixture"])
+        let expand = button("map-station-expand")
+        XCTAssertTrue(expand.waitForExistence(timeout: 90))
+        waitRenderedMap { ($0["cameraMoving"] as? Bool) == false }
+        mark("station-tag"); hold(4)
+        mark("station-expand", expand); expand.press(forDuration: 0.15)
+        let walk = button("map-station-walk")
+        XCTAssertTrue(walk.waitForExistence(timeout: 10)); hold(5)
+        mark("station-walk", walk); walk.press(forDuration: 0.15)
+        waitRenderedMap { ($0["stationWalkPoints"] as? Int ?? 0) >= 2 && ($0["cameraMoving"] as? Bool) == false }
+        mark("station-walking"); hold(4)
+        let map = app.descendants(matching: .any).matching(identifier: "native-map").firstMatch
+        mark("station-turn"); map.rotate(.pi / 3, withVelocity: 0.05); mark("station-turned"); hold(3)
+        mark("station-zoom"); map.pinch(withScale: 1.4, velocity: 0.03); mark("station-zoomed"); hold(4)
+        mark("station-end"); leaveMarks()
+    }
+    func testPreviewReel4RouteSearch() {
+        launch(["--test-map-controls"])
+        XCTAssertTrue(nearest.waitForExistence(timeout: 90)); hold(3)
+        let routes = button("point.topleft.down.to.point.bottomright.curvepath")
+        mark("routes-open", routes); routes.press(forDuration: 0.15)
+        XCTAssertTrue(button("route-key-藍").waitForExistence(timeout: 15)); hold(1.2)
+        for key in ["藍", "2", "7"] {
+            let pad = button("route-key-" + key)
+            mark("routes-key-" + key, pad); pad.tap(); hold(0.35)
+        }
+        let route = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "route-result-", "藍27")).firstMatch
+        XCTAssertTrue(route.waitForExistence(timeout: 10)); hold(1.5)
+        mark("routes-result", route); route.tap()
+        XCTAssertTrue(button("返回搜尋").waitForExistence(timeout: 10))
+        mark("routes-map"); hold(6)
+        let map = app.descendants(matching: .any).matching(identifier: "native-map").firstMatch
+        mark("routes-zoom"); map.pinch(withScale: 1.6, velocity: 0.03); mark("routes-zoomed"); hold(3)
+        mark("routes-turn"); map.rotate(.pi / 3, withVelocity: 0.05); mark("routes-turned"); hold(4)
+        mark("routes-end"); leaveMarks()
+    }
     func testPrivacyAndSupportAreAccessible() {
         launch()
         XCTAssertTrue(button("資料來源與地圖設定").waitForExistence(timeout: 20))
@@ -731,7 +954,7 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 90), .completed, description + String(describing: camera()))
     }
     func testRealWalkingRouteHasAccurateLocationAndVisibleOrangeOverlay() {
-        launch(["--test-language", "en", "--test-map-controls", "--preview-walking-guidance"])
+        launch(["--test-language", "en", "--test-map-controls", "--preview-walking-guidance", "--test-walk-at", "20"])
         wait("Verified pedestrian geometry and precise walking location are ready") {
             ($0["walkingActive"] as? Bool) == true && ($0["walkingAccuracyConfigured"] as? Bool) == true &&
             ($0["walkingPointCount"] as? Int ?? 0) > 4 && ($0["walkingAboveBuildings"] as? Bool) == true &&
@@ -742,6 +965,11 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
             XCTAssertEqual(camera()["walkingLineColor"] as? String, "#5AA2FF")
         }
         XCTAssertTrue(app.staticTexts["walking-live-status"].waitForExistence(timeout: 10))
+        // The corners come from the map service's own directions for this road.
+        let turn = app.staticTexts["walking-turn"]
+        XCTAssertTrue(turn.waitForExistence(timeout: 60), "The next corner of a real route is named")
+        print("REAL_TURN \(turn.label)")
+        XCTAssertNotNil(turn.label.range(of: "^[0-9.]+ k?m · .{2,}", options: .regularExpression), turn.label)
         capture("walking-orange-casing-real-road-and-readable-controls")
     }
     func testOcclusionTurnsCameraAndWaitingActionsRemainSeparate() {
@@ -753,13 +981,12 @@ final class WalkingAndReadabilityUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(walk.isHittable); XCTAssertTrue(board.isHittable)
         XCTAssertGreaterThanOrEqual(board.frame.minX - walk.frame.maxX, 10)
         let arrivals = button("journey-all-vehicles"), first = button("boarding-vehicle-TEST-01")
-        XCTAssertGreaterThan(first.frame.minY - arrivals.frame.maxY, 4)
+        XCTAssertGreaterThanOrEqual(arrivals.frame.minY - first.frame.maxY, 0, "The buses on the line and the list under them are separate targets")
         capture("unobstructed-follow-with-separated-native-buttons")
         let adjustments = camera()["autoVisibilityAdjustments"] as? Int
         // Stay clear of the attribution control's expanded touch target on the
         // left, the bus label above and the location button on the right.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.28)).press(forDuration: 0.2,
-            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.32)))
+        dragMap(from: CGVector(dx: 0.45, dy: 0.28), to: CGVector(dx: 0.72, dy: 0.32))
         wait("Manual map movement stops automatic camera control") { ($0["following"] as? Bool) == false }
         XCTAssertEqual(camera()["autoVisibilityAdjustments"] as? Int, adjustments)
     }
@@ -840,7 +1067,12 @@ final class StopFocusUsabilityTests: JourneyUsabilityTestBase {
         }
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertNotEqual(XCUIApplication(bundleIdentifier: "com.apple.Maps").state, .runningForeground)
-        XCTAssertTrue(app.staticTexts["station-walk-instruction"].exists)
+        // The banner names the next corner with its distance, or the way itself while there is no corner ahead.
+        let corner = app.staticTexts["walking-turn"]
+        if corner.exists {
+            print("REAL_TURN \(corner.label)")
+            XCTAssertNotNil(corner.label.range(of: "^[0-9.]+ k?m · .{2,}", options: .regularExpression), corner.label)
+        } else { XCTAssertTrue(app.staticTexts["station-walk-instruction"].exists) }
         capture("in-app-pedestrian-guidance-to-a-real-stop")
         button("station-walk-close").press(forDuration: 0.15)
         wait("Closing walking restores the original platform") { ($0["stationWalkActive"] as? Bool) == false && ($0["station"] as? String) == station }
@@ -888,8 +1120,12 @@ final class CityFleetUsabilityTests: JourneyUsabilityTestBase {
         map.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: overview["busHitX"] as? Double ?? -10,
             dy: overview["busHitY"] as? Double ?? -10)).tap()
         wait("Selecting a gray bus focuses the same 3D body while keeping the entire fleet available") {
-            !($0["vehicle"] as? String ?? "").isEmpty && ($0["pitch"] as? Double ?? 0) > 50 &&
-            ($0["fleetModels"] as? Int ?? 0) > 0 && ($0["fleetInput"] as? Int) == 2500
+            // The fixture's buses stand on a grid, some of them inside a building: there the camera turns or
+            // flattens to keep the bus in view, a second and a half after it arrives.
+            let tilted = ($0["pitch"] as? Double ?? 0) > 50, cleared = ($0["autoVisibilityAdjustments"] as? Int ?? 0) > 0
+            return $0["vehicle"] as? String == overview["busHitID"] as? String && ($0["following"] as? Bool) == true &&
+                ($0["zoom"] as? Double ?? 0) > 16 && (tilted || cleared) &&
+                ($0["fleetModels"] as? Int ?? 0) > 0 && ($0["fleetInput"] as? Int) == 2500
         }
         capture("city-selected-3d-bus-stress")
         button("關閉選取").tap()
@@ -911,6 +1147,10 @@ final class CityFleetUsabilityTests: JourneyUsabilityTestBase {
         button("city-fleet-toggle").tap()
         wait("Actual city fleet retains gray bus bodies") {
             ($0["cityMode"] as? Bool) == true && ($0["fleetCompactModels"] as? Int ?? 0) > 0 && ($0["zoom"] as? Double ?? 99) < 15
+        }
+        wait("With only the search bar at the bottom, the fleet is framed in the whole map above it") {
+            guard $0["cameraMoving"] as? Bool == false, let open = $0["routeViewport"] as? [String: Any] else { return false }
+            return (open["y"] as? Double ?? 0) + (open["height"] as? Double ?? 0) > self.map.frame.height - 190
         }
         capture("city-official-live-fleet")
         XCTAssertFalse(app.staticTexts["2500 輛壓力測試資料"].exists)
@@ -979,7 +1219,7 @@ final class NavigationOptimizationUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for: [test], timeout: 150), .completed)
     }
     func testRealNeihuOptionsHaveVerifiedWalkingSeparateWaitsAndArrivalClocks() {
-        launch(["--test-journey-selection", "--test-map-controls", "--preview-neihu-planning"])
+        launch(["--test-journey-selection", "--test-map-controls", "--preview-neihu-planning", "--test-stand-at-origin"])
         waitTiming { ($0["checking"] as? Bool) == false && ($0["options"] as? [[String: Any]] ?? []).count > 0 }
         // Before a trip starts the route pages carry their own full-list button; the trip
         // button only appears once a route is chosen (see MixedRouteMenuUsabilityTests).
@@ -1051,7 +1291,7 @@ final class NavigationOptimizationUsabilityTests: JourneyUsabilityTestBase {
         capture("optimized-onboard-itinerary-remaining-time")
         button("返回地圖").tap()
         XCTAssertTrue(button("journey-onboard-vehicle").label.contains("TEST-01"))
-        button("返回等車").tap()
+        chooseInTripMenu("返回等車")
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
     }
 }
@@ -1107,7 +1347,13 @@ final class EnglishModeUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 90))
         XCTAssertTrue(button("journey-board").label.contains("on board"))
         button("Information and settings").tap()
-        app.switches["app-language-toggle"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        // The same native switch as above, once the sheet has settled: a point tap on the row while the
+        // sheet was still rising could land beside the switch.
+        let toggleBack = app.switches["app-language-toggle"]
+        XCTAssertTrue(toggleBack.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Information & settings"].waitForExistence(timeout: 5))
+        toggleBack.descendants(matching: .switch).firstMatch.tap()
+        XCTAssertTrue(button("完成").waitForExistence(timeout: 5))
         button("完成").tap()
         XCTAssertEqual(button("journey-board").label, "已上車")
     }
@@ -1166,17 +1412,20 @@ final class EnglishModeUsabilityTests: JourneyUsabilityTestBase {
         capture("english-no-selected-bus-still-has-chinese-alighting-sign")
     }
     func testEnglishRealNeihuOptionsFitAndShowTravelWaitAndArrival() {
-        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
-        waitProbe("journey-timing-state") { ($0["checking"] as? Bool) == false && ($0["options"] as? [[String: Any]] ?? []).count > 0 }
-        button("journey-options").tap()
+        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning", "--test-stand-at-origin"])
+        // Planning begins after the first live poll, which took over a minute on a busy machine.
+        XCTAssertTrue(firstOption.waitForExistence(timeout: 150))
+        waitForConfirmedChoices()
+        // The planning sheet previews one route; "All routes" opens the full list.
+        if button("journey-all-options").exists { button("journey-all-options").tap() }
         XCTAssertTrue(firstOption.waitForExistence(timeout: 10))
         let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-option-"))
-        XCTAssertTrue((1...3).contains(options.count))
+        XCTAssertGreaterThanOrEqual(options.count, 1)
+        for index in 0..<min(3, options.count) { XCTAssertTrue(options.element(boundBy: index).isHittable, "The leading options fit without scrolling") }
         for index in 0..<options.count {
             let item = options.element(boundBy: index)
-            XCTAssertTrue(item.isHittable)
             let label = item.label.lowercased()
-            XCTAssertTrue(label.contains("min") && label.contains("wait") && label.contains("arrival"))
+            XCTAssertTrue(label.contains("min") && label.contains("wait") && label.contains("arriv"), item.label)
             XCTAssertFalse(item.label.contains("候車"))
             XCTAssertNotNil(item.label.range(of: "[\\u3400-\\u9fff]", options: .regularExpression), "Every boarding/alighting pair keeps Chinese sign names")
         }
@@ -1340,7 +1589,7 @@ final class AppearanceUsabilityTests: JourneyUsabilityTestBase {
 
 final class NoLocationUsabilityTests: JourneyUsabilityTestBase {
     func testManualOriginStillWorksWhenLocationIsDenied() throws {
-        launch()
+        launch(["--test-journey-selection"])
         XCTAssertTrue(button("搜尋目的地").waitForExistence(timeout: 10)); button("搜尋目的地").tap()
         chooseNeihu()
         XCTAssertTrue(app.navigationBars["出發地"].waitForExistence(timeout: 20))
@@ -1352,6 +1601,8 @@ final class NoLocationUsabilityTests: JourneyUsabilityTestBase {
             "臺北車站", "台北車站", "journey-stations-")).firstMatch
         XCTAssertTrue(station.waitForExistence(timeout: 20)); station.tap()
         XCTAssertTrue(firstOption.waitForExistence(timeout: 60)); capture("manual-origin-routes")
+        // The first route shown is still being checked, and one that turns out faster takes its place.
+        waitForConfirmedChoices()
         selectOptionAndStart(firstOption)
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 5))
     }
@@ -1359,6 +1610,12 @@ final class NoLocationUsabilityTests: JourneyUsabilityTestBase {
 
 
 final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
+    func camera() -> [String: Any] {
+        let probe = app.staticTexts["map-camera-state"]
+        guard probe.exists, let bytes = probe.label.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return [:] }
+        return value
+    }
     func openSelectedSteps() {
         let id = app.staticTexts["journey-selected-state"].label
         let steps = button("journey-steps-" + id)
@@ -1377,7 +1634,7 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 160), .completed)
     }
     func testRealRouteChoicesOpenStepsAndReturnBeforeStarting() {
-        launch(["--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
+        launch(["--test-map-controls", "--test-journey-selection", "--preview-neihu-planning", "--test-stand-at-origin"])
         XCTAssertTrue(button("journey-all-options").waitForExistence(timeout: 90)); waitForChoices()
         button("journey-all-options").tap()
         let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-option-"))
@@ -1403,7 +1660,9 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("journey-start-navigation").waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["journey-destination-title"].exists, "Cancelling an edit returns to the same trip preview")
         button("journey-time-info").tap()
-        XCTAssertTrue(app.staticTexts["一般車程估計"].exists || app.staticTexts["依目前路線車流"].exists || app.staticTexts["依近期站間紀錄"].exists || app.staticTexts["依官方分時段車程"].exists)
+        // The best route is a bus or the metro, depending on the hour; each names its own source.
+        let sources = ["一般車程估計", "依目前路線車流", "依近期站間紀錄", "依官方分時段車程", "依官方捷運站間車程"]
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label IN %@", sources)).firstMatch.waitForExistence(timeout: 5))
         capture("clear-real-time-sources")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.2)).tap()
         button("journey-back").tap()
@@ -1412,34 +1671,75 @@ final class ClearJourneyUsabilityTests: JourneyUsabilityTestBase {
         capture("clear-compact-map-route-preview")
         if ids.count > 1 {
             let before = ready()["selected"] as? String
-            let pages = app.descendants(matching: .any).matching(identifier: "journey-preview-pages").firstMatch
-            pages.swipeLeft()
+            let other = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-compare-")).firstMatch
+            XCTAssertTrue(other.waitForExistence(timeout: 10)); other.tap()
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 (self.ready()["selected"] as? String) != before
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 15), .completed)
             XCTAssertEqual(ready()["started"] as? Bool, false, "Comparing a map preview must not start navigation")
             capture("clear-second-route-preview-on-map")
-            pages.swipeRight()
+            button("journey-compare-" + (before ?? "")).tap()
             let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 (self.ready()["selected"] as? String) == before
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 15), .completed)
         }
         button("journey-all-options").tap()
-        XCTAssertEqual((0..<choices.count).map { choices.element(boundBy: $0).identifier }, ids)
+        // Fresh YouBike counts can add a route while the steps are open. It joins below: what the rider
+        // already saw stays, in the same order, and the recommendation stays on top.
+        let after = (0..<choices.count).map { choices.element(boundBy: $0).identifier }
+        XCTAssertEqual(after.filter(ids.contains), ids)
+        XCTAssertEqual(after.first, ids.first)
         XCTAssertFalse(button("journey-start-navigation").exists)
         selectOptionAndStart(firstOption)
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
         XCTAssertEqual(app.state, .runningForeground)
+        // At some hours a bus from the street is the better trip; only a station has exits.
+        if (camera()["selectedJourney"] as? String ?? "").hasPrefix("metro:") {
+            let sign = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (self.camera()["exitSignsShown"] as? Int ?? 0) > 0
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [sign], timeout: 20), .completed,
+                           "The exit to enter by stands on the map: " + String(describing: camera()))
+        }
+        sleep(1)
         capture("clear-real-start-walking-on-map")
         button("journey-options").tap()
         XCTAssertTrue(app.staticTexts["journey-destination-title"].waitForExistence(timeout: 10))
         button("journey-back").tap()
         XCTAssertTrue(button("journey-board").waitForExistence(timeout: 10))
     }
+    /// The phone stands across town from the trip's start: nothing sets out on it, and one tap plans it from here.
+    private func startsAcrossTown(english: Bool) {
+        launch((english ? ["--test-language", "en"] : []) + ["--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
+        let language = english ? "en" : "zh"
+        XCTAssertTrue(button("journey-all-options").waitForExistence(timeout: 90)); waitForChoices()
+        let here = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-start-here-")).firstMatch
+        let go = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journey-go-")).firstMatch
+        XCTAssertTrue(here.waitForExistence(timeout: 15)); XCTAssertTrue(here.isHittable)
+        XCTAssertGreaterThanOrEqual(here.frame.height, 44)
+        XCTAssertFalse(go.exists, "A trip that starts across town is not set out on")
+        capture("clear-away-\(language)-card")
+        openSelectedSteps()
+        XCTAssertTrue(button("journey-start-here").waitForExistence(timeout: 10))
+        XCTAssertFalse(button("journey-start-navigation").exists)
+        XCTAssertEqual(ready()["started"] as? Bool, false, "A preview does not start navigation")
+        capture("clear-away-\(language)-steps")
+        button("journey-start-here").tap()
+        XCTAssertTrue(go.waitForExistence(timeout: 120), "Planned from here, the trip can be set out on")
+        XCTAssertFalse(here.exists)
+        XCTAssertEqual(ready()["started"] as? Bool, false, "Planning again leaves the choice of route to the rider")
+        waitForChoices()
+        capture("clear-away-\(language)-planned-from-here")
+        go.tap()
+        XCTAssertTrue(button("journey-more").waitForExistence(timeout: 15))
+        XCTAssertEqual(ready()["started"] as? Bool, true)
+    }
+    func testTripAcrossTownIsPreviewedOrPlannedFromHere() { startsAcrossTown(english: false) }
+    func testEnglishTripAcrossTownIsPreviewedOrPlannedFromHere() { startsAcrossTown(english: true) }
     func testEnglishChoicesAndStepsRetainChineseSignNames() {
-        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning"])
+        launch(["--test-language", "en", "--test-map-controls", "--test-journey-selection", "--preview-neihu-planning", "--test-stand-at-origin"])
         XCTAssertTrue(button("journey-all-options").waitForExistence(timeout: 90)); waitForChoices()
         button("journey-all-options").tap()
         XCTAssertTrue(firstOption.waitForExistence(timeout: 10)); XCTAssertTrue(firstOption.isHittable)

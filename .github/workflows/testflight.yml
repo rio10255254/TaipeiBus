@@ -6,12 +6,17 @@ on:
       operation:
         description: 'Check account, register App ID, upload, or finish an existing upload'
         type: choice
-        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
+        options: ['beta-audit', 'beta-metadata', 'check-only', 'billing-audit', 'billing-prepare', 'store-audit', 'store-draft', 'store-prepare', 'store-assets', 'store-preview', 'store-submit', 'store-pause', 'store-verify', 'register-app-id', 'upload', 'finish-processing', 'collect-route-times', 'collect-metro-data', 'collect-rail-data', 'collect-rail-checks', 'collect-rail-north', 'collect-city-bus', 'collect-region-extras', 'watch-kaohsiung-bus', 'check-live-arrivals', 'check-bike-feeds', 'publish-rail-timetables', 'collect-metro-levels', 'collect-fares', 'collect-voice-places', 'collect-famous-places']
         default: 'check-only'
       metro_endpoints:
         description: 'Optional bounded metro metadata endpoint subset'
         type: string
         default: ''
+      bus_city:
+        description: 'City for collect-city-bus'
+        type: choice
+        options: ['Taichung', 'Kaohsiung', 'Taoyuan', 'Keelung', 'Taipei', 'NewTaipei', 'InterCity', 'Others']
+        default: 'Taichung'
       route_ids:
         description: 'For official travel times: comma-separated published route IDs; empty uses every route'
         type: string
@@ -28,6 +33,10 @@ on:
         description: 'Marketing version; leave empty to use release config'
         type: string
         default: ''
+      watch_hours:
+        description: 'For watch-kaohsiung-bus: hours to watch from now, up to 26'
+        type: string
+        default: '20'
       resume_build:
         description: 'Exact build number from the receipt; required for finish-processing'
         type: string
@@ -44,9 +53,10 @@ on:
 permissions:
   contents: read
 
+# A day of watching the bus signs must not hold up a release.
 # Never interrupt an archive/upload in progress. Serialize releases to avoid build collisions.
 concurrency:
-  group: testflight-${{ github.repository }}
+  group: testflight-${{ github.repository }}${{ inputs.operation == 'watch-kaohsiung-bus' && '-watch' || '' }}
   cancel-in-progress: false
 
 env:
@@ -54,7 +64,7 @@ env:
 
 jobs:
   release:
-    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
+    if: inputs.operation != 'collect-route-times' && inputs.operation != 'collect-metro-data' && inputs.operation != 'collect-rail-data' && inputs.operation != 'collect-rail-checks' && inputs.operation != 'collect-rail-north' && inputs.operation != 'collect-city-bus' && inputs.operation != 'collect-region-extras' && inputs.operation != 'watch-kaohsiung-bus' && inputs.operation != 'check-live-arrivals' && inputs.operation != 'check-bike-feeds' && inputs.operation != 'publish-rail-timetables' && inputs.operation != 'collect-metro-levels' && inputs.operation != 'collect-fares'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -78,7 +88,7 @@ jobs:
       BUS_ORDER_SCREENSHOTS: ${{ inputs.order_screenshots }}
       BUS_UPDATE_BETA_METADATA: ${{ inputs.operation == 'beta-metadata' }}
       BUS_PREPARE_BILLING: ${{ inputs.operation == 'billing-prepare' }}
-      BUS_STORE_DRAFT_ONLY: ${{ inputs.operation == 'store-draft' }}
+      BUS_STORE_DRAFT_ONLY: ${{ inputs.operation == 'store-draft' || inputs.operation == 'store-preview' }}
       BUS_PAUSE_STORE: ${{ inputs.operation == 'store-pause' }}
     steps:
       - uses: actions/checkout@v4
@@ -96,6 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 ios/release-check.py
+          python3 ios/structure-check.py
           ruby ios/release/apple_client_test.rb
           ruby ios/release/review_bundle_test.rb
           ruby ios/release/subscription_draft_test.rb
@@ -187,6 +198,11 @@ jobs:
           ruby -c ios/release/store_assets.rb
           ruby ios/release/store_assets.rb
           ruby ios/release/store_verify.rb
+      - name: Upload the prepared app preview video to the draft update
+        if: inputs.operation == 'store-preview'
+        run: |
+          ruby -c ios/release/store_preview.rb
+          ruby ios/release/store_preview.rb
       - name: Verify and submit the exact public update for review
         if: inputs.operation == 'store-submit'
         run: |
@@ -388,6 +404,137 @@ jobs:
           path: ${{ runner.temp }}/metro
           if-no-files-found: ignore
           retention-days: 30
+
+  rail:
+    if: inputs.operation == 'collect-rail-data' || inputs.operation == 'collect-rail-checks' || inputs.operation == 'collect-rail-north'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect a bounded rail, Kaohsiung and Taichung snapshot
+        run: python3 ios/release/collect-rail-data.py --part ${{ inputs.operation == 'collect-rail-checks' && 'checks' || inputs.operation == 'collect-rail-north' && 'north' || 'static' }} --out "$RUNNER_TEMP/rail"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: official-rail-${{ inputs.operation == 'collect-rail-checks' && 'checks' || inputs.operation == 'collect-rail-north' && 'north' || 'static' }}
+          path: ${{ runner.temp }}/rail
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # A city's published bus network, six calls; no live data.
+  city-bus:
+    if: inputs.operation == 'collect-city-bus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect a bounded snapshot of the city's bus network
+        run: python3 ios/release/collect-city-bus.py --city "${{ inputs.bus_city }}" --out "$RUNNER_TEMP/bus"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: official-city-bus
+          path: ${{ runner.temp }}/bus
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Bus fares, bike stations and boats outside Taipei, about 28 calls.
+  region-extras:
+    if: inputs.operation == 'collect-region-extras'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect what the other cities publish beside their networks
+        run: python3 ios/release/collect-region-extras.py --out "$RUNNER_TEMP/extras"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: region-extras
+          path: ${{ runner.temp }}/extras
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # What the live relay reads from TDX, asked once for each kind of question: six calls. Nothing is deployed.
+  live-arrivals-check:
+    if: inputs.operation == 'check-live-arrivals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno run --no-lock --allow-net=tdx.transportdata.tw --allow-env=TDX_CLIENT_ID,TDX_CLIENT_SECRET --config supabase/functions/live/deno.json supabase/functions/live/check.ts
+
+  # The departures Kaohsiung's signs announce through one day, about 160 calls; no positions.
+  watch-kaohsiung-bus:
+    if: inputs.operation == 'watch-kaohsiung-bus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    env:
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the departures the first stops announce
+        env:
+          HOURS: ${{ inputs.watch_hours }}
+          PART: ${{ matrix.part }}
+        run: |
+          left=$(python3 -c 'import os; print(max(0, min(5.3, float(os.environ["HOURS"]) - 5.3 * (int(os.environ["PART"]) - 1))))')
+          if [ "$left" = 0 ]; then echo "Watched long enough"; exit 0; fi
+          python3 ios/release/collect-region-extras.py --watch Kaohsiung --hours "$left" --out "$RUNNER_TEMP/watch"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kaohsiung-watch-${{ matrix.part }}
+          path: ${{ runner.temp }}/watch
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The cities' public bike files, twice; no key.
+  bike-feeds:
+    if: inputs.operation == 'check-bike-feeds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download each city's public bike file twice
+        run: python3 ios/release/check-bike-feeds.py --out "$RUNNER_TEMP/bikes"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bike-feeds
+          path: ${{ runner.temp }}/bikes
+          retention-days: 14
+
+  # Four weeks of TRA and high-speed trains for phones, until rail-timetables.yml runs daily from the default branch.
+  rail-timetables:
+    if: inputs.operation == 'publish-rail-timetables'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/rail-timetables.yml
+    with:
+      days: '28'
+    secrets: inherit
 
   fares:
     if: inputs.operation == 'collect-fares'

@@ -29,6 +29,19 @@ import TransitCore
         store.record(id, available: [id], at: Date().addingTimeInterval(-43 * 86_400))
         XCTAssertTrue(CommuteHabitStore(defaults: defaults).history.events.isEmpty)
     }
+    func testWidgetSaysHowOftenABusWithoutLiveTimesRuns() {
+        func line(headway: Double?, timing: CommuteTiming?) -> CommuteLine {
+            let ride = CommuteWidgetPayload.Ride(metro: false, sign: RouteSign(text: "300", color: "#1F6FD1", darkInk: false), routeKey: "tyc-300",
+                stopID: "a", stopName: "臺中車站", toward: "往 靜宜大學", walkSeconds: 240, headwaySeconds: headway)
+            return CommuteLine(.init(id: "a", title: "上班", symbol: "briefcase.fill", destination: "", ride: ride), timing: timing, at: Date(),
+                               language: .traditionalChinese, feedFailed: false)
+        }
+        XCTAssertEqual(line(headway: 600, timing: nil).main, "每 10 分一班")
+        XCTAssertEqual(line(headway: 600, timing: nil).advice, "步行 4 分")
+        XCTAssertEqual(line(headway: nil, timing: nil).main, "暫無預估")
+        // What the feed says comes first.
+        XCTAssertEqual(line(headway: 600, timing: CommuteTiming(status: -3)).main, "末班已過")
+    }
     func testAssistantPreferenceMappingPreservesPlannerMeaning() {
         for value in AssistantIntentDraft.Preference.allCases {
             XCTAssertNotNil(RoutePreference(rawValue: value.rawValue))
@@ -214,6 +227,10 @@ import TransitCore
         check("騎單車去台大", "台大", mode: .cycling)
         check("騎 YouBike 到市政府", "市政府", mode: .cycling)
         check("走路去中正紀念堂", "中正紀念堂", mode: .walking)
+        check("坐計程車去台大", "台大", mode: .taxi)
+        check("幫我叫車到市政府", "市政府", mode: .taxi)
+        check("叫一台 Uber 去台北101", "台北101", mode: .taxi)
+        check("不要坐計程車，去台大", "台大")
         check("我想去台北101", "台北101")
         check("帶我去台大機械館", "台大機械館")
         check("到台北車站怎麼走", "台北車站")
@@ -236,13 +253,13 @@ import TransitCore
         // A phone without Apple Intelligence: the rules alone plan 騎單車去台大.
         var searched: [String] = []
         let context = JourneyAssistantContext(journeys: []) { query in searched.append(query); return [self.place("國立臺灣大學")] }
-        let conversation = RuleFirstConversation(context: context, model: nil)
+        let conversation = RuleFirstConversation(context: context)
         let turn = try await conversation.begin("騎單車去台大", at: now)
         XCTAssertEqual(searched, ["台大"])
         XCTAssertEqual(turn.mode, .cycling)
         XCTAssertEqual(turn.destinationCandidates.first?.name, "國立臺灣大學")
         XCTAssertTrue(context.trace.hasPrefix("reader=rules "))
-        let morning = try await RuleFirstConversation(context: context, model: nil).begin("明天早上去台大", at: now)
+        let morning = try await RuleFirstConversation(context: context).begin("明天早上去台大", at: now)
         XCTAssertEqual(morning.departAt, ISO8601DateFormatter().date(from: "2026-10-23T01:00:00Z"))
     }
     func testOnlineReplyBecomesAReading() throws {

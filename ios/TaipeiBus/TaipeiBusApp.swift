@@ -64,6 +64,16 @@ struct TaipeiBusApp: App {
             MotionLabView(component: arguments.indices.contains(index + 1) ? arguments[index + 1] : "idle")
         } else if ProcessInfo.processInfo.arguments.contains("--test-motion-cost") {
             home.overlay(alignment: .topLeading) { MotionCostLabel() }.onAppear { MotionCostProbe.shared.start() }
+        } else if TouchLog.enabled {
+            home.overlay(alignment: .topLeading) { TouchLogLabel() }
+                .overlay(alignment: .topLeading) {
+                    // A check's two fingers land in the corners of what it pinches: for the whole map, one of them
+                    // is on the trip's panel. This marks open map between the panels, and takes no touches itself.
+                    if ProcessInfo.processInfo.arguments.contains("--test-open-map") {
+                        Color.clear.frame(width: 330, height: 255).contentShape(Rectangle()).accessibilityElement()
+                            .accessibilityIdentifier("open-map").offset(y: 190).allowsHitTesting(false)
+                    }
+                }
         } else { home }
 #elseif ISLAND_RENDER_AUDIT
         if ProcessInfo.processInfo.arguments.contains("--preview-island") {
@@ -78,8 +88,8 @@ struct TaipeiBusApp: App {
                 .environment(\.liveSettings, model.presentationSettings)
                 .environment(\.locale, model.language.locale)
                 .modifier(AuditTextSize())
-                .accentColor(Color(liveHex: model.liveSettings.appearance.accentColor))
-                .tint(Color(liveHex: model.liveSettings.appearance.accentColor))
+                .accentColor(Color(accentInk: model.liveSettings.appearance.accentColor))
+                .tint(Color(accentInk: model.liveSettings.appearance.accentColor))
     }
 }
 
@@ -208,11 +218,8 @@ private struct MotionLabView: View {
             switch component {
             case "orb":
                 // As on the home screen, beside the search field.
-                VoiceOrb(mood: .calm, compact: true)
-                    .frame(width: 72, height: 72).frame(width: 56, height: 56)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
-                    .shadow(color: Color(red: 0.5, green: 0.4, blue: 1).opacity(0.35), radius: 8, y: 3)
+                VoiceOrb(mood: .calm, compact: true, diffuse: true)
+                    .frame(width: 100, height: 100).frame(width: 56, height: 56)
             case "orb-large":
                 VoiceOrb(mood: .listening).frame(width: 250, height: 250)
             case "glow":
@@ -230,16 +237,18 @@ private struct MotionLabView: View {
                 .compositingGroup()
                 .opacity(0.75)
             case "pulse":
-                // The waiting banner's route sign with a bus arriving, and the riding banner's next-stop dot.
+                // The waiting banner's route sign with a bus arriving, the riding banner's next-stop dot, and the listening mark.
                 VStack(spacing: 28) {
                     RouteBadge(name: "307", tintName: "307").attentionPulse(true, color: Color(liveHex: "#6EE7A0"), cornerRadius: 10)
                     Circle().fill(Color(liveHex: "#FFD60A")).frame(width: 8, height: 8).attentionPulse(true, color: Color(liveHex: "#FFD60A"))
+                    ListeningMark()
                 }
                 .padding(28).background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             case "loading":
                 LoadingRows(count: 5, label: "loading").padding(.horizontal, 18)
             case "symbols":
                 ContinuousMotion { running in
+                    // The one repeating symbol left, on the YouBike card. A waveform here cost iOS 26 6%.
                     Image(systemName: "figure.walk").font(.title).symbolEffect(.pulse, options: .repeating, isActive: running)
                 }
             default:
@@ -248,6 +257,92 @@ private struct MotionLabView: View {
             MotionCostLabel().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .onAppear { MotionCostProbe.shared.start() }
+    }
+}
+
+/// For tap checks only (`--test-tap-log`): what happened to every touch. A control can light up under
+/// the finger and still not act, and a screenshot cannot tell why. Each touch is kept with its phases,
+/// the state its gesture recognizers ended in, the actions that ran and any stall of the main thread.
+/// The log is published only once a touch has been over for a while, so reading it never disturbs one.
+@MainActor
+final class TouchLog: ObservableObject {
+    static let shared = TouchLog()
+    static let enabled = ProcessInfo.processInfo.arguments.contains("--test-tap-log")
+    @Published private(set) var report = "{}"
+    private var entries: [String] = []
+    private var touches = 0
+    private var actions = 0
+    private var began: CFTimeInterval = 0
+    private var started = false
+    private var pulse: DispatchSourceTimer?
+    func start() {
+        guard Self.enabled, !started else { return }
+        started = true
+        if let original = class_getInstanceMethod(UIApplication.self, #selector(UIApplication.sendEvent(_:))),
+           let logged = class_getInstanceMethod(UIApplication.self, #selector(UIApplication.touchLogSendEvent(_:))) {
+            method_exchangeImplementations(original, logged)
+        }
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "touch-log-pulse"))
+        timer.schedule(deadline: .now(), repeating: 0.05)
+        timer.setEventHandler {
+            let sent = CACurrentMediaTime()
+            DispatchQueue.main.async {
+                let late = CACurrentMediaTime() - sent
+                if late > 0.12 { MainActor.assumeIsolated { TouchLog.shared.add(String(format: "stall:%.0fms", late * 1000)) } }
+            }
+        }
+        timer.resume()
+        pulse = timer
+    }
+    static func action(_ name: String) {
+        guard enabled else { return }
+        shared.actions += 1; shared.add("action:" + name)
+    }
+    static func note(_ text: String) {
+        guard enabled else { return }
+        shared.add(text)
+    }
+    private func add(_ text: String) {
+        entries.append(String(format: "%+.0f ", (CACurrentMediaTime() - began) * 1000) + text)
+        if entries.count > 60 { entries.removeFirst(entries.count - 60) }
+    }
+    fileprivate func observe(_ event: UIEvent, deliver: () -> Void) {
+        let changed = (event.type == .touches ? event.allTouches ?? [] : []).filter { $0.phase != .moved && $0.phase != .stationary }
+        for touch in changed where touch.phase == .began {
+            touches += 1; began = CACurrentMediaTime()
+            add("touch\(touches) in \(touch.view.map { String(describing: type(of: $0)).prefix(40) } ?? "none")")
+        }
+        // Kept first: a recognizer lets go of a touch as soon as it has failed.
+        let recognizers = changed.reduce(into: [UIGestureRecognizer]()) { $0 += $1.gestureRecognizers ?? [] }
+        let lag = changed.map { CACurrentMediaTime() - $0.timestamp }.max() ?? 0
+        deliver()
+        guard !changed.isEmpty else { return }
+        let phases = changed.map { String($0.phase.rawValue) }.joined(separator: ",")
+        let states = recognizers.map { "\(String(describing: type(of: $0)).prefix(34))=\($0.state.rawValue)" }.joined(separator: " ")
+        add(String(format: "phase%@ lag%.0fms ", phases, lag * 1000) + states)
+        if changed.contains(where: { $0.phase == .ended || $0.phase == .cancelled }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { MainActor.assumeIsolated { self.publish() } }
+        }
+    }
+    private func publish() {
+        let value: [String: Any] = ["touches": touches, "actions": actions, "entries": entries]
+        if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) { report = String(decoding: data, as: UTF8.self) }
+    }
+}
+
+extension UIApplication {
+    /// Exchanged with `sendEvent(_:)` while the log is on, so calling itself reaches UIKit.
+    @objc fileprivate func touchLogSendEvent(_ event: UIEvent) {
+        TouchLog.shared.observe(event) { touchLogSendEvent(event) }
+    }
+}
+
+struct TouchLogLabel: View {
+    @ObservedObject private var log = TouchLog.shared
+    var body: some View {
+        Text("Touches").font(.system(size: 1)).foregroundStyle(.clear).frame(width: 1, height: 1)
+            .accessibilityLabel(log.report).accessibilityIdentifier("touch-log").allowsHitTesting(false)
+            .onAppear { TouchLog.shared.start() }
     }
 }
 #endif

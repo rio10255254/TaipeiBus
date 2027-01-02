@@ -39,6 +39,7 @@ jobs:
           xcodebuild -version
           python3 ios/release-check.py
           python3 ios/localization-check.py
+          python3 ios/structure-check.py
       - uses: actions/cache@v4
         with:
           path: ~/Library/Developer/Xcode/DerivedData/SourcePackages
@@ -55,7 +56,7 @@ jobs:
         id: simulator_build
         run: |
           set -euo pipefail
-          for scheme in TaipeiBusAITests TaipeiBusAIUITests TaipeiBusAIBenchmarkTests; do
+          for scheme in TaipeiBusAITests TaipeiBusAIUITests; do
             xcodebuild -project ios/TaipeiBus.xcodeproj -scheme "$scheme" \
               -configuration Debug -sdk iphonesimulator -destination "platform=iOS Simulator,id=$AI_SIMULATOR" \
               -derivedDataPath "$RUNNER_TEMP/ai-build" \

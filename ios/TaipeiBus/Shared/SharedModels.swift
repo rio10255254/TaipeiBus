@@ -10,6 +10,10 @@ import ActivityKit
 enum Brand {
     /// The route line and badge of the app icon: the system's orange, so it adapts to dark mode and high contrast.
     static let accent = Color.orange
+    /// The same orange for letters and symbols: on a light background the bright one is too pale to read.
+    static let ink = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor.systemOrange.resolvedColor(with: traits) : UIColor(red: 0.718, green: 0.282, blue: 0, alpha: 1)
+    })
 }
 
 /// A route sign as the app draws it, carried to the widget and Live Activity, which cannot
@@ -25,7 +29,7 @@ struct RouteSign: Codable, Hashable, Sendable {
 /// between updates the system keeps counting down to `target` on its own.
 struct RideActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable, Sendable {
-        enum Phase: String, Codable, Hashable, Sendable { case waiting, riding, walking, cycling, transferring }
+        enum Phase: String, Codable, Hashable, Sendable { case waiting, riding, walking, cycling, transferring, driving }
         var phase: Phase
         var sign: RouteSign
         /// Waiting: "往 板橋"; riding: the alighting stop; walking: the destination.
@@ -46,6 +50,20 @@ struct RideActivityAttributes: ActivityAttributes {
         var rideIdentifier: String? = nil
         var nextInstruction: String? = nil
         var remainingMeters: Double? = nil
+        /// The metro exit of this step, shown as its yellow sign: walked through now, or after alighting.
+        var exit: Exit? = nil
+        /// What follows this step, as its route sign or a symbol instead of a sentence.
+        var next: Next? = nil
+        struct Exit: Codable, Hashable, Sendable {
+            var number: String?
+            var entering: Bool
+            var spoken: String
+        }
+        struct Next: Codable, Hashable, Sendable {
+            var sign: RouteSign? = nil
+            var symbol: String? = nil
+            var place: String
+        }
         var stepKey: String { stepIdentifier ?? [phase.rawValue, sign.text, headline].joined(separator: ":") }
         /// ActivityKit asks the extension to redraw at this deadline. No view-local
         /// periodic schedule is needed to stop an expired countdown.
@@ -85,6 +103,7 @@ struct RideActivityPresentation {
         switch state.phase {
         case .walking, .transferring: return "figure.walk"
         case .cycling: return "bicycle"
+        case .driving: return "car.fill"
         default: return "bus.fill"
         }
     }
@@ -95,6 +114,7 @@ struct RideActivityPresentation {
         case .walking: return AppText.text("步行前往", language: language)
         case .cycling: return AppText.text("騎車前往", language: language)
         case .transferring: return AppText.text("轉乘", language: language)
+        case .driving: return AppText.text("搭車前往", language: language)
         }
     }
     var metricCaption: String {
@@ -102,7 +122,7 @@ struct RideActivityPresentation {
         case .waiting: return AppText.text("距離到站", language: language)
         case .riding: return AppText.text("距離下車", language: language)
         case .cycling: return AppText.text("距離還車", language: language)
-        case .walking, .transferring: return AppText.text("預估抵達", language: language)
+        case .walking, .transferring, .driving: return AppText.text("預估抵達", language: language)
         }
     }
     var secondaryMetric: String? {
@@ -178,6 +198,8 @@ struct CommuteWidgetPayload: Codable, Sendable {
         var walkSeconds: Double
         /// Typical interval for metro rides, in seconds.
         var headwaySeconds: Double?
+        /// 「高鐵」 or 「台鐵」: a train runs to a timetable the widget does not have, so it names the railway.
+        var railway: String?
     }
     struct Commute: Codable, Hashable, Identifiable, Sendable {
         var id: String

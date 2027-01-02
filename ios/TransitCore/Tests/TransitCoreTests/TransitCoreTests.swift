@@ -386,4 +386,33 @@ final class TransitCoreTests: XCTestCase {
         XCTAssertNil(metadata.journey(routeID: "10", direction: "0"))
         XCTAssertEqual(bus.coordinate, a)
     }
+
+    func testARefreshedRouteShapeNeverReusesAPlaceFromTheOldOne() throws {
+        // The same straight road, first published with many points and then with two.
+        func road(_ points: Int, from west: Double = 121.55) -> RouteLine {
+            RouteLine(coordinates: (0...points).map {
+                Coordinate(latitude: 25.04, longitude: west + (121.56 - west) * Double($0) / Double(points)) })
+        }
+        var metadata = progressMetadata()
+        metadata.lines["sub:10"] = road(50); metadata.rebuildJourneys()
+        let first = VehicleTracker.accept(movingBus([Coordinate(latitude: 25.04002, longitude: 121.555)], observedAt: now),
+                                          previous: nil, metadata: metadata, now: now)
+        XCTAssertGreaterThan(try XCTUnwrap(first.roadMatch).segment, 10)
+
+        let later = now.addingTimeInterval(15)
+        for line in [road(1), road(1, from: 121.545), road(400)] {
+            metadata.lines["sub:10"] = line; metadata.rebuildJourneys()
+            XCTAssertNil(line.own(first.roadMatch!))
+            let second = VehicleTracker.accept(movingBus([Coordinate(latitude: 25.04002, longitude: 121.556)], observedAt: later),
+                                               previous: first, metadata: metadata, now: later)
+            let match = try XCTUnwrap(second.roadMatch)
+            XCTAssertNotNil(line.own(match))
+            XCTAssertEqual(second.path.first!.distance(to: first.coordinate), 0, accuracy: 1)
+            XCTAssertEqual(second.path.last!.distance(to: match.coordinate), 0, accuracy: 1)
+            XCTAssertEqual(RouteLine(coordinates: second.path).length, 100.8, accuracy: 3, "The bus drives straight on")
+        }
+        // Even a place from another shape can only draw a poor line, never read past the end.
+        let short = road(1)
+        XCTAssertLessThanOrEqual(short.slice(from: first.roadMatch!, to: short.match(first.coordinate, heading: nil)!).count, 3)
+    }
 }

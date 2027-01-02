@@ -55,8 +55,8 @@ final class RouteRecommendationAuditTests: XCTestCase {
         XCTAssertGreaterThan(grace.waitingSeconds, 0)
         let unknown = TripRanking.assess(riding: [600], walking: [90, 90], arrivals: [nil])
         let pending = TripRanking.assess(riding: [600], walking: [90, 90], arrivals: [-1])
-        XCTAssertEqual(unknown.waitingSeconds, 480)
-        XCTAssertEqual(pending.waitingSeconds, 900)
+        XCTAssertEqual(unknown.waitingSeconds, 1_200, "Half of the buses without a timetable took over twenty minutes")
+        XCTAssertEqual(pending.waitingSeconds, 1_500)
         print("Recommendation guard verified: ETA 120 sec with walk 140 sec is missed; absent headways use comparison costs only and do not promise an arrival clock.")
     }
 

@@ -1,4 +1,4 @@
-// Online understanding for 台北公車. The app sends one chat request; this function checks who is
+// Online understanding for 一路 OneRoad. The app sends one chat request; this function checks who is
 // asking, takes one sentence from that phone's daily allowance (20, or 100 with Pro), and asks
 // Anthropic's Claude, or Groq when Claude cannot answer. Keys never leave the server and sentences
 // are not stored.

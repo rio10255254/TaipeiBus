@@ -1,0 +1,66 @@
+name: Rail timetables
+# Phones plan TRA and high-speed trains from one file per service day, attached to the public data release
+# the official travel times already use. Refreshed every morning, so changed and extra trains reach riders
+# the same day; two weeks ahead stay available if a run fails.
+on:
+  schedule:
+    # Daily 05:07 Taipei, after TRA's overnight files (about 03:40).
+    - cron: '7 21 * * *'
+  workflow_dispatch:
+    inputs:
+      days: {description: 'Service days to publish, today included (1 to 28)', type: string, default: '14'}
+  # A workflow_dispatch only works once this file is on the default branch; until then testflight.yml calls it.
+  workflow_call:
+    inputs:
+      days: {type: string, default: '14'}
+permissions:
+  contents: read
+concurrency:
+  group: rail-timetables
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the timetable rules
+        run: python3 ios/release/rail_timetable_test.py
+      - name: Collect the coming days
+        id: collect
+        env:
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+          DAYS: ${{ inputs.days || '14' }}
+        run: python3 ios/release/collect-rail-timetables.py --days "$DAYS" --out "$RUNNER_TEMP/rail"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rail-timetables
+          path: ${{ runner.temp }}/rail/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Publish the complete days
+        # Also when a coming day is missing: the other days are still good, and the failed step reports it.
+        if: always() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure')
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rail"
+          ls rail-2*.json.gz
+          gh release upload travel-time-data rail-2*.json.gz rail-manifest.json --clobber --repo "$GITHUB_REPOSITORY"
+          # Yesterday stays for trains still running after midnight; older days are over.
+          keep=$(TZ=Asia/Taipei date -d yesterday +rail-%Y-%m-%d.json.gz)
+          gh release view travel-time-data --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep -E '^rail-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json\.gz$' | while read -r name; do
+              if [[ "$name" < "$keep" ]]; then gh release delete-asset travel-time-data "$name" --yes --repo "$GITHUB_REPOSITORY"; fi
+            done
+      - name: Confirm phones can download tomorrow
+        run: |
+          set -euo pipefail
+          day=$(TZ=Asia/Taipei date -d tomorrow +%Y-%m-%d)
+          curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/travel-time-data/rail-$day.json.gz" | gunzip |
+            python3 -c 'import json,sys; sys.path.insert(0,"ios/release"); import rail_timetable as r; d=json.load(sys.stdin); assert d["date"]==sys.argv[1] and not r.problems(d); print(d["date"], len(d["trains"]), "trains")' "$day"

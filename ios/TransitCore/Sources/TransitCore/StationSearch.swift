@@ -140,6 +140,10 @@ public enum StationSearch {
         values.remove("")
         return values
     }
+    /// 「南京復興」 and 「捷運南京復興站」 name one station, as 「台北車站」 and 「臺北車站(忠孝)」 do.
+    public static func sameStation(_ first: String, _ second: String) -> Bool {
+        first == second || !aliases(first).isDisjoint(with: aliases(second))
+    }
     public static func rank(name: String, query: String, vocabulary: SearchVocabulary = SearchVocabulary()) -> Int? {
         let input = SearchQuery(query, vocabulary: vocabulary)
         let indexed = IndexedName(name)
@@ -331,6 +335,14 @@ public struct StationSearchIndex: Sendable {
         }
         self.entries = entries; self.byName = byName
     }
+    private init(entries: [Entry], byName: [String: [Station]]) { self.entries = entries; self.byName = byName }
+    /// Both indexes as one, for stations that are in only one of them: nothing is normalized again.
+    func joined(with others: [StationSearchIndex]) -> StationSearchIndex {
+        StationSearchIndex(entries: others.reduce(into: entries) { $0 += $1.entries },
+                           byName: others.reduce(into: byName) { $0.merge($1.byName) { $0 + $1 } })
+    }
+    /// About the size of a city, in metres.
+    private static let withinReach = 15_000.0
     /// The stations whose name, normalized, is exactly `key`.
     public func stations(named key: String) -> [Station] { byName[key] ?? [] }
     public func search(_ query: String, near position: Coordinate, favorites: Set<String> = [], recent: [String] = [], limit: Int = 40,
@@ -360,7 +372,11 @@ public struct StationSearchIndex: Sendable {
                 if favorites.contains(a.station.id) != favorites.contains(b.station.id) { return favorites.contains(a.station.id) }
                 let ar = recentOrder[a.station.id] ?? Int.max, br = recentOrder[b.station.id] ?? Int.max
                 if ar != br { return ar < br }
-            } else if a.rank != b.rank { return a.rank < b.rank }
+            } else {
+                // The place itself, within reach, comes before one of the same name in another city.
+                if a.rank <= 1, b.rank <= 1, (a.distance <= Self.withinReach) != (b.distance <= Self.withinReach) { return a.distance < b.distance }
+                if a.rank != b.rank { return a.rank < b.rank }
+            }
             if !input.text.isEmpty, a.rank <= 1, b.rank <= 1, a.station.mode != b.station.mode {
                 return a.station.mode != .bus
             }

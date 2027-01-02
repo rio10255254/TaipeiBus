@@ -143,6 +143,8 @@ public enum MetroTrainProjection {
 public struct PreparedMetroTrain: Sendable {
     public let report: MetroTrainReport
     private let segment: RouteLine
+    /// The whole line under a short segment and where the segment starts on it: a long train reaches past both ends.
+    private let track: (line: RouteLine, start: Double)?
     private let duration: Double
     private let atStart: Bool
     /// Sighting-based trains move along their whole pattern on a timeline instead of one segment.
@@ -151,14 +153,18 @@ public struct PreparedMetroTrain: Sendable {
     /// Height along the track; an official report's short segment starts `profileOffset` in.
     private let profile: MetroHeightProfile?
     private let profileOffset: Double
+    /// What it looks like; the branches to 新北投 and 小碧潭 run three cars.
+    public let style: TrainStyle
+    public let cars: Int
     public init?(report: MetroTrainReport, network: MetroNetwork, geometry shared: MetroPatternGeometry? = nil) {
         guard let pattern = network.pattern(report.patternID, direction: report.direction),
               let index = pattern.stationIDs.firstIndex(of: report.nextStationID) else { return nil }
         self.report = report
+        style = .of(lineID: pattern.lineID); cars = style == .taipei && pattern.stationIDs.count == 2 ? 3 : style.size.cars
         if report.plan != nil {
             guard let geometry = shared ?? MetroPatternGeometry(pattern: pattern, profile: network.heightProfile(pattern)) else { return nil }
             self.pattern = pattern; self.geometry = geometry
-            segment = geometry.line; duration = 0; atStart = false
+            segment = geometry.line; track = nil; duration = 0; atStart = false
             profile = geometry.profile; profileOffset = 0
             return
         }
@@ -170,9 +176,10 @@ public struct PreparedMetroTrain: Sendable {
               let to = line.match(pattern.stationCoordinates[last], heading: nil) else { return nil }
         profile = network.heightProfile(pattern); profileOffset = min(from.along, to.along)
         segment = RouteLine(coordinates: line.slice(from: from, to: to))
+        track = from.along < to.along ? (line, from.along) : nil
         duration = report.atPlatform || atStart ? 0 : pattern.seconds[index - 1]
     }
-    /// Distance along the drawn track, used to blend a corrected position instead of jumping.
+    /// Distance along the drawn track.
     private func along(at date: Date) -> Double? {
         if let plan = report.plan, let pattern, let geometry {
             return MetroTrainTimeline.state(plan, pattern: pattern, at: date).map(geometry.along)
@@ -181,7 +188,36 @@ public struct PreparedMetroTrain: Sendable {
         guard (-15...60).contains(age) else { return nil }
         if duration == 0 { return atStart ? 0 : segment.length }
         let remaining = max(0, report.remainingSeconds - max(0, age))
-        return max(0, min(1, 1 - remaining / duration)) * segment.length
+        return TrainPhysics.run(duration - remaining, duration: duration, length: segment.length, style: style).distance
+    }
+    /// The track its distances are measured on: a train that keeps it can be drawn on from where it was.
+    public var trackID: String { "\(report.patternID)|\(report.direction)" + (track == nil && report.plan == nil ? "|" + report.nextStationID : "") }
+    /// Where the reports put it, as a distance along `trackID`.
+    public func target(at date: Date) -> TrainTarget? {
+        guard let here = along(at: date) else { return nil }
+        let step = 0.2, before = along(at: date - step), after = along(at: date + step)
+        let speed = max(0, ((after ?? here) - (before ?? here)) / (step * (before == nil || after == nil ? 1 : 2)))
+        var platform = report.atPlatform || atStart, leaves = Double.infinity
+        if let plan = report.plan, let pattern {
+            guard let state = MetroTrainTimeline.state(plan, pattern: pattern, at: date) else { return nil }
+            platform = state.atPlatform
+            if platform, !state.holding, state.nextIndex > state.previousIndex { leaves = state.secondsToNext - MetroTrainTimeline.run(pattern, state.previousIndex) }
+        }
+        return TrainTarget(along: (track?.start ?? 0) + here, speed: speed, atPlatform: platform, untilDeparture: leaves)
+    }
+    /// The nearest point of its track to where it was drawn before, unless that was somewhere else.
+    public func nearest(to coordinate: Coordinate, around along: Double) -> Double? {
+        let line = track?.line ?? segment
+        return line.match(coordinate, heading: nil, alongRange: max(0, along - 900)...min(line.length, along + 900)).flatMap { $0.distance < 60 ? $0.along : nil }
+    }
+    /// A point of the track, `along` as in `target`.
+    public func pose(along: Double) -> VehiclePose {
+        let line = track?.line ?? segment, sample = line.sample(fraction: line.length > 0 ? max(0, min(1, along / line.length)) : 0)
+        // Past either end of the line the track is taken as straight.
+        let beyond = along < 0 ? along : max(0, along - line.length)
+        return VehiclePose(id: report.id, coordinate: beyond == 0 ? sample.0 : sample.0.moved(beyond, toward: sample.1), heading: sample.1,
+            stale: false, traveledDistance: 0, observedAt: report.observedAt,
+            elevation: profile?.height(at: along + (track == nil ? profileOffset : 0)) ?? 0)
     }
     public func pose(at date: Date) -> MetroTrainPose? {
         guard let along = along(at: date) else { return nil }
@@ -195,24 +231,8 @@ public struct PreparedMetroTrain: Sendable {
         return MetroTrainPose(report: report, coordinate: sample.0, heading: sample.1, path: segment.coordinates,
             seconds: seconds, estimatedPosition: true)
     }
-    public func renderPose(at date: Date, blendingFrom origin: Coordinate? = nil, fraction: Double = 1) -> VehiclePose? {
-        guard let target = along(at: date), segment.length > 0 else { return nil }
-        var position = target
-        var coordinate: Coordinate?, heading: Double?
-        if let origin, fraction < 1 {
-            let t = min(1, max(0, fraction)), smooth = t * t * (3 - 2 * t)
-            let window = report.plan == nil ? nil : max(0, target - 3_000)...min(segment.length, target + 3_000)
-            if let first = segment.match(origin, heading: nil, alongRange: window), first.distance < 60 {
-                position = first.along + (target - first.along) * smooth
-            } else {
-                // Off this track piece (a new report on the next segment): slide straight across.
-                let end = segment.sample(fraction: target / segment.length)
-                coordinate = origin.interpolate(to: end.0, fraction: smooth); heading = end.1
-            }
-        }
-        let sample = segment.sample(fraction: position / segment.length)
-        return VehiclePose(id: report.id, coordinate: coordinate ?? sample.0, heading: heading ?? sample.1,
-            stale: false, traveledDistance: 0, observedAt: report.observedAt,
-            elevation: profile?.height(at: profileOffset + position) ?? 0)
+    /// Exactly where the reports put it, or a point `offset` metres ahead of that along its track.
+    public func renderPose(at date: Date, offset: Double = 0) -> VehiclePose? {
+        target(at: date).map { pose(along: $0.along + offset) }
     }
 }

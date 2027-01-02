@@ -46,6 +46,27 @@ actor TransitService {
             return events
         } catch { return nil }
     }
+    private var airportFetchedAt = Date.distantPast
+    private var airportBody: Data?
+    /// The airport line's trains, rewritten each minute: a few kilobytes. Nil when there is nothing new.
+    func airportTrains() async -> [AirportTrainReport]? {
+        guard Date().timeIntervalSince(airportFetchedAt) >= 25 else { return nil }
+        airportFetchedAt = Date()
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-airport-live") { return [] }
+#endif
+        var request = URLRequest(url: AirportLineFeed.url)
+        request.timeoutInterval = 8; request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (bytes, response) = try? await URLSession.shared.data(for: request), let http = response as? HTTPURLResponse,
+              http.statusCode == 200, bytes != airportBody else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        let server = http.value(forHTTPHeaderField: "Date").flatMap(formatter.date(from:))
+        guard let reports = try? AirportLineFeed.parse(bytes, serverDate: server, receivedAt: Date()) else { return nil }
+        airportBody = bytes
+        return reports
+    }
     private var bikeNetworkValue: BikeNetwork?
     private var checkedBundledBikes = false
     /// The bundled station list: names, addresses, coordinates and dock counts, which change
@@ -61,9 +82,14 @@ actor TransitService {
     }
     /// Taipei's YouBike and New Taipei's: separate files, each with its own pace and cache.
     private let bikeSources: [TransitSource]
+    /// The other cities whose counts are asked for: one the map, the rider or a trip has been in.
+    private var wantedBikes = Set(RegionCatalog.shared.sources(.bike).map(\.id))
+    func wantBikes(around points: [Coordinate]) { wantedBikes.formUnion(RegionCatalog.shared.bikes(around: points).map(\.id)) }
     private struct BikeFeed {
         var fetchedAt = Date.distantPast
         var retryAt = Date.distantPast
+        /// Failures in a row: a city whose file cannot be reached is asked less and less often, so it never holds up the others.
+        var failures = 0
         var tag: String?
         var packet: BikeAvailability?
         var request: Task<Void, Never>?
@@ -106,7 +132,7 @@ actor TransitService {
         guard !network.stations.isEmpty else { return nil }
         _ = cachedBikeAvailability(network: network)
         await withTaskGroup(of: Void.self) { group in
-            for source in bikeSources { group.addTask { await self.refreshBikes(source, network: network) } }
+            for source in bikeSources where wantedBikes.contains(source.id) { group.addTask { await self.refreshBikes(source, network: network) } }
         }
         return bikePacket
     }
@@ -121,19 +147,21 @@ actor TransitService {
         bikeFeeds[source.id]?.request = nil
     }
     private func fetchBikeAvailability(_ source: TransitSource, network: BikeNetwork) async {
-        bikeFeeds[source.id, default: BikeFeed()].retryAt = bikeNow().addingTimeInterval(10)
+        let failures = bikeFeeds[source.id]?.failures ?? 0
+        bikeFeeds[source.id, default: BikeFeed()].retryAt = bikeNow().addingTimeInterval(min(300, 10 * pow(2, Double(max(0, failures - 1)))))
+        bikeFeeds[source.id]?.failures = min(8, failures + 1)
         var request = URLRequest(url: source.feed)
         request.timeoutInterval = 12; request.cachePolicy = .reloadIgnoringLocalCacheData
         if let tag = bikeFeeds[source.id]?.tag, bikeFeeds[source.id]?.packet != nil { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
         do {
             let (bytes, response) = try await bikeSession.data(for: request)
             guard let http = response as? HTTPURLResponse else { return }
-            if http.statusCode == 304 { bikeFeeds[source.id]?.fetchedAt = bikeNow(); return }
+            if http.statusCode == 304 { bikeFeeds[source.id]?.fetchedAt = bikeNow(); bikeFeeds[source.id]?.failures = 0; return }
             guard http.statusCode == 200 else { return }
             let received = bikeNow()
             let packet = try BikeAvailability(data: bytes, network: network, at: received)
             bikeFeeds[source.id]?.tag = http.value(forHTTPHeaderField: "ETag")
-            bikeFeeds[source.id]?.packet = packet; bikeFeeds[source.id]?.fetchedAt = received
+            bikeFeeds[source.id]?.packet = packet; bikeFeeds[source.id]?.fetchedAt = received; bikeFeeds[source.id]?.failures = 0
             try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
             let file = bikeCacheFile(source)
             if (try? bytes.write(to: file, options: .atomic)) != nil {
@@ -155,10 +183,10 @@ actor TransitService {
     private var checkedBundledOfficial = false
     private var settings = LiveSettings.defaults
     private(set) var metadataNotice: String?
-    private static let metadataNames = ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape"]
+    private static let metadataNames = ["GetRoute", "GetStop", "GetPathDetail", "GetProvider", "GetBusShape", "GetTimeTable", "GetSemiTimeTable"]
 
     init(bikeSession: URLSession = .shared, feedSession: URLSession? = nil, cacheDirectory: URL? = nil,
-         busSources: [TransitSource] = RegionCatalog.shared.sources(.bus), bikeSources: [TransitSource] = RegionCatalog.shared.sources(.bike),
+         busSources: [TransitSource] = RegionCatalog.shared.sources(.bus), bikeSources: [TransitSource] = RegionCatalog.shared.bikes,
          bikeNow: @escaping @Sendable () -> Date = { Date() }) {
         self.bikeSession = bikeSession; self.bikeNow = bikeNow; self.busSources = busSources; self.bikeSources = bikeSources
         let configuration = URLSessionConfiguration.default
@@ -178,21 +206,77 @@ actor TransitService {
     private func cacheFile(_ name: String, _ source: TransitSource) -> URL {
         cacheDirectory.appendingPathComponent(source == busSources.first ? "\(name).json" : "\(source.id)-\(name).json")
     }
-    private func bundledFeeds(_ source: TransitSource) -> [String: Data] {
+    private func bundledFeeds(_ source: TransitSource, names: [String] = TransitService.metadataNames) -> [String: Data] {
+        Self.bundledFeeds(folder: source == busSources.first ? "BusMetadata" : "BusMetadata/\(source.id)", names: names)
+    }
+    /// Downloaded feeds with the timetables inside the app in place of any that did not arrive: without one a route
+    /// would seem to have no service.
+    private func withTimetables(_ feeds: [String: Data], _ source: TransitSource) -> [String: Data] {
+        let names = Self.timetableNames
+        guard names.contains(where: { feeds[$0] == nil }) else { return feeds }
+        return feeds.merging(bundledFeeds(source, names: names)) { _, bundled in bundled }
+    }
+    private static func bundledFeeds(folder: String, names: [String] = TransitService.metadataNames) -> [String: Data] {
         var feeds: [String: Data] = [:]
-        for name in Self.metadataNames {
-            let folder = source == busSources.first ? "BusMetadata" : "BusMetadata/\(source.id)"
+        for name in names {
             guard let url = Bundle.main.url(forResource: name, withExtension: "gz", subdirectory: folder),
-                  let compressed = try? Data(contentsOf: url), let bytes = try? inflate(compressed) else { continue }
+                  let compressed = try? Data(contentsOf: url), let bytes = try? Gzip.inflate(compressed) else { continue }
             feeds[name] = bytes
         }
         return feeds
     }
+    /// Cities known by their timetables, read from the app when the map, the rider or a trip is there: they would make
+    /// every launch in Taipei a third longer.
+    private var cityLoads: [String: Task<TransitMetadata?, Never>] = [:]
+    private var wantedCities: [TransitSource] = []
+    private var completed: (key: String, value: TransitMetadata)?
+    func withCities(_ base: TransitMetadata, around points: [Coordinate] = []) async -> TransitMetadata {
+        await withCities(base, sources: RegionCatalog.shared.timetables(around: points))
+    }
+    func withCities(_ base: TransitMetadata, sources: [TransitSource]) async -> TransitMetadata {
+        for city in sources where !wantedCities.contains(city) { wantedCities.append(city) }
+        let missing = wantedCities.filter { !base.cities.contains($0.id) }
+        guard !missing.isEmpty, !base.routes.isEmpty else { return base }
+        let key = ([base.revision.uuidString] + missing.map(\.id)).joined(separator: "|")
+        if let completed, completed.key == key { return completed.value }
+        var parts: [(id: String, value: TransitMetadata)] = []
+        for city in missing where cityLoads[city.id] == nil {
+            cityLoads[city.id] = Task {
+                await Self.offPool {
+                    let feeds = Self.bundledFeeds(folder: "BusMetadata/" + city.id, names: Self.metadataNames + ["GetFare"])
+                    return try? FeedDecoder.metadata(sources: [(source: city.id, feeds: feeds)])
+                }
+            }
+        }
+        for city in missing { if let value = await cityLoads[city.id]?.value { parts.append((city.id, value)) } }
+        guard !parts.isEmpty else { return base }
+        let found = parts
+        let value = await Self.offPool { base.adding(found) }
+        if let completed, completed.key == key { return completed.value }
+        completed = (key, value)
+        return value
+    }
+    /// Reading a city waits for pieces of its own work, so it runs beside Swift's few shared threads rather than on
+    /// them, and two at a time: a trip across the island needs up to ten.
+    private static let cityQueue: OperationQueue = {
+        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 2; queue.qualityOfService = .userInitiated; return queue
+    }()
+    private static func offPool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { done in cityQueue.addOperation { done.resume(returning: work()) } }
+    }
+    private static let timetableNames = ["GetTimeTable", "GetSemiTimeTable"]
+    /// Taipei's planned departures of the next days: only online, and only Taipei has them.
+    private static let datedName = "GetSpecTimeTable"
+    private func feedNames(_ source: TransitSource) -> [String] { Self.metadataNames + (source == busSources.first ? [Self.datedName] : []) }
     private static let essentialNames: Set<String> = ["GetRoute", "GetStop", "GetPathDetail"]
+    func railways() -> TransitMetadata {
+        var result = TransitMetadata(); installMetro(in: &result); return result
+    }
     func offlineMetroMetadata() -> TransitMetadata? {
         if let bundledMetadata { return bundledMetadata }
-        var result = (try? FeedDecoder.metadata(sources: busSources.map { (source: $0.id, feeds: bundledFeeds($0)) })) ?? TransitMetadata()
+        var result = (try? FeedDecoder.metadata(sources: busSources.map { (source: $0.id, feeds: bundledFeeds($0)) }, indexed: false)) ?? TransitMetadata()
         result.officialTravelTimes = (bundledOfficialTravelTimes() ?? .init()).matching(result)
+        result.applySchedules()
         installMetro(in:&result)
         bundledMetadata = result
         metadata = result
@@ -201,7 +285,7 @@ actor TransitService {
     func cachedMetadata() -> TransitMetadata? {
         func recent(_ source: TransitSource) -> [String: Data]? {
             var feeds: [String: Data] = [:]
-            for name in Self.metadataNames {
+            for name in feedNames(source) {
                 let file = cacheFile(name, source)
                 guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
                       let modified = attributes[.modificationDate] as? Date,
@@ -219,13 +303,14 @@ actor TransitService {
         // Without a recent copy of the primary source the app waits for the network as before; another
         // source without one uses the copy inside the app.
         guard let first = busSources.first, let primary = recent(first) else { return nil }
-        let feeds = [primary] + busSources.dropFirst().map { recent($0) ?? bundledFeeds($0) }
+        let feeds = [withTimetables(primary, first)] + busSources.dropFirst().map { source in recent(source).map { withTimetables($0, source) } ?? bundledFeeds(source) }
         let sources = zip(busSources, feeds).map { (source: $0.id, feeds: $1) }
-        guard let value = try? FeedDecoder.metadata(sources: sources), !value.stations.isEmpty, !value.routes.isEmpty else { return nil }
+        guard let value = try? FeedDecoder.metadata(sources: sources, indexed: false), !value.stations.isEmpty, !value.routes.isEmpty else { return nil }
         var loaded = value
         let cached = (try? Data(contentsOf: cacheDirectory.appendingPathComponent("OfficialTravelTimes.json")))
             .flatMap { try? OfficialTravelTimes(data: $0) }
         loaded.officialTravelTimes = (preferredOfficial(cached, bundledOfficialTravelTimes()) ?? .init()).matching(loaded)
+        loaded.applySchedules()
         installMetro(in: &loaded)
         metadata = loaded
         return loaded
@@ -241,13 +326,13 @@ actor TransitService {
         // Independent metadata requests; failure of shapes does not disable station arrivals.
         await withTaskGroup(of: (String, String, Data?, String?).self) { group in
             for source in busSources {
-                for name in Self.metadataNames {
+                for name in feedNames(source) {
                     group.addTask { await self.metadataFeed(name, source: source, force: force) }
                 }
             }
             for await (source, name, data, notice) in group {
                 if let data { feeds[source, default: [:]][name] = data }
-                if let notice { notices.append(notice) }
+                if let notice, !Self.timetableNames.contains(notice), notice != Self.datedName { notices.append(notice) }
             }
         }
         try Task.checkCancellation()
@@ -259,8 +344,8 @@ actor TransitService {
                 throw FeedError.invalid("Incomplete bus planning metadata")
             }
             // Another source that cannot be read in full uses the copy inside the app.
-            let sources = busSources.map { (source: $0.id, feeds: complete($0) ? feeds[$0.id]! : bundledFeeds($0)) }
-            let candidate = try FeedDecoder.metadata(sources: sources)
+            let sources = busSources.map { (source: $0.id, feeds: complete($0) ? withTimetables(feeds[$0.id]!, $0) : bundledFeeds($0)) }
+            let candidate = try FeedDecoder.metadata(sources: sources, indexed: false)
             guard !candidate.paths.isEmpty else { throw FeedError.invalid("Missing bus stop order") }
             decodedBus = candidate
         }
@@ -273,6 +358,7 @@ actor TransitService {
         }
         var decoded = decodedBus
         decoded.officialTravelTimes = await official.matching(decoded)
+        decoded.applySchedules()
         installMetro(in: &decoded)
         if decoded.lines.isEmpty || decoded.paths.isEmpty { notices.append(AppText.text("路線軌跡／站序")) }
         metadata = decoded
@@ -283,13 +369,19 @@ actor TransitService {
 
     private func installMetro(in metadata: inout TransitMetadata) {
         guard let url = Bundle.main.url(forResource: "MetroNetwork", withExtension: "json"),
-              let data = try? Data(contentsOf: url), var metro = try? MetroNetwork(data: data) else { return }
+              let data = try? Data(contentsOf: url), var metro = try? MetroNetwork(data: data) else { metadata.buildIndexes(); return }
         // Underground / at-grade / viaduct heights; without them trains stay on the street plane.
         if let url = Bundle.main.url(forResource: "MetroLevels", withExtension: "json"),
            let bytes = try? Data(contentsOf: url), let levels = try? MetroLevels(data: bytes) {
             metro = metro.withLevels(levels)
         }
         metro.attach(to: &metadata)
+        if let url = Bundle.main.url(forResource: "RailNetwork", withExtension: "json"),
+           let bytes = try? Data(contentsOf: url), var rail = try? RailNetwork(data: bytes) {
+            if let url = Bundle.main.url(forResource: "RailLevels", withExtension: "json"),
+               let bytes = try? Data(contentsOf: url), let levels = try? MetroLevels(data: bytes) { rail = rail.withLevels(levels) }
+            rail.attach(to: &metadata)
+        }
     }
 
     private func bundledOfficialTravelTimes() -> OfficialTravelTimes? {
@@ -483,15 +575,5 @@ actor TransitService {
         do { return try inflate(data) }
         catch { await transport.invalidate(name); throw error }
     }
-    private func inflate(_ data: Data) throws -> Data {
-        guard data.starts(with: [0x1f, 0x8b]) else { return data }
-        var output: UnsafeMutablePointer<UInt8>?
-        var length = 0
-        let status = data.withUnsafeBytes { bytes in
-            TaipeiBusInflateGzip(bytes.bindMemory(to: UInt8.self).baseAddress, data.count, &output, &length)
-        }
-        guard status == 0, let output else { throw FeedError.invalid(AppText.text("壓縮來源")) }
-        defer { TaipeiBusFreeBytes(output) }
-        return Data(bytes: output, count: length)
-    }
+    private func inflate(_ data: Data) throws -> Data { try Gzip.inflate(data) }
 }

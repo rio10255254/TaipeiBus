@@ -196,6 +196,14 @@ final class NavigationGuidanceTests: XCTestCase {
         }
     }
 
+    func testABusThatHasNotSetOutIsNotCalledAnEstimate() {
+        let (metadata, ride) = source()
+        for (seconds, label) in [(-1, "尚未發車"), (120, "依官方到站預估")] {
+            let feed = EstimateFeed(seconds: ["main:stop-4": seconds], updatedAt: now)
+            XCTAssertEqual(BoardingGuide(ride: ride, metadata: metadata, snapshot: TransitSnapshot(estimates: feed), at: now).emptyPositionLabel, label)
+        }
+    }
+
     func testAlongTheSameVehicleStopsIncreaseButOldGPSCannotManufactureAnArrival() throws {
         let (metadata, ride) = source()
         let vehicle = bus("same-plate", longitude: 121.595, metadata: metadata)

@@ -31,4 +31,25 @@ final class SearchToleranceTests: XCTestCase {
         XCTAssertEqual(StationSearch.placeQueries("台大醫院"), ["台大醫院"], "A familiar place is not split into 台大 + 醫院")
         XCTAssertFalse(StationSearch.placeQueries("故宮博物館").contains("故宮博物系館"))
     }
+    func testAStationWithinReachComesBeforeItsNamesakeInAnotherCity() {
+        func station(_ id: String, _ name: String, _ latitude: Double, _ longitude: Double, _ mode: TransportMode) -> Station {
+            Station(id: id, name: name, coordinate: Coordinate(latitude: latitude, longitude: longitude), address: "", bearing: "", stopIDs: [id], mode: mode)
+        }
+        let index = StationSearchIndex(stations: [
+            station("taichung", "市政府", 24.1620, 120.6470, .metro), station("taoyuan", "市政府", 24.9930, 121.3010, .bus),
+            station("near", "捷運市政府站", 25.0410, 121.5640, .bus), station("taipei", "市政府", 25.0411, 121.5650, .metro)])
+        let here = Coordinate(latitude: 25.0380, longitude: 121.5600)
+        XCTAssertEqual(index.search("市政府", near: here).map(\.id), ["taipei", "near", "taichung", "taoyuan"],
+                       "Out of reach, the metro station still leads the bus stop")
+    }
+
+    func testAStationIsTheSameHoweverItsStopsCallIt() {
+        for (first, second) in [("南京復興", "捷運南京復興站"), ("台北車站", "臺北車站(忠孝)"), ("內湖", "捷運內湖站(1號出口)"), ("板橋", "板橋")] {
+            XCTAssertTrue(StationSearch.sameStation(first, second), "\(first) \(second)")
+            XCTAssertTrue(StationSearch.sameStation(second, first), "\(second) \(first)")
+        }
+        for (first, second) in [("南京復興", "南京敦化路口"), ("南京三民", "南京公寓(捷運南京三民)"), ("板橋", "新埔"), ("中山", "中山國小")] {
+            XCTAssertFalse(StationSearch.sameStation(first, second), "\(first) \(second)")
+        }
+    }
 }

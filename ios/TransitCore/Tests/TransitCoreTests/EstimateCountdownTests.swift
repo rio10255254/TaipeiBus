@@ -28,4 +28,21 @@ final class EstimateCountdownTests: XCTestCase {
         XCTAssertEqual(EstimateFeed.label(0), "1 分鐘內")
         XCTAssertEqual(feed.value(routeID: "route", stopID: "stop", at: now.addingTimeInterval(-10)), 20)
     }
+    func testAWaitOfAnHourOrMoreIsATimeOfDay() {
+        // 16:00 in Taiwan.
+        XCTAssertEqual(EstimateFeed.label(3_599, at: now), "59 分鐘")
+        XCTAssertEqual(EstimateFeed.label(3_600, at: now), "17:00")
+        XCTAssertEqual(EstimateFeed.label(9_700, at: now), "18:41")
+        let official = BoardingTime.wait(official: 9_700, readyAt: 0, buffer: 0)
+        XCTAssertEqual(official.arrivalLabel(readyAt: 0, at: now), "18:41")
+        let seen = BoardingTime.wait(official: nil, readyAt: 0, buffer: 0, departures: [.init(seconds: 9_700, spread: 30)])
+        XCTAssertEqual(seen.arrivalLabel(readyAt: 0, at: now), "約 18:41")
+        XCTAssertEqual(seen.label, "候車約 2 小時 42 分")
+    }
+
+    func testAStepOfTheTripTellsOneWaitingTime() {
+        let wide = BoardingTime.wait(official: nil, readyAt: 0, buffer: 0, departures: [.init(seconds: 1_500, spread: 900)])
+        XCTAssertEqual(wide.label, "候車約 10–40 分")
+        XCTAssertEqual(wide.expectedLabel, "候車約 25 分")
+    }
 }

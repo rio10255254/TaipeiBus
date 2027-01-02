@@ -17,6 +17,26 @@ extension UIColor {
         self.init(red: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,
                   blue: CGFloat(value & 255) / 255, alpha: 1)
     }
+    /// Contrast with white, as WCAG measures it.
+    private var contrastWithWhite: CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: nil)
+        func linear(_ value: CGFloat) -> CGFloat { value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        return 1.05 / (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) + 0.05)
+    }
+    /// The same colour deep enough to reach `contrast` with white. Orange turns towards red on the
+    /// way down, as the system's own high-contrast orange does, rather than into brown.
+    func deepened(toContrast contrast: CGFloat) -> UIColor {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+        guard getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil) else { return self }
+        var color = self
+        for _ in 0..<80 where color.contrastWithWhite < contrast {
+            if (0.066...0.14).contains(hue) { hue = max(0.066, hue - 0.0035) }
+            brightness *= 0.985
+            color = UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1)
+        }
+        return color
+    }
 }
 extension Color {
     /// One colour per hex value: a fresh dynamic UIColor never equals the last one, so tints and
@@ -30,8 +50,32 @@ extension Color {
         Color.liveHexColors[liveHex] = made
         self = made
     }
-    private static func dynamic(liveHex: String) -> Color {
-        Color(uiColor: UIColor { traits in
+    /// The theme colour for letters and symbols. Bright orange on the light sheets measured under 2:1,
+    /// lost in daylight; in light mode it deepens until it reads, in dark mode it stays as it is.
+    init(accentInk hex: String) {
+        self = Color.toned("ink:" + hex) { dark in dark ? nil : UIColor(liveHex: hex).deepened(toContrast: 5.2) }
+    }
+    /// The theme colour under white letters, in both modes.
+    init(accentFill hex: String) {
+        self = Color.toned("fill:" + hex) { _ in UIColor(liveHex: hex).deepened(toContrast: 3.2) }
+    }
+    /// The brand's own fill, for screens outside the remote appearance settings (the assistant).
+    static let accentFill = Color(accentFill: "#FF9500")
+    fileprivate static func toned(_ key: String, _ tone: @escaping (_ dark: Bool) -> UIColor?) -> Color {
+        liveHexLock.lock()
+        if let known = liveHexColors[key] { liveHexLock.unlock(); return known }
+        liveHexLock.unlock()
+        let bright = adaptive(liveHex: String(key.drop { $0 != "#" })), light = tone(false), dark = tone(true)
+        let made = Color(uiColor: UIColor { traits in
+            (traits.userInterfaceStyle == .dark ? dark : light) ?? bright.resolvedColor(with: traits)
+        })
+        liveHexLock.lock(); defer { liveHexLock.unlock() }
+        liveHexColors[key] = made
+        return made
+    }
+    private static func dynamic(liveHex: String) -> Color { Color(uiColor: adaptive(liveHex: liveHex)) }
+    private static func adaptive(liveHex: String) -> UIColor {
+        UIColor { traits in
             let base = UIColor(liveHex: liveHex)
             guard traits.userInterfaceStyle == .dark else { return base }
             if liveHex.uppercased() == "#007AFF" { return UIColor.systemBlue.resolvedColor(with: traits) }
@@ -39,16 +83,15 @@ extension Color {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             base.getRed(&r, green: &g, blue: &b, alpha: &a)
             return UIColor(red: r + (1-r)*0.18, green: g + (1-g)*0.18, blue: b + (1-b)*0.18, alpha: a)
-        })
+        }
     }
 }
-private struct LiveFontModifier: ViewModifier {
-    @Environment(\.liveSettings) private var live
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let style: Font.TextStyle
-    let weight: Font.Weight
-    let design: Font.Design
-    private var uiStyle: UIFont.TextStyle {
+/// What a measure of the design becomes at the reader's text size.
+private enum TextGrowth {
+    static func scaled(_ value: CGFloat, as style: UIFont.TextStyle, at size: DynamicTypeSize) -> CGFloat {
+        UIFontMetrics(forTextStyle: style).scaledValue(for: value, compatibleWith: UITraitCollection(preferredContentSizeCategory: size.contentSizeCategory))
+    }
+    static func style(_ style: Font.TextStyle) -> UIFont.TextStyle {
         switch style {
         case .largeTitle: return .largeTitle
         case .title: return .title1
@@ -63,12 +106,31 @@ private struct LiveFontModifier: ViewModifier {
         default: return .body
         }
     }
+}
+private struct LiveFontModifier: ViewModifier {
+    @Environment(\.liveSettings) private var live
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let style: Font.TextStyle
+    let weight: Font.Weight
+    let design: Font.Design
     func body(content: Content) -> some View {
-        let category = UITraitCollection(preferredContentSizeCategory: .large)
-        let base = UIFont.preferredFont(forTextStyle: uiStyle, compatibleWith: category).pointSize
-        let traits = UITraitCollection(preferredContentSizeCategory: dynamicTypeSize.contentSizeCategory)
-        let size = UIFontMetrics(forTextStyle: uiStyle).scaledValue(for: base * CGFloat(live.appearance.textScale), compatibleWith: traits)
+        let uiStyle = TextGrowth.style(style)
+        let base = UIFont.preferredFont(forTextStyle: uiStyle, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+        let size = TextGrowth.scaled(base * CGFloat(live.appearance.textScale), as: uiStyle, at: dynamicTypeSize)
         return content.font(.system(size: size, weight: weight, design: design))
+    }
+}
+/// The place of a symbol beside text. It grows with the text, or the symbol would lie over its neighbours; but only to the
+/// first of the accessibility sizes, as from there on the words need the width more than their picture does.
+private struct SymbolFrameModifier: ViewModifier {
+    @Environment(\.liveSettings) private var live
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let width: CGFloat
+    let height: CGFloat?
+    let style: Font.TextStyle
+    func body(content: Content) -> some View {
+        let growth = max(1, TextGrowth.scaled(100 * CGFloat(live.appearance.textScale), as: TextGrowth.style(style), at: min(dynamicTypeSize, .accessibility1)) / 100)
+        content.dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: width * growth, height: height.map { $0 * growth })
     }
 }
 extension DynamicTypeSize {
@@ -93,6 +155,14 @@ extension DynamicTypeSize {
 extension View {
     func liveFont(_ style: Font.TextStyle, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
         modifier(LiveFontModifier(style: style, weight: weight, design: design))
+    }
+    /// The width, or the disc, a symbol has beside its text; `style` is the one the symbol is drawn in.
+    func symbolFrame(_ width: CGFloat, _ height: CGFloat? = nil, as style: Font.TextStyle = .body) -> some View {
+        modifier(SymbolFrameModifier(width: width, height: height, style: style))
+    }
+    /// The small explanation under a list's section. Said out loud, because a sheet's first one was at times drawn like a heading, large and bold.
+    func sectionNote() -> some View {
+        liveFont(.footnote).foregroundStyle(MapChrome.secondaryText).textCase(nil)
     }
 }
 
@@ -405,17 +475,28 @@ final class PulseRingView: UIView {
 }
 
 private struct NativeActionSurface: ViewModifier {
+    @Environment(\.liveSettings) private var live
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let prominent: Bool
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !reduceTransparency {
-            if prominent { content.buttonStyle(.glassProminent) }
+            if prominent { content.buttonStyle(.glassProminent).tint(Color(accentFill: live.appearance.accentColor)) }
             else { content.buttonStyle(.glass) }
         } else {
-            if prominent { content.buttonStyle(.borderedProminent) }
+            if prominent { content.buttonStyle(.borderedProminent).tint(Color(accentFill: live.appearance.accentColor)) }
             else { content.buttonStyle(.bordered) }
         }
     }
+}
+
+/// A switch is a filled shape: in the colour for letters it turned brown. Set on each switch, because a sheet
+/// hands its own tint down over a style set further out.
+private struct AccentSwitch: ViewModifier {
+    @Environment(\.liveSettings) private var live
+    func body(content: Content) -> some View { content.tint(Color(accentFill: live.appearance.accentColor)) }
+}
+extension View {
+    func accentSwitch() -> some View { modifier(AccentSwitch()) }
 }
 
 private struct ReadableMapSurface: ViewModifier {
@@ -455,8 +536,11 @@ enum RouteTint {
     static let general = "#1F6FD1"
     static func hex(for name: String) -> String {
         let metro = ["文湖線":"#b57a25", "板南線":"#0a59ae", "淡水信義線":"#d90023", "松山新店線":"#107547", "中和新蘆線":"#f5a818", "環狀線":"#fedb00", "三鶯線":"#47C1E1",
-            "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1"]
-        if let color = metro[name] { return color }
+            "紅線":"#E20B65", "橘線":"#FAA73F", "環狀輕軌":"#5BA83B", "綠線":"#84BD00", "Red Line":"#E20B65", "Orange Line":"#FAA73F", "Circular Light Rail":"#5BA83B", "Green Line":"#84BD00",
+            "Wenhu Line":"#b57a25", "Bannan Line":"#0a59ae", "Tamsui-Xinyi Line":"#d90023", "Songshan-Xindian Line":"#107547", "Zhonghe-Xinlu Line":"#f5a818", "Circular Line":"#fedb00", "Sanying Line":"#47C1E1",
+            "機場捷運普通車":"#8246AF", "機場捷運直達車":"#8246AF", "淡海輕軌":"#E63A1E", "安坑輕軌":"#9E925E", "貓空纜車":"#4E8A3C", "旗津渡輪":"#0B6E99", "Cijin Ferry":"#0B6E99",
+            "Airport MRT Commuter":"#8246AF", "Airport MRT Express":"#8246AF", "Danhai Light Rail":"#E63A1E", "Ankeng Light Rail":"#9E925E", "Maokong Gondola":"#4E8A3C"]
+        if let color = metro[name] ?? train(name)?.color { return color }
         let value = name.trimmingCharacters(in: .whitespaces)
         let lower = value.lowercased()
         func starts(_ chinese: String, _ english: String) -> Bool { value.hasPrefix(chinese) || lower.hasPrefix(english) }
@@ -470,16 +554,31 @@ enum RouteTint {
         if value.contains("幹線") || lower.contains("metro bus") { return "#6E3FA3" }
         return general
     }
+    /// 「自強3000 125」: the kind of train and its number.
+    static func train(_ name: String) -> RailTrainKind? {
+        let parts = name.split(separator: " ")
+        guard parts.count >= 2, parts.last!.first!.isNumber else { return nil }
+        let kind = parts.dropLast().joined(separator: " ")
+        return RailTrainKind.allCases.first { $0.name == kind || $0.englishName == kind }
+    }
     static func color(for name: String) -> Color { Color(liveHex: hex(for: name)) }
     static func darkInk(for name: String) -> Bool {
-        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line"].contains(name)
+        ["中和新蘆線","環狀線","三鶯線","Zhonghe-Xinlu Line","Circular Line","Sanying Line","橘線","綠線","Orange Line","Green Line","安坑輕軌","Ankeng Light Rail"].contains(name)
     }
     static func signInk(for name: String) -> Color { darkInk(for: name) ? .black : .white }
-    /// The route colour for text and lines on a sheet, lifted in dark mode to stay readable.
+    /// The route colour for words: 環狀線's yellow or 中捷綠線's lime cannot be read on a light sheet as they are.
+    static func ink(for name: String) -> Color {
+        Color.toned("route:" + hex(for: name)) { UIColor(liveHex: $0 ? mapHex(for: name, dark: true) : hex(for: name)).deepened(toContrast: $0 ? 1 : 5) }
+    }
+    /// The route colour for lines and symbols on a sheet, lifted in dark mode to stay readable.
     static func accent(for name: String) -> Color {
         Color(uiColor: UIColor { UIColor(liveHex: mapHex(for: name, dark: $0.userInterfaceStyle == .dark)) })
     }
     /// Map lines draw on a dark basemap in dark mode, so lift them toward white.
+    /// The railways' own tracks on the map, 高鐵 orange and 台鐵 slate.
+    static func railHex(highSpeed: Bool, dark: Bool) -> String {
+        highSpeed ? mapHex(for: "高鐵 1", dark: dark) : dark ? "#8D99AB" : "#55647A"
+    }
     static func mapHex(for name: String, dark: Bool) -> String {
         guard dark else { return hex(for: name) }
         let base = UIColor(liveHex: hex(for: name))
@@ -544,11 +643,13 @@ struct MapActionStyle: ButtonStyle {
     var prominent = false
     var tint: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
-        let color = tint ?? Color(liveHex: live.appearance.accentColor)
+        // The accent marks the one thing to press now; everything else on the card stays neutral.
+        let color = tint ?? Color.primary
+        let fill = tint ?? (prominent ? Color(accentFill: live.appearance.accentColor) : Color.primary)
         let reduced = InterfaceMotion.reduced(systemReduceMotion)
         return configuration.label
             .foregroundStyle(prominent ? Color.white : color)
-            .background(prominent ? AnyShapeStyle(color) : AnyShapeStyle(color.opacity(0.13)), in: Capsule())
+            .background(prominent ? AnyShapeStyle(fill) : AnyShapeStyle(fill.opacity(tint == nil ? 0.08 : 0.13)), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.42)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
@@ -565,14 +666,15 @@ struct MapTileStyle: ButtonStyle {
     var prominent = false
     var tint: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
-        let accent = tint ?? Color(liveHex: live.appearance.accentColor)
+        let accent = tint ?? Color(accentInk: live.appearance.accentColor)
+        let fill = tint ?? Color(accentFill: live.appearance.accentColor)
         let shape = live.shape(.row)
         let reduced = InterfaceMotion.reduced(systemReduceMotion)
         return configuration.label
             .labelStyle(.tile)
             .foregroundStyle(prominent ? Color.white : accent)
             .frame(maxWidth: .infinity, minHeight: 58)
-            .background(prominent ? AnyShapeStyle(accent) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: shape)
+            .background(prominent ? AnyShapeStyle(fill) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: shape)
             .contentShape(shape)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.42)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
@@ -700,6 +802,64 @@ struct LoadingRows: View {
     }
 }
 
+/// The line down the side of a trip or a route: dotted where the rider walks or rides a bike, the route's own colour on board.
+enum TripRail: Equatable {
+    case none, walk, ride(Color)
+    @ViewBuilder var line: some View {
+        switch self {
+        case .none: Color.clear.frame(width: 4)
+        case .walk: DottedRail().stroke(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [0.1, 8])).frame(width: 4)
+        case .ride(let tint): Rectangle().fill(tint).frame(width: 4)
+        }
+    }
+    static let width: CGFloat = 26, gap: CGFloat = 14
+}
+private struct DottedRail: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY + 4)); path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        }
+    }
+}
+extension View {
+    /// What happens between two places, beside its stretch of the line.
+    func alongRail(_ rail: TripRail) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).padding(.leading, TripRail.width + TripRail.gap)
+            .background(alignment: .leading) { rail.line.frame(width: TripRail.width).frame(maxHeight: .infinity).accessibilityHidden(true) }
+    }
+}
+/// A stop on a route's line: a ring it passes, a filled dot where the rider gets on or off. A bus on its way
+/// to the stop stands on the stretch before it, as it does on the map.
+struct StopRail: View {
+    let tint: Color
+    var first = false
+    var last = false
+    var marked = false
+    var bus = false
+    var symbol = "bus.fill"
+    var body: some View {
+        VStack(spacing: 0) {
+            (first ? TripRail.none : .ride(tint)).line.frame(maxHeight: .infinity)
+            if marked {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(width: 20, height: 20).background(tint, in: Circle())
+            } else if bus, first { vehicle }
+            else { Circle().strokeBorder(tint, lineWidth: 3).frame(width: 13, height: 13) }
+            (last ? TripRail.none : .ride(tint)).line.frame(maxHeight: .infinity)
+        }
+        .frame(width: TripRail.width)
+        .overlay(alignment: .top) {
+            if bus, !first || marked { vehicle.offset(y: first ? -4 : -12).transition(.opacity.combined(with: .scale(scale: 0.6))) }
+        }
+        .accessibilityHidden(true)
+    }
+    private var vehicle: some View {
+        Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 24, height: 24).background(tint, in: Circle())
+            .overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 2))
+    }
+}
+
 /// A row icon as in iOS Settings: a white symbol on a rounded colour tile, so rows read at a glance.
 struct SettingsIcon: View {
     let symbol: String
@@ -715,13 +875,107 @@ struct SettingsIcon: View {
     }
 }
 
+/// A metro exit as its sign in the station: black on yellow, with a person walking in or out when
+/// it is part of a route. The same plate stands on the map, so it can be matched at a glance.
+struct ExitSign: View {
+    @Environment(\.liveSettings) private var live
+    static let yellow = "#FFD400", ink = "#1A1A1A"
+    nonisolated static var unnumbered: String { AppText.text("出口") }
+    let number: String?
+    var entering: Bool? = nil
+    var spoken: String? = nil
+    init(number: String?) { self.number = number }
+    init(access: StationAccess) { number = access.exit; entering = access.entering; spoken = access.text }
+    nonisolated static func symbol(entering: Bool) -> String { entering ? "figure.walk.arrival" : "figure.walk.departure" }
+    var body: some View {
+        HStack(spacing: 4) {
+            if let entering { Image(systemName: Self.symbol(entering: entering)) }
+            Text(number ?? Self.unnumbered).monospacedDigit()
+        }
+        .liveFont(.subheadline, weight: .bold, design: .rounded).lineLimit(1).fixedSize()
+        .foregroundStyle(Color(liveHex: Self.ink))
+        .padding(.horizontal, 7).padding(.vertical, 2).frame(minWidth: 26)
+        .background(Color(liveHex: Self.yellow), in: live.shape(.badgeCompact))
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(spoken ?? (number.map { Self.unnumbered + " " + $0 } ?? Self.unnumbered))
+    }
+}
+
+/// From the boarding stop (ring) to the alighting stop (dot), as in the trip's timeline.
+struct RideSpan: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Circle().strokeBorder(.white, lineWidth: 2).frame(width: 9, height: 9)
+            Rectangle().fill(.white).frame(width: 12, height: 2.5)
+            Circle().fill(.white).frame(width: 9, height: 9)
+        }.accessibilityHidden(true)
+    }
+}
+
 /// A Settings row label: the coloured tile and the title in the primary colour, also inside links and buttons.
+/// The one close control of cards, sheets and prompts: a small cross on a quiet disc, as on Apple Maps.
+/// The disc is 30 points; the tap area around it is the full 44.
+struct CloseGlyph: View {
+    var body: some View {
+        Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
+            .frame(width: 30, height: 30).background(Circle().fill(Color.secondary.opacity(0.14)))
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+}
+
+/// A control in a sheet's navigation bar: a back arrow, a cross, the menu. The bar draws its own round
+/// glass on iOS 26. `Color.primary`: `.primary` alone takes the theme colour in a toolbar, and an orange
+/// cross reads as a warning.
+struct BarGlyph: View {
+    let symbol: String
+    var body: some View {
+        Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+            .frame(minWidth: 26, minHeight: 26).contentShape(Rectangle())
+    }
+}
+/// The same control for a sheet that draws its own header, where names may take two lines and follow the text size.
+struct HeaderButton: View {
+    let symbol: String
+    let label: String
+    var tint: Color = .primary
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 44, height: 44).contentShape(Circle())
+        }.buttonStyle(PhonePressStyle()).phoneGlass(in: Circle()).accessibilityLabel(label)
+    }
+}
+/// Every sheet has the same top: what leads back on the left, the name in the middle, the cross on the right.
+struct SheetHeader<Leading: View, Title: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let title: Title
+    @ViewBuilder let trailing: Trailing
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) { leading }.frame(minWidth: 44, alignment: .leading)
+            VStack(spacing: 2) { title }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            HStack(spacing: 8) { trailing }.frame(minWidth: 44, alignment: .trailing)
+        }.frame(minHeight: 44)
+    }
+}
+
 struct SettingsLabel: View {
     let title: String
     let symbol: String
     let color: Color
+    /// Opens a page outside the app.
+    var leaves = false
     var body: some View {
-        Label { Text(title).foregroundStyle(.primary) } icon: { SettingsIcon(symbol: symbol, color: color) }
+        // `Color.primary`, not `.primary`: inside a button or a link that one is a shade of the tint, and the rows of one list
+        // came out in two colours.
+        HStack {
+            Label { Text(title).foregroundStyle(Color.primary) } icon: { SettingsIcon(symbol: symbol, color: color) }
+            if leaves {
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -733,4 +987,85 @@ struct SectionHeader: View {
     var body: some View {
         Label { Text(title) } icon: { Image(systemName: symbol).foregroundStyle(color) }
     }
+}
+
+/// Places the vehicles on their way along a line that ends at the rider's stop, its last subview.
+struct ApproachLayout: Layout {
+    /// How far each vehicle still has to come, nearest first.
+    var metres: [Double?]
+    var stopWidth: CGFloat = 52
+    private func slot(_ width: CGFloat) -> CGFloat { min(92, max(1, width - stopWidth) / CGFloat(max(1, metres.count))) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let width = proposal.width ?? 320
+        let heights = subviews.enumerated().map { index, view in
+            view.sizeThatFits(ProposedViewSize(width: index == subviews.count - 1 ? stopWidth : slot(width), height: nil)).height
+        }
+        return CGSize(width: width, height: heights.max() ?? 0)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        guard let stop = subviews.last else { return }
+        let centres = ApproachTrack.centres(metres: metres, width: Double(bounds.width - stopWidth), slot: Double(slot(bounds.width)))
+        for (view, centre) in zip(subviews.dropLast(), centres) {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(centre), y: bounds.minY), anchor: .top,
+                       proposal: ProposedViewSize(width: slot(bounds.width), height: nil))
+        }
+        stop.place(at: CGPoint(x: bounds.maxX - stopWidth / 2, y: bounds.minY), anchor: .top, proposal: ProposedViewSize(width: stopWidth, height: nil))
+    }
+}
+
+/// A vehicle as it stands on a trip's line. The one being followed on the map wears a halo.
+struct TripVehicle: View {
+    let symbol: String
+    let tint: Color
+    var leading = true
+    var followed = false
+    var body: some View {
+        let size: CGFloat = leading || followed ? 32 : 24
+        Image(systemName: symbol).font(.system(size: size * 0.44, weight: .bold)).foregroundStyle(.white)
+            .frame(width: size, height: size).background(tint, in: Circle())
+            .overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 2))
+            .background { Circle().fill(tint.opacity(0.28)).padding(-5).opacity(followed ? 1 : 0).scaleEffect(followed ? 1 : 0.7) }
+            .frame(width: 42, height: 42)
+            .smoothChanges(followed)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The way to the stop to get off at: what is behind in full colour, what is left pale, the vehicle between them.
+struct RideTrack: View {
+    let symbol: String
+    let tint: Color
+    let stops: Int
+    let remaining: Int
+    var body: some View {
+        let share = ApproachTrack.ridden(stops: stops, remaining: remaining)
+        GeometryReader { proxy in
+            let start: CGFloat = 16, length = max(1, proxy.size.width - 32), middle = proxy.size.height / 2
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(tint.opacity(0.26)).frame(width: length, height: 5).offset(x: start, y: middle - 2.5)
+                Capsule().fill(tint).frame(width: length * share, height: 5).offset(x: start, y: middle - 2.5)
+                // One dot for every stop, as long as they can still be counted.
+                if stops <= 16 {
+                    ForEach(0..<max(0, stops), id: \.self) { index in
+                        Circle().fill(Double(index) / Double(stops) <= share ? tint : Color(uiColor: .systemBackground))
+                            .overlay(Circle().strokeBorder(tint, lineWidth: 2)).frame(width: 9, height: 9)
+                            .position(x: start + length * CGFloat(index) / CGFloat(stops), y: middle)
+                            // Never half a dot sticking out from under the vehicle.
+                            .opacity(abs(CGFloat(index) / CGFloat(stops) - CGFloat(share)) * length < 24 ? 0 : 1)
+                    }
+                }
+                Image(systemName: "figure.walk").font(.system(size: 13, weight: .bold)).foregroundStyle(tint)
+                    .frame(width: 28, height: 28).background(Color(uiColor: .systemBackground), in: Circle())
+                    .overlay(Circle().strokeBorder(tint, lineWidth: 3)).position(x: start + length, y: middle)
+                TripVehicle(symbol: symbol, tint: tint).position(x: start + length * share, y: middle)
+            }
+        }
+        .frame(height: 42).smoothChanges(remaining).accessibilityHidden(true)
+    }
+}
+
+extension TimelineSchedule where Self == PeriodicTimelineSchedule {
+    /// The minutes on a screen step on together. Each counted from the moment it appeared, they did so up to a quarter of a
+    /// minute apart, and one page gave two times of arrival in between.
+    static func together(_ seconds: TimeInterval) -> PeriodicTimelineSchedule { .init(from: Date(timeIntervalSince1970: 0), by: seconds) }
 }

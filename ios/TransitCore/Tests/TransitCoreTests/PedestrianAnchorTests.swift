@@ -41,6 +41,25 @@ final class PedestrianAnchorTests: XCTestCase {
         XCTAssertNil(AnchoredPedestrianPath.make([.init(latitude:.nan,longitude:121.54),b],from:a,to:b,
             maximumOffset:AnchoredPedestrianPath.maximumWalkingAccess))
     }
+    func testAPlaceOffEveryPathIsReachedFromTheNearestRoadButAStopIsNot() throws {
+        // 大內口 in the fields: the road passes some 120 m from it. Every bus there was turned down, and only a taxi was offered.
+        let stop = Coordinate(latitude:23.1185,longitude:120.3650), road = Coordinate(latitude:23.1154,longitude:120.3790)
+        let place = Coordinate(latitude:23.1165,longitude:120.3790)
+        XCTAssertGreaterThan(road.distance(to:place),AnchoredPedestrianPath.maximumWalkingAccess)
+        func path(_ from: Coordinate, _ to: Coordinate, openStart: Bool = false, openEnd: Bool = false) -> AnchoredPedestrianPath? {
+            AnchoredPedestrianPath.make(from == stop ? [stop,road] : [road,stop],from:from,to:to,
+                maximumOffset:AnchoredPedestrianPath.maximumWalkingAccess,openStart:openStart,openEnd:openEnd)
+        }
+        XCTAssertNil(path(stop,place),"Between two stops a gap stays a gap")
+        XCTAssertNil(path(stop,place,openStart:true),"Only the rider's own end is open")
+        let there = try XCTUnwrap(path(stop,place,openEnd:true))
+        XCTAssertEqual(there.coordinates,[stop,road,place])
+        XCTAssertEqual(there.endGap,road.distance(to:place),accuracy:0.01); XCTAssertEqual(there.startGap,0)
+        XCTAssertEqual(try XCTUnwrap(path(place,stop,openStart:true)).startGap,road.distance(to:place),accuracy:0.01)
+        let beyond = Coordinate(latitude:23.1190,longitude:120.3790)
+        XCTAssertGreaterThan(road.distance(to:beyond),AnchoredPedestrianPath.maximumOffPath)
+        XCTAssertNil(path(stop,beyond,openEnd:true))
+    }
     func testExactEndpointsDoNotGainExtraSegmentsOrTime() throws {
         let a=Coordinate(latitude:25.04,longitude:121.54), b=Coordinate(latitude:25.04,longitude:121.541)
         let result=try XCTUnwrap(AnchoredPedestrianPath.make([a,b],from:a,to:b))

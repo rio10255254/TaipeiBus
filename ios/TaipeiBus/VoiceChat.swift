@@ -157,6 +157,11 @@ final class VoiceConversation: ObservableObject {
 
     @Published private(set) var active = false
     @Published private(set) var phase = Phase.idle
+    /// The rider writes instead of speaking: chosen with the keyboard button, or because the microphone
+    /// would not open. Answers are still spoken, and nothing listens until they switch back.
+    @Published private(set) var typing = false
+    /// Why the conversation went over to typing by itself; nil when the rider chose it.
+    @Published private(set) var microphoneProblem: String?
     /// The rider's words as they are heard.
     @Published private(set) var heard = ""
     /// What the assistant said last, as written.
@@ -225,7 +230,15 @@ final class VoiceConversation: ObservableObject {
     static let audioConsentVersion = 2
     /// nil until asked; false keeps the microphone on the one-sentence planner.
     static var consent: Bool? { AIConsent.answer }
-    static var available: Bool { AssistantServer.configured }
+    static var available: Bool { AssistantServer.configured || testsPanel }
+    /// A check of the panel with a microphone that will not open: no server, plan or consent is needed for it.
+    private static var testsPanel: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains("--test-microphone-fails")
+#else
+        false
+#endif
+    }
     static let languageKey = "voiceConversationLanguage.v1"
     private static var savedLanguage: AppLanguage {
         UserDefaults.standard.string(forKey: languageKey).flatMap(AppLanguage.init(rawValue:))
@@ -237,7 +250,7 @@ final class VoiceConversation: ObservableObject {
 
     /// The microphone opens the conversation for Pro riders who have not turned it down; everyone else
     /// keeps the one-sentence planner.
-    var handlesMicrophone: Bool { Self.available && model.purchases.hasPro && Self.consent != false }
+    var handlesMicrophone: Bool { Self.testsPanel || (Self.available && model.purchases.hasPro && Self.consent != false) }
 
     private static let goodbyes = ["謝謝", "沒事了", "沒有了", "不用了", "掰掰", "再見", "好了"]
     /// 「結束」 alone ends the conversation; 「結束導航」 is a request about the trip.
@@ -258,8 +271,9 @@ final class VoiceConversation: ObservableObject {
     /// turn; `heard` its other readings.
     func start(saying first: String? = nil, heard readings: [String] = []) {
         guard Self.available else { return }
-        guard model.purchases.hasPro else { model.showingProPlans = true; return }
-        active = true; history = VoiceHistory(); pending = nil; choices = []; caption = ""; heard = ""
+        guard model.purchases.hasPro || Self.testsPanel else { model.showingProPlans = true; return }
+        active = true; typing = false; microphoneProblem = nil
+        history = VoiceHistory(); pending = nil; choices = []; caption = ""; heard = ""
         speech.duplex = true; AssistantServer.warm()
         names = nil; language = Self.savedLanguage; compact = false; planning = false; planPlaces = []; planOptions = []; notices = nil
         nearbyChoices = false; nearbyQuery = nil
@@ -271,7 +285,7 @@ final class VoiceConversation: ObservableObject {
         }
         openingTurn = first.map { ($0, readings) }
         legRequest = nil; planLeg = nil
-        if Self.consent == true { beginTalking() } else { askingConsent = true }
+        if Self.consent == true || Self.testsPanel { beginTalking() } else { askingConsent = true }
     }
 
     /// The app asks first, e.g. on arriving at one stop of a trip with several: the question is spoken
@@ -310,7 +324,7 @@ final class VoiceConversation: ObservableObject {
         speech.duplex = false
         speech.stop(); output.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        active = false; phase = .idle; pending = nil; choices = []; askingConsent = false
+        active = false; phase = .idle; typing = false; microphoneProblem = nil; pending = nil; choices = []; askingConsent = false
     }
 
     /// Tapped while it speaks: stop talking and listen right away.
@@ -319,6 +333,32 @@ final class VoiceConversation: ObservableObject {
         work?.cancel(); work = nil
         output.stop()
         listen(firstTurn: false)
+    }
+
+    /// The keyboard button: from now on the rider writes, until they tap the microphone again.
+    func type() {
+        guard active, !typing else { return }
+        Haptics.selection()
+        JourneyDiagnostics.shared.record("voice typing")
+        work?.cancel(); work = nil
+        speech.stop(); output.stop()
+        typing = true; phase = .idle
+    }
+    /// Back to speaking, which also tries the microphone again after it would not open.
+    func talk() {
+        guard active else { return }
+        typing = false; microphoneProblem = nil
+        work?.cancel(); work = nil
+        output.stop()
+        listen(firstTurn: false)
+    }
+    func send(_ text: String) {
+        let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+        guard active, !text.isEmpty else { return }
+        Haptics.selection()
+        microphoneProblem = nil
+        speech.stop(); output.stop()
+        handle(text)
     }
 
     func choose(_ choice: String) {
@@ -348,6 +388,7 @@ final class VoiceConversation: ObservableObject {
         JourneyDiagnostics.shared.record("voice language \(language.rawValue)")
         work?.cancel(); work = nil
         speech.stop(); output.stop()
+        guard !typing else { phase = .idle; return }
         listen(firstTurn: false)
     }
 
@@ -362,6 +403,7 @@ final class VoiceConversation: ObservableObject {
 
     private func listen(firstTurn: Bool) {
         guard active else { return }
+        guard !typing else { phase = .idle; return }
         phase = .listening; heard = ""
         // The microphone's own start says 「請說」 with its tap, so no word is said before it hears.
         speech.pauseAfterWords = pause
@@ -381,7 +423,7 @@ final class VoiceConversation: ObservableObject {
     private var echo = ""
 
     private func listenWhileSpeaking() {
-        guard Self.bargeIn, active, !UIAccessibility.isVoiceOverRunning, !speech.listening, !speech.preparing,
+        guard Self.bargeIn, active, !typing, !UIAccessibility.isVoiceOverRunning, !speech.listening, !speech.preparing,
               !speech.failed, !speech.blocked else { return }
         echo = ""
         startListening(hold: true)
@@ -411,10 +453,16 @@ final class VoiceConversation: ObservableObject {
                 self?.heardWhileSpeaking(text)
             } : nil, unheard: { [weak self] in
                 guard let self else { return }
-                // Silence after an answer simply ends the conversation; a microphone or recognition
-                // problem is said first, so the panel does not just vanish.
+                // Silence after an answer simply ends the conversation. A microphone or recognition problem
+                // says so and leaves a place to write, so the question can still be asked.
                 guard self.speech.failed, let problem = self.speech.problem else { return self.end() }
-                self.work = Task { await self.say(problem); self.end() }
+                // Only listening under an answer: that answer goes on, and the next turn is written.
+                self.typing = true; self.microphoneProblem = problem
+                JourneyDiagnostics.shared.record("voice typing after microphone problem")
+                guard !hold else { return }
+                self.phase = .idle; self.heard = ""
+                self.output.enqueue(problem, language: self.language)
+                self.work = Task { await self.output.finishSpeaking() }
             }, finished: { [weak self] text in
                 guard let self else { return }
                 // 「只用雲端」: what was said is the server's, written down before anything is decided; the
@@ -595,7 +643,10 @@ final class VoiceConversation: ObservableObject {
             // all could be said is the rider told so.
             if let failure = answer.refused, answer.spoken.isEmpty {
                 let fallback: String
-                if case .unknownSlot = failure { fallback = phrase("這個我現在查不到，可以換個方式問嗎？") }
+                let planning = reply.actions.contains { if case .planTrip = $0 { true } else { false } }
+                // The words failed, not what was asked: a trip already being planned is not "can't find it".
+                if planning { fallback = phrase("好，我來規劃。") }
+                else if case .unknownSlot = failure, !compact { fallback = phrase("這個我現在查不到，可以換個方式問嗎？") }
                 else { fallback = phrase("結果在畫面上，請看一下。") }
                 speak(fallback)
                 said += fallback
@@ -609,7 +660,7 @@ final class VoiceConversation: ObservableObject {
         } catch {
             guard !Task.isCancelled else { return }
             if !answer.spoken.isEmpty { return respond(nil, followUp: true) }
-            respond(phrase("連線不穩，請再說一次。"), followUp: true)
+            respond(phrase(typing ? "連線不穩，請再試一次。" : "連線不穩，請再說一次。"), followUp: true)
         }
     }
 
@@ -791,7 +842,11 @@ final class VoiceConversation: ObservableObject {
         guard let timing = model.journeyDuration(option, at: now), timing.unknownWaits == 0 else {
             return phrase("到「%@」的路線好了，候車時間要看當天班次，請看畫面。", name)
         }
-        let arrival = VoiceClock.label(timing.referenceDate.addingTimeInterval(timing.totalSeconds), now: now)
+        let arrival = VoiceClock.label(timing.arrival, now: now)
+        // The car is called by hand, on the screen: nothing said aloud spends money.
+        if option.taxiOnly, let fare = option.taxiFare(at: planner.clock(now)) {
+            return phrase("到「%@」坐計程車%@，車資約 %@ 元，按畫面上的按鈕就能叫車。", name, timing.comparisonLabel, String(fare))
+        }
         return phrase("到「%@」的路線好了：第一個方案%@，%@抵達。", name, timing.comparisonLabel, arrival)
     }
 
@@ -857,11 +912,13 @@ final class VoiceConversation: ObservableObject {
                 if avoid.isEmpty { avoid = last.avoid }
             }
             lastPlan = (time, then, mode, preference, avoid)
+            // 「坐計程車去」 is heard here whichever way the model wrote it down.
+            if mode == "any" || mode.isEmpty, RuleJourneyReader.saysTaxi(heard) { mode = "taxi" }
             // The ordinary one-sentence planner takes it from here: places, times, later stops and questions.
             let limits = TripConstraints(avoidBus: avoid.bus, avoidMetro: avoid.metro, avoidBike: avoid.bike, avoidRoutes: avoid.routes)
             var sentence = time
             if !origin.isEmpty { sentence += "從\(origin)" }
-            sentence += (mode == "cycling" ? "騎單車" : mode == "walking" ? "走路" : "") + "去\(destination)"
+            sentence += (["cycling": "騎單車", "walking": "走路", "taxi": "坐計程車"][mode] ?? "") + "去\(destination)"
             if !then.isEmpty { sentence += "，再去\(then)" }
             sentence += ["faster": "，快一點", "lessWalking": "，少走路", "fewerTransfers": "，少轉乘"][preference] ?? ""
             if !limits.isEmpty { sentence += "，" + limits.summary.replacingOccurrences(of: " · ", with: "、") }
@@ -873,7 +930,7 @@ final class VoiceConversation: ObservableObject {
             reading.origin = origin
             reading.originKind = origin.isEmpty ? .none : JourneyAssistantContext.category(of: origin) ?? .place
             if !then.isEmpty { reading.next = then }
-            reading.travelMode = mode == "cycling" ? .cycling : mode == "walking" ? .walking : reading.travelMode
+            reading.travelMode = AssistantTravelMode(rawValue: mode).flatMap { $0 == .any ? nil : $0 } ?? reading.travelMode
             // What the trip must not use, as Claude read it (「坐公車去」 avoids the MRT).
             if !limits.isEmpty { reading.avoid = limits }
             model.assistant.plan(reading, sentence: sentence)
@@ -884,8 +941,9 @@ final class VoiceConversation: ObservableObject {
             legRequest = number - 1; planning = true
             panelRequest = .routes
         case .chooseOption(let index):
-            guard planner.options.indices.contains(index - 1), !planner.started else { return }
-            planner.select(planner.options[index - 1])
+            guard planner.shownOptions.indices.contains(index - 1), !planner.started else { return }
+            // 「第一個」 is the first one on the screen.
+            planner.select(planner.shownOptions[index - 1])
             panelRequest = .routes
         case .startNavigation:
             guard planner.selected != nil, !planner.started else { return }
@@ -894,9 +952,11 @@ final class VoiceConversation: ObservableObject {
             if case .walk(let index) = planner.currentStep { model.showWalkOnMap(index) }
             panelRequest = .navigation
         case .boarded:
+            if planner.carLeg != nil { planner.boardCar(); return }
             guard planner.started, case .ride = planner.currentStep, model.boardedVehicle == nil else { return }
             model.boardCurrentRide()
         case .alighted:
+            if planner.carLeg != nil { planner.leaveCar(); return }
             guard planner.started, case .ride = planner.currentStep else { return }
             model.alight()
         case .endTrip:
@@ -965,10 +1025,10 @@ final class VoiceConversation: ObservableObject {
         var found: [(query: String, places: [TravelPlace])] = []
         for name in names {
             if let early = model.assistant.lookedAhead(name), let places = try? await early.value {
-                found.append((name, Array(places.filter { $0.coordinate.isInServiceArea }.prefix(4))))
+                found.append((name, Array(places.filter { $0.coordinate.isInTaiwan }.prefix(4))))
                 continue
             }
-            let places = ((try? await finder.find(text: name, queryLimit: 3, timeout: 4)) ?? []).filter { $0.coordinate.isInServiceArea }
+            let places = ((try? await finder.find(text: name, queryLimit: 3, timeout: 4)) ?? []).filter { $0.coordinate.isInTaiwan }
             found.append((name, Array(JourneyAssistantSession.withStations(places, words: name, metadata: model.metadata).prefix(4))))
         }
         return found
@@ -1073,7 +1133,8 @@ struct VoiceStateBuilder {
             switch step {
             case .walk(let index):
                 let next = planner.activeRide.map { "，走到 \($0.boarding.localizedName) 上車" } ?? "，走到目的地"
-                screen = "導航中：步行\(next)"
+                screen = planner.carLeg == nil ? "導航中：步行\(next)"
+                    : "導航中：\(planner.carRide == .aboard ? "在計程車或 Uber 上" : "等計程車或 Uber")，前往\(planner.activeRide?.boarding.localizedName ?? "目的地")"
                 if let status = planner.walkingStatus(at: index) { items.append(("步行進度", status)) }
                 if let ride = planner.activeRide { names += [ride.route.localizedName, ride.boarding.localizedName] }
             case .ride:
@@ -1093,8 +1154,8 @@ struct VoiceStateBuilder {
             screen = "路線方案：到 \(destination.localizedName)"
             names.append(destination.localizedName)
             facts += tripFacts(now: now)
-            for (index, option) in planner.options.prefix(3).enumerated() {
-                let label = option.walkingOnly ? "全程步行" : option.bikeOnly ? "全程 YouBike" : option.rides.map(\.route.localizedName).joined(separator: "→")
+            for (index, option) in planner.shownOptions.prefix(3).enumerated() {
+                let label = option.walkingOnly ? "全程步行" : option.taxiOnly ? "全程計程車" : option.hailed ? "計程車接駁，" + option.rides.map(\.route.localizedName).joined(separator: "→") : option.bikeOnly ? "全程 YouBike" : option.rides.map(\.route.localizedName).joined(separator: "→")
                 names += option.rides.map(\.route.localizedName)
                 facts.append("第 \(index + 1) 個方案：\(label)")
                 // A notice naming one of its routes is said before the rider sets off.
@@ -1105,7 +1166,7 @@ struct VoiceStateBuilder {
                     items.append(("第 \(index + 1) 個方案的全程時間", timing.comparisonLabel))
                     // One time with its day, as it is said, rather than the screen's range.
                     let arrival = timing.unknownWaits > 0 ? timing.arrivalClockLabel
-                        : VoiceClock.label(timing.referenceDate.addingTimeInterval(timing.totalSeconds), now: now)
+                        : VoiceClock.label(timing.arrival, now: now)
                     items.append(("第 \(index + 1) 個方案的抵達時間", arrival))
                 }
                 // Official fares for the rider's ticket type or TPASS, after the metro↔bus transfer discount.
@@ -1128,7 +1189,7 @@ struct VoiceStateBuilder {
             names.append(station.localizedName)
             for row in StationArrival.rows(station: station, metadata: model.metadata, snapshot: model.snapshot, now: now).prefix(6) {
                 guard let route = row.route else { continue }
-                let label = route.mode == .bus ? EstimateFeed.label(row.estimateSeconds)
+                let label = route.mode == .bus ? row.busLabel
                     : model.metroStationWaitLabel(serviceID: row.stop.serviceID, direction: row.stop.direction, stationID: row.stop.stationID, at: now)
                 names.append(route.localizedName)
                 items.append(("\(route.localizedName) 往 \(route.localizedDestination(direction: row.stop.direction)) 在 \(station.localizedName) 的到站", label))
@@ -1204,9 +1265,8 @@ struct VoiceStateBuilder {
     }
 
     private var nearbyStations: [Station] {
-        guard let position = model.location.usableCoordinate, position.isInServiceArea else { return [] }
-        return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 600 }
-            .sorted { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }.prefix(3).map { $0 }
+        guard let position = model.location.usableCoordinate, position.isInTaiwan else { return [] }
+        return Array(model.riderSurroundings.stations(within: 600, of: position, in: model.metadata).prefix(3))
     }
 
     /// The closest station with a stop of this route: the one on screen first, then near the rider.
@@ -1217,8 +1277,7 @@ struct VoiceStateBuilder {
         }
         if let station = model.mapLabelStation, serves(station) { return station }
         guard let position = model.location.usableCoordinate else { return nil }
-        return model.metadata.stations.values.filter { $0.coordinate.distance(to: position) <= 1_200 && serves($0) }
-            .min { $0.coordinate.distance(to: position) < $1.coordinate.distance(to: position) }
+        return model.riderSurroundings.stations(within: 1_200, of: position, in: model.metadata).first(where: serves)
     }
 
     /// The first bus of this route coming to the station on screen.
@@ -1290,7 +1349,7 @@ final class NavigationVoice {
         case .ride?: waiting = ride.route.mode == .bus && model.boardedVehicle == nil
         case nil: waiting = false
         }
-        if waiting, model.boardedVehicle == nil { approaching(ride, route: route, now: now) }
+        if waiting, planner.carLeg == nil, model.boardedVehicle == nil { approaching(ride, route: route, now: now) }
         if case .ride = planner.currentStep, let seconds = model.onboardSecondsToAlight(ride, at: now), seconds <= AlightReminder.leadSeconds {
             say("alight-\(ride.id)", AppText.text("快到「%@」了，準備下車。", ride.alighting.localizedName))
         }
@@ -1310,9 +1369,9 @@ final class NavigationVoice {
         switch planner.currentStep {
         case .walk?:
             if let ride = planner.activeRide {
-                return AppText.text("走到「%@」，搭 %@。", ride.boarding.localizedName, ride.route.localizedName)
+                return AppText.text(planner.driving ? "前往「%@」，搭 %@。" : "走到「%@」，搭 %@。", ride.boarding.localizedName, ride.route.localizedName)
             }
-            return AppText.text("走到「%@」。", planner.destination?.localizedName ?? AppText.text("目的地"))
+            return AppText.text(planner.driving ? "前往「%@」。" : "走到「%@」。", planner.destination?.localizedName ?? AppText.text("目的地"))
         case .ride?:
             guard let ride = planner.activeRide else { return nil }
             return AppText.text("搭 %@ 往 %@，在「%@」下車。", ride.route.localizedName,

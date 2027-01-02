@@ -82,7 +82,13 @@ final class SpeechInput: ObservableObject {
         if speech == .authorized && microphone == .granted { return .granted }
         return .undetermined
     }
-    private let engine = AVAudioEngine()
+    /// Made anew for every start: an engine keeps the sound hardware's settings from when it was made, and
+    /// with music playing or a headset joining in between, it refuses to start again with the old ones.
+    private var engine = AVAudioEngine()
+    /// Whether the engine is taking sound from the microphone, so stopping never touches an unused one.
+    private var tapped = false
+    /// The headset's microphone would not open: this conversation goes on with the phone's own.
+    private var phoneMicrophone = false
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silence: Task<Void, Never>?
@@ -101,7 +107,7 @@ final class SpeechInput: ObservableObject {
     private var spokenLanguage = AppLanguage.current
     /// The voice conversation: speaking and listening share one audio session from start to end, so no
     /// time goes into switching between turns and the rider can talk over an answer.
-    var duplex = false
+    var duplex = false { didSet { if !duplex { phoneMicrophone = false } } }
     /// Listening while an answer is spoken: words are passed to `onWords` but end nothing until
     /// `release(dropping:)` says the rider is talking.
     private(set) var held = false
@@ -145,7 +151,11 @@ final class SpeechInput: ObservableObject {
         transcript = ""; alternatives = []; problem = nil; blocked = false; failed = false; preparing = true
         let current = attempt
         JourneyDiagnostics.shared.record("speech tap speech=\(SFSpeechRecognizer.authorizationStatus().rawValue) mic=\(AVAudioApplication.shared.recordPermission.rawValue)")
+#if DEBUG
+        let allowed = ProcessInfo.processInfo.arguments.contains("--test-microphone-fails") ? true : await Self.permissions()
+#else
         let allowed = await Self.permissions()
+#endif
         guard current == attempt else { return }
         guard allowed else {
             preparing = false
@@ -172,12 +182,63 @@ final class SpeechInput: ObservableObject {
             return
         }
         self.finished = finished
-        begin(recognizer, onDevice: recognizer.supportsOnDeviceRecognition)
+        await begin(recognizer, onDevice: recognizer.supportsOnDeviceRecognition, attempt: current)
+    }
+
+    /// Opens the microphone, trying again after a moment: another app's music or a headset that is still
+    /// connecting can refuse the first try. The last try uses the phone's own microphone. False when
+    /// listening was stopped meanwhile.
+    private func openMicrophone(attempt current: Int, _ tap: (AVAudioFormat) throws -> AVAudioNodeTapBlock) async throws -> Bool {
+        let pauses = [0.25, 0.6]
+        for round in 0...pauses.count {
+            do {
+#if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--test-microphone-fails") { throw SpeechFailure.noMicrophone }
+#endif
+                if round == pauses.count { phoneMicrophone = true }
+                try await Self.activate(duplex: duplex, headset: !phoneMicrophone)
+                guard current == attempt else {
+                    // Stopped meanwhile: let go of the session unless the conversation keeps it or listening started again.
+                    if !duplex, !preparing, !listening { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+                    return false
+                }
+                closeMicrophone()
+                engine = AVAudioEngine()
+                let input = engine.inputNode
+                let format = input.outputFormat(forBus: 0)
+                guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechFailure.noMicrophone }
+                let block = try tap(format)
+                if recording { recorder.begin(holding: held) }
+                input.installTap(onBus: 0, bufferSize: 1024, format: format, block: block)
+                tapped = true
+                engine.prepare()
+                try engine.start()
+                if round > 0 { JourneyDiagnostics.shared.record("speech microphone opened on try \(round + 1)") }
+                return true
+            } catch {
+                let session = AVAudioSession.sharedInstance()
+                JourneyDiagnostics.shared.record("speech audio-error try=\(round + 1) \((error as NSError).domain) \((error as NSError).code) other-audio=\(session.isOtherAudioPlaying) input=\(session.currentRoute.inputs.first?.portType.rawValue ?? "none")")
+                guard current == attempt else { return false }
+                closeMicrophone()
+                guard round < pauses.count else { throw error }
+                try? await Task.sleep(for: .seconds(pauses[round]))
+                guard current == attempt else { return false }
+            }
+        }
+        return false
+    }
+
+    private func closeMicrophone() {
+        guard tapped else { return }
+        tapped = false
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
     }
 
     /// On the phone when it can; if the phone's recogniser fails before hearing anything (its
     /// language may not be downloaded), once more with Apple's recognition service.
-    private func begin(_ recognizer: SFSpeechRecognizer, onDevice: Bool) {
+    private func begin(_ recognizer: SFSpeechRecognizer, onDevice: Bool, attempt current: Int) async {
+        guard current == attempt else { return }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = onDevice
@@ -185,20 +246,14 @@ final class SpeechInput: ObservableObject {
         // 「嗎？」 at the end lets listening stop sooner.
         request.addsPunctuation = true
         do {
-            try activateSession()
-            let input = engine.inputNode
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechFailure.noMicrophone }
-            input.removeTap(onBus: 0)
-            if recording { recorder.begin(holding: held) }
-            // The audio thread calls this; it must not belong to the main actor.
-            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(request, recorder: recording ? recorder : nil) { [weak self] value in
-                Task { @MainActor in self?.heard(level: value) }
-            })
-            engine.prepare()
-            try engine.start()
+            let opened = try await openMicrophone(attempt: current) { format in
+                // The audio thread calls this; it must not belong to the main actor.
+                Self.tap(request, recorder: recording ? recorder : nil) { [weak self] value in
+                    Task { @MainActor in self?.heard(level: value) }
+                }
+            }
+            guard opened, current == attempt else { return }
         } catch {
-            JourneyDiagnostics.shared.record("speech audio-error \((error as NSError).domain) \((error as NSError).code)")
             problem = AppText.text("麥克風目前無法使用，請直接打字。", language: spokenLanguage); failed = true
             let unheard = takeUnheard()
             stop(); unheard?(); return
@@ -207,7 +262,6 @@ final class SpeechInput: ObservableObject {
         preparing = false; listening = true
         Haptics.listening()
         JourneyDiagnostics.shared.record("speech start on-device=\(onDevice)")
-        let current = attempt
         // Recognition results arrive on a background queue; they are handed to the main actor here.
         task = recognizer.recognitionTask(with: request, resultHandler: Self.results { [weak self] text, others, final, code in
             Task { @MainActor in
@@ -238,8 +292,9 @@ final class SpeechInput: ObservableObject {
             let finished = self.finished, unheard = self.unheard
             stop()
             if onDevice, let finished {
-                self.finished = finished; self.unheard = unheard
-                begin(recognizer, onDevice: false)
+                self.finished = finished; self.unheard = unheard; preparing = true
+                let next = attempt
+                Task { await begin(recognizer, onDevice: false, attempt: next) }
             } else {
                 problem = AppText.text("沒有辨識到內容，請再說一次，或直接打字。", language: spokenLanguage)
                 unheard?()
@@ -263,27 +318,16 @@ final class SpeechInput: ObservableObject {
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let (sequence, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
         do {
-            try await Self.activate(duplex: duplex)
-            guard current == attempt else {
-                // Stopped meanwhile: let go of the session unless the conversation keeps it or listening started again.
-                if !duplex, !preparing, !listening { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
-                input.finish(); return true
-            }
-            let node = engine.inputNode
-            let microphone = node.outputFormat(forBus: 0)
-            guard microphone.sampleRate > 0, microphone.channelCount > 0,
-                  let converter = AVAudioConverter(from: microphone, to: format) else { throw SpeechFailure.noMicrophone }
-            converter.primeMethod = .none
             // The microphone first: what is said while the analyzer starts waits in the stream, so the
             // first word is not lost.
-            node.removeTap(onBus: 0)
-            if recording { recorder.begin(holding: held) }
-            node.installTap(onBus: 0, bufferSize: 1024, format: microphone,
-                            block: Self.analyzerTap(converter, to: format, into: input, recorder: recording ? recorder : nil) { [weak self] value in
-                Task { @MainActor in self?.heard(level: value) }
-            })
-            engine.prepare()
-            try engine.start()
+            let opened = try await openMicrophone(attempt: current) { microphone in
+                guard let converter = AVAudioConverter(from: microphone, to: format) else { throw SpeechFailure.noMicrophone }
+                converter.primeMethod = .none
+                return Self.analyzerTap(converter, to: format, into: input, recorder: recording ? recorder : nil) { [weak self] value in
+                    Task { @MainActor in self?.heard(level: value) }
+                }
+            }
+            guard opened, current == attempt else { input.finish(); return true }
             preparing = false; listening = true
             Haptics.listening()
             try await analyzer.start(inputSequence: sequence)
@@ -292,8 +336,8 @@ final class SpeechInput: ObservableObject {
             JourneyDiagnostics.shared.record("speech analyzer-error \((error as NSError).domain) \((error as NSError).code)")
             input.finish()
             Task { await analyzer.cancelAndFinishNow() }
-            if engine.isRunning { engine.stop() }
-            engine.inputNode.removeTap(onBus: 0)
+            guard current == attempt else { return true }
+            closeMicrophone()
             listening = false; preparing = true
             return false
         }
@@ -367,22 +411,21 @@ final class SpeechInput: ObservableObject {
         if value > noiseFloor + 0.18 { lastVoice = Date() }
     }
 
-    private func activateSession() throws { try Self.configure(duplex: duplex) }
-
-    /// The same off the main thread: activating the session can take a few hundred milliseconds (more
+    /// Off the main thread: activating the session can take a few hundred milliseconds (more
     /// with a Bluetooth headset), and on the main thread the screen stalled each time listening began.
-    nonisolated private static func activate(duplex: Bool) async throws {
-        try await Task.detached(priority: .userInitiated) { try SpeechInput.configure(duplex: duplex) }.value
+    nonisolated private static func activate(duplex: Bool, headset: Bool) async throws {
+        try await Task.detached(priority: .userInitiated) { try SpeechInput.configure(duplex: duplex, headset: headset) }.value
     }
 
-    nonisolated private static func configure(duplex: Bool) throws {
+    nonisolated private static func configure(duplex: Bool, headset: Bool) throws {
         let session = AVAudioSession.sharedInstance()
         if duplex {
             // A headset's own microphone is the one near the mouth: with earbuds in and the phone in a
             // pocket it hears far better, so Bluetooth headsets are allowed in for listening too.
-            if session.category != .playAndRecord {
+            if session.category != .playAndRecord || session.categoryOptions.contains(.allowBluetooth) != headset {
                 try session.setCategory(.playAndRecord, mode: .default,
-                                        options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .duckOthers])
+                                        options: headset ? [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .duckOthers]
+                                            : [.defaultToSpeaker, .allowBluetoothA2DP, .duckOthers])
             }
         } else {
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -407,8 +450,9 @@ final class SpeechInput: ObservableObject {
             problem = AppText.text("語音辨識目前無法使用，請直接打字。", language: spokenLanguage); failed = true
             unheard?(); return
         }
-        self.finished = finished; self.unheard = unheard
-        begin(recognizer, onDevice: recognizer.supportsOnDeviceRecognition)
+        self.finished = finished; self.unheard = unheard; preparing = true
+        let next = attempt
+        Task { await begin(recognizer, onDevice: recognizer.supportsOnDeviceRecognition, attempt: next) }
     }
 
     /// Listening ends: the microphone stops and the recogniser gets a moment for its final reading of
@@ -417,8 +461,7 @@ final class SpeechInput: ObservableObject {
         guard listening, !held, !finishing else { return }
         finishing = true
         silence?.cancel(); silence = nil; silenceSince = nil
-        if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
+        closeMicrophone()
         meter.value = 0
         request?.endAudio()
         finalize?(); finalize = nil
@@ -454,8 +497,7 @@ final class SpeechInput: ObservableObject {
     func stop() {
         attempt += 1
         silence?.cancel(); silence = nil
-        if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
+        closeMicrophone()
         request?.endAudio(); task?.cancel()
         stopAnalyzer?(); stopAnalyzer = nil
         request = nil; task = nil; listening = false; preparing = false; finished = nil; unheard = nil; meter.value = 0; silenceSince = nil

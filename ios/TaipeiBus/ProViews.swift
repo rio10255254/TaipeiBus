@@ -34,14 +34,16 @@ struct ProPurchaseView: View {
                     // Everything Pro adds at a glance; the details follow below the purchase button.
                     LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],alignment:.leading,spacing:8) {
                         ForEach(Self.benefits,id:\.title) { item in
-                            Label { Text(AppText.text(item.title)).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8) }
-                                icon: { SettingsIcon(symbol:item.symbol,color:item.color) }
+                            HStack(spacing:10) {
+                                SettingsIcon(symbol:item.symbol,color:item.color)
+                                Text(AppText.text(item.title)).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+                            }
                                 .frame(maxWidth:.infinity,minHeight:40,alignment:.leading).padding(.horizontal,12)
                                 .background(Color(uiColor:.secondarySystemGroupedBackground),in:live.shape(.row))
                         }
                     }.accessibilityIdentifier("pro-benefit-grid")
                     if purchases.hasPro {
-                        Label(AppText.text(purchases.isInTrial ? "正在免費試用 Pro" : "Pro 已開通"),systemImage:"checkmark.circle.fill").foregroundStyle(.green).font(.headline)
+                        Label { Text(AppText.text(purchases.isInTrial ? "正在免費試用 Pro" : "Pro 已開通")) } icon: { Image(systemName:"checkmark.circle.fill").foregroundStyle(.green) }.font(.headline)
                         if let date = purchases.periodEndsAt {
                             Text(AppText.text(purchases.willAutoRenew == false ? "可使用至 %@" : purchases.isInTrial ? "試用至 %@" : purchases.willAutoRenew == true ? "續訂日期 %@" : "本期至 %@",
                                 date.formatted(.dateTime.year().month(.abbreviated).day().locale(AppLanguage.current.locale))))
@@ -50,14 +52,15 @@ struct ProPurchaseView: View {
                     }
                     VStack(spacing:10) {
                         ForEach(ProPlan.allCases) { plan in
-                            Button { selected = plan } label: {
+                            Button { if selected != plan { Haptics.selection() }; selected = plan } label: {
                                 HStack(spacing:12) {
                                     Image(systemName:selected == plan ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(selected == plan ? Brand.accent : Color.secondary)
+                                        .foregroundStyle(selected == plan ? Brand.ink : Color.secondary)
+                                        .symbolSwap(selected == plan)
                                     Text(plan.title).fontWeight(.semibold)
                                     if plan == .yearly, let saving = yearlySaving {
                                         Text(AppText.text("省 %@%%", saving)).font(.caption.weight(.bold)).foregroundStyle(.white)
-                                            .padding(.horizontal, 7).padding(.vertical, 3).background(Color.green, in: Capsule())
+                                            .padding(.horizontal, 7).padding(.vertical, 3).background(MapChrome.go, in: Capsule())
                                             .accessibilityIdentifier("pro-yearly-saving")
                                     }
                                     Spacer()
@@ -69,17 +72,28 @@ struct ProPurchaseView: View {
                                                     .font(.caption).foregroundStyle(.secondary)
                                             } else { Text(plan.period).font(.caption).foregroundStyle(.secondary) }
                                             if purchases.offersSevenDayTrial(plan) {
-                                                Text(AppText.text("先免費試用 7 天")).font(.caption).foregroundStyle(Brand.accent)
+                                                Text(AppText.text("先免費試用 7 天")).font(.caption).foregroundStyle(Color.accentColor)
                                             }
                                         }
-                                    } else { Text(AppText.text("準備中")).foregroundStyle(.secondary) }
+                                    } else if purchases.loadingProducts { ProgressView() }
+                                    else { Text(plan.period).font(.subheadline).foregroundStyle(.secondary) }
                                 }.padding(16).frame(maxWidth:.infinity,minHeight:70)
                                     .background(Color(uiColor:.secondarySystemGroupedBackground),in:live.shape(.panel))
-                                    .overlay { live.shape(.panel).stroke(selected == plan ? Brand.accent : Color.clear,lineWidth:1.5) }
+                                    .overlay { live.shape(.panel).stroke(selected == plan ? Brand.ink : Color.clear,lineWidth:1.5) }
                             }.buttonStyle(PhonePressStyle()).foregroundStyle(.primary)
+                                .accessibilityAddTraits(selected == plan ? .isSelected : [])
                                 .accessibilityIdentifier("pro-plan-"+plan.rawValue)
                         }
                     }
+                    // Without prices from Apple there is nothing to buy yet: offer the retry instead of a dead button.
+                    if purchases.products.isEmpty, !purchases.loadingProducts, !purchases.hasPro {
+                        VStack(spacing:10) {
+                            Text(AppText.text("暫時無法從 App Store 取得價格。")).font(.subheadline).foregroundStyle(.secondary)
+                            Button { Task { await purchases.loadProducts() } } label: {
+                                Label(AppText.text("重新載入購買選項"),systemImage:"arrow.clockwise").font(.headline).frame(maxWidth:.infinity,minHeight:54)
+                            }.buttonStyle(MapActionStyle()).accessibilityIdentifier("pro-reload-products")
+                        }
+                    } else {
                     Button { Task { await purchases.purchase(selected) } } label: {
                         Group {
                             if purchases.busy { ProgressView().tint(.white) }
@@ -93,20 +107,21 @@ struct ProPurchaseView: View {
                         .disabled(purchases.busy || purchases.loadingProducts || purchases.products[selected.productID] == nil ||
                                   purchases.hasPro && purchases.activePlan == selected)
                         .accessibilityIdentifier("pro-purchase")
+                    }
                     if purchases.offersSevenDayTrial(selected), let product = purchases.products[selected.productID] {
                         Text(AppText.text("7 天免費，之後%@ %@。試用結束前至少 24 小時取消，就不會收費。",selected.period,product.displayPrice))
                             .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("pro-trial-terms")
                     }
-                    if purchases.products.isEmpty && !purchases.loadingProducts {
-                        Button(AppText.text("重新載入購買選項")) { Task { await purchases.loadProducts() } }
-                            .frame(minHeight:44).accessibilityIdentifier("pro-reload-products")
-                    }
                     if let message = purchases.message { Text(message).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("pro-purchase-message") }
                     Text(AppText.text("免費版每天可試用 3 次即時列車或跟隨鏡頭；路線規劃、導航、官方到站與 3D 車輛仍可免費使用。"))
                         .font(.footnote).foregroundStyle(.secondary)
-                    VStack(alignment:.leading,spacing:16) {
-                        ForEach(Self.benefits,id:\.title) { item in benefit(item.symbol,color:item.color,title:item.title,detail:item.detail) }
-                    }.padding(.top,4)
+                    // The grid above already names every feature; the explanations open on request.
+                    DisclosureGroup {
+                        VStack(alignment:.leading,spacing:16) {
+                            ForEach(Self.benefits,id:\.title) { item in benefit(item.symbol,color:item.color,title:item.title,detail:item.detail) }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,14)
+                    } label: { Text(AppText.text("各項功能說明")).font(.headline).foregroundStyle(Color.primary).frame(minHeight:44) }
+                        .accessibilityIdentifier("pro-benefit-details")
                     HStack(spacing:20) {
                         Button(AppText.text("恢復購買")) { Task { await purchases.restore() } }
                             .accessibilityIdentifier("pro-restore")
@@ -123,7 +138,7 @@ struct ProPurchaseView: View {
             }.background(Color(uiColor:.systemGroupedBackground))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.confirmationAction) {
-                    Button(AppText.text("完成")) { dismiss() }.accessibilityIdentifier("pro-close")
+                    Button { dismiss() } label: { BarGlyph(symbol: "xmark") }.accessibilityLabel(AppText.text("完成")).accessibilityIdentifier("pro-close")
                 } }
         }.task {
             await purchases.refreshAccess(); await purchases.loadProducts()
@@ -163,7 +178,7 @@ struct ProSettingsView: View {
                 Button { showingPurchase = true } label: {
                     HStack {
                         SettingsLabel(title: AppText.text(purchases.hasPro ? "Pro 已開通" : "查看 Pro 方案"), symbol: "star.fill", color: Brand.accent)
-                        Spacer(); Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Spacer(); Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
                     }
                 }.accessibilityIdentifier("pro-open-plans")
                 if purchases.hasPro {
@@ -171,7 +186,7 @@ struct ProSettingsView: View {
                         SettingsLabel(title: AppText.text("管理訂閱"), symbol: "creditcard.fill", color: .green)
                     }
                 }
-            } footer: { Text(AppText.text("免費版每天可試用 3 次即時列車或跟隨鏡頭；路線規劃、導航、官方到站與 3D 車輛仍可免費使用。")) }
+            } footer: { Text(AppText.text("免費版每天可試用 3 次即時列車或跟隨鏡頭；路線規劃、導航、官方到站與 3D 車輛仍可免費使用。")).sectionNote() }
             Section {
                 NavigationLink { SavedJourneysView(model:model) } label: {
                     SettingsLabel(title: AppText.text("常用行程"), symbol: "house.fill", color: .green)
@@ -193,7 +208,7 @@ struct ProSettingsView: View {
                 Section {
                     Toggle(isOn: $model.rideActivityOn) {
                         SettingsLabel(title: AppText.text("動態島與鎖定畫面"), symbol: "timer", color: .teal)
-                    }.accessibilityIdentifier("pro-ride-activity")
+                    }.accentSwitch().accessibilityIdentifier("pro-ride-activity")
                     HStack {
                         Text(model.liveActivityStatus).font(.caption).foregroundStyle(.secondary)
                             .accessibilityIdentifier("pro-live-activity-readiness")
@@ -206,7 +221,7 @@ struct ProSettingsView: View {
                     }
                     Toggle(isOn: Binding(get: { model.alightReminderOn }, set: { model.setAlightReminderPreference($0) })) {
                         SettingsLabel(title: AppText.text("下車提醒"), symbol: "bell.badge.fill", color: .red)
-                    }.accessibilityIdentifier("pro-alight-reminder")
+                    }.accentSwitch().accessibilityIdentifier("pro-alight-reminder")
                     HStack {
                         Text(model.alightReminderStatus).font(.caption).foregroundStyle(.secondary)
                             .accessibilityIdentifier("pro-alight-readiness")
@@ -218,7 +233,7 @@ struct ProSettingsView: View {
                         }
                     }
                 } header: { Text(AppText.text("導航")) } footer: {
-                    Text(AppText.text("導航期間在背景更新，結束後停止。小工具可從主畫面新增。"))
+                    Text(AppText.text("導航期間在背景更新，結束後停止。小工具可從主畫面新增。")).sectionNote()
                 }
             }
             Section {
@@ -238,6 +253,7 @@ struct SavedJourneysView: View {
     @ObservedObject private var purchases: ProPurchases
     @ObservedObject private var library: CommuteLibrary
     @State private var showingPurchase = false
+    @State private var deleting: SavedJourney?
     init(model: TransitAppModel) { self.model = model; purchases = model.purchases; library = model.commutes }
     var body: some View {
         List {
@@ -246,7 +262,7 @@ struct SavedJourneysView: View {
             }
             ForEach(library.journeys) { saved in
                 // Tapping a saved trip previews its route, with or without an active subscription.
-                Button { model.previewSavedJourney(saved); model.showSavedJourneyRequested = true } label: {
+                Button { Haptics.selection(); model.previewSavedJourney(saved); model.showSavedJourneyRequested = true } label: {
                     VStack(alignment:.leading,spacing:5) {
                         Label(saved.title,systemImage:saved.symbol).font(.headline)
                         Text((saved.origin?.localizedName ?? AppText.text("目前位置"))+" → "+saved.destination.localizedName)
@@ -254,7 +270,7 @@ struct SavedJourneysView: View {
                         if purchases.hasPro { Text(saved.preference.title).font(.caption).foregroundStyle(.secondary) }
                     }.padding(.vertical,4).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("saved-journey-"+saved.id.uuidString)
-            }.onDelete { indices in library.remove(Set(indices.map { library.journeys[$0].id })) }
+            }.onDelete { indices in deleting = indices.first.map { library.journeys[$0] } }
                 .onMove { library.move(from:$0,to:$1) }
             if !purchases.hasPro {
                 Button(AppText.text("查看 Pro 方案")) { showingPurchase = true }
@@ -262,6 +278,13 @@ struct SavedJourneysView: View {
             }
         }.navigationTitle(AppText.text("常用行程"))
             .toolbar { EditButton() }
+            // A swipe is easy to make by accident, and without Pro a deleted trip cannot be saved again.
+            .alert(AppText.text("刪除「%@」？", deleting?.title ?? ""), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { saved in
+                Button(AppText.text("刪除"), role: .destructive) { library.remove([saved.id]) }
+                Button(AppText.text("取消"), role: .cancel) {}
+            } message: { _ in
+                Text(purchases.hasPro ? AppText.text("刪除後無法復原。") : AppText.text("刪除後無法復原；重新儲存需要 Pro。"))
+            }
             .sheet(isPresented:$showingPurchase) { ProPurchaseView(purchases:purchases) }
     }
 }
@@ -311,7 +334,7 @@ struct TripPreferenceView: View {
     var body: some View {
         NavigationStack {
             List(RoutePreference.allCases) { choice in
-                Button { model.setTripPreference(choice); dismiss() } label: {
+                Button { Haptics.selection(); model.setTripPreference(choice); dismiss() } label: {
                     HStack { Text(choice.title); Spacer(); if choice == (model.tripPreference ?? model.commutes.preference) { Image(systemName:"checkmark") } }
                 }.accessibilityIdentifier("trip-preference-"+choice.rawValue)
             }.navigationTitle(AppText.text("路線偏好")).navigationBarTitleDisplayMode(.inline)
@@ -325,12 +348,12 @@ struct LiveTrainsChip: View {
     @Environment(\.liveSettings) private var live
     @ObservedObject var model: TransitAppModel
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
             let minutesLeft = model.liveTrainsUntil.map { Int(ceil(max(0, $0.timeIntervalSince(timeline.date)) / 60)) } ?? 0
             let active = minutesLeft > 0
             let trials = model.freeTrialsLeft
             Button {
-                if !active && trials > 0 { model.startLiveTrainTrial() } else if !active { model.showingProPlans = true }
+                if !active && trials > 0 { Haptics.selection(); model.startLiveTrainTrial() } else if !active { model.showingProPlans = true }
             } label: {
                 Label(active ? AppText.text("即時列車 · 剩 %@ 分", minutesLeft)
                              : trials > 0 ? AppText.text("顯示即時列車 · 今日剩 %@ 次", trials) : AppText.text("即時列車 · Pro"),
@@ -338,8 +361,10 @@ struct LiveTrainsChip: View {
                     .liveFont(.subheadline, weight: .semibold).monospacedDigit()
                     .padding(.horizontal, 14 * CGFloat(live.appearance.spacingScale)).frame(minHeight: 40)
                     .phoneGlass(in: Capsule())
-            }.buttonStyle(PhonePressStyle()).foregroundStyle(active ? Color.secondary : Color.primary)
-                .disabled(active)
+            }.buttonStyle(PhonePressStyle()).foregroundStyle(active ? MapChrome.secondaryText : Color.primary)
+                // Only a note while the trial runs. Not disabled, which would fade it into the map.
+                .allowsHitTesting(!active)
+                .accessibilityRemoveTraits(active ? .isButton : [])
                 .accessibilityIdentifier("live-trains-trial")
         }
     }
@@ -352,7 +377,7 @@ struct ProNoteBanner: View {
     var body: some View {
         if let note = model.proNote {
             HStack(spacing: 10) {
-                Image(systemName: "sparkles").foregroundStyle(Brand.accent)
+                Image(systemName: "sparkles").foregroundStyle(Brand.ink)
                 Text(note).liveFont(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button(AppText.text("了解 Pro")) { model.proNote = nil; model.showingProPlans = true }

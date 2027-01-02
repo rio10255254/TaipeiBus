@@ -7,13 +7,13 @@ final class CommuteHabitStore: ObservableObject {
     @Published var enabled: Bool {
         didSet {
             defaults.set(enabled, forKey: "commuteSuggestions.enabled")
-            if !enabled { clear(); reminders = false }
+            if !enabled { reminders = false; clear() }
         }
     }
     @Published private(set) var history = CommutePatterns()
     /// A notification about ten minutes before a weekday trip usually starts; needs `enabled`.
     @Published var reminders: Bool {
-        didSet { defaults.set(reminders, forKey: "commuteReminders.enabled") }
+        didSet { defaults.set(reminders, forKey: "commuteReminders.enabled"); scheduleReminders() }
     }
     private let defaults: UserDefaults
     private let key = "commuteSuggestions.history.v1"
@@ -34,12 +34,16 @@ final class CommuteHabitStore: ObservableObject {
         history = next
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: key) }
     }
-    func clear() { history = CommutePatterns(); defaults.removeObject(forKey: key) }
+    func clear() { history = CommutePatterns(); defaults.removeObject(forKey: key); scheduleReminders() }
 
+    /// The saved trips now, read whenever the reminders are set anew.
+    var savedJourneys: (() -> [SavedJourney])?
     private static let reminderIDs = (0..<10).map { "commute-reminder-\($0)" }
     /// Weekday notifications for the two most used trips, ten minutes before they usually start; tapping
-    /// one opens that trip's routes. Rescheduled when the app opens, so they follow the habit.
-    func scheduleReminders(_ journeys: [SavedJourney], now: Date = Date()) {
+    /// one opens that trip's routes. Set anew when the app opens or is left, so they follow the habit, and at
+    /// once when they are switched off or the record is cleared.
+    func scheduleReminders(now: Date = Date()) {
+        guard let journeys = savedJourneys?() else { return }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: Self.reminderIDs)
         guard enabled, reminders else { return }
@@ -70,22 +74,38 @@ final class CommuteHabitStore: ObservableObject {
 
 struct CommuteHabitSettings: View {
     @ObservedObject var habits: CommuteHabitStore
+    @Environment(\.scenePhase) private var scenePhase
+    /// iOS does not let the app show notifications: the switch alone would promise one that never comes.
+    @State private var blocked = false
+    private func check(asking: Bool = false) async {
+        let center = UNUserNotificationCenter.current()
+        if asking { _ = try? await center.requestAuthorization(options: [.alert, .sound]) }
+        blocked = await center.notificationSettings().authorizationStatus == .denied
+    }
     var body: some View {
         Section {
-            Toggle(AppText.text("依通勤習慣提示常用行程"), isOn: $habits.enabled)
+            Toggle(AppText.text("依通勤習慣提示常用行程"), isOn: $habits.enabled).accentSwitch()
                 .accessibilityIdentifier("commute-suggestions-toggle")
             if habits.enabled {
-                Toggle(AppText.text("平日出發前通知我"), isOn: $habits.reminders)
+                Toggle(AppText.text("平日出發前通知我"), isOn: $habits.reminders).accentSwitch()
                     .accessibilityIdentifier("commute-reminders-toggle")
                     .onChange(of: habits.reminders) { _, on in
                         guard on else { return }
-                        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+                        Task { await check(asking: true) }
                     }
+                    .task(id: scenePhase) { await check() }
+                if habits.reminders, blocked {
+                    Button {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        Label(AppText.text("通知未開啟，到設定開啟"), systemImage: "bell.slash").foregroundStyle(MapChrome.caution)
+                    }.accessibilityIdentifier("commute-reminders-blocked")
+                }
             }
             Button(AppText.text("清除通勤提示紀錄"), role: .destructive) { habits.clear() }
                 .disabled(habits.history.events.isEmpty).accessibilityIdentifier("commute-suggestions-clear")
         } header: { Text(AppText.text("通勤提示")) }
-        footer: { Text(AppText.text("開啟後只在手機記錄已儲存行程的開始時間，最多保留 42 天。相近時段至少使用三天才提示；關閉即清除紀錄，不影響已儲存的行程。")) }
+        footer: { Text(AppText.text("開啟後只在手機記錄已儲存行程的開始時間，最多保留 42 天。相近時段至少使用三天才提示；關閉即清除紀錄，不影響已儲存的行程。")).sectionNote() }
     }
 }
 
@@ -95,7 +115,7 @@ struct CommuteHabitSuggestions: View {
     let choose: (SavedJourney) -> Void
     var body: some View {
         if habits.enabled {
-            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            TimelineView(.together(60)) { timeline in
                 let ids = habits.history.suggestions(available: Set(library.journeys.map(\.id)), at: timeline.date)
                 if !ids.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {

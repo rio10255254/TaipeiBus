@@ -154,13 +154,23 @@ public struct RouteLine: Sendable {
         abs((a - b + 540).truncatingRemainder(dividingBy: 360) - 180)
     }
 
+    /// The match, if it was made on this very shape. A place kept from an earlier update may belong to
+    /// the shape the route had before its data was refreshed, where the same segment is elsewhere.
+    public func own(_ match: LineMatch) -> LineMatch? {
+        guard match.segment >= 0, match.segment + 1 < coordinates.count else { return nil }
+        let start = cumulative[match.segment], span = cumulative[match.segment + 1] - start
+        guard match.along >= start - 0.5, match.along <= start + span + 0.5 else { return nil }
+        let fraction = span > 0 ? max(0, min(1, (match.along - start) / span)) : 0
+        let expected = coordinates[match.segment].interpolate(to: coordinates[match.segment + 1], fraction: fraction)
+        return expected.distance(to: match.coordinate) <= 1 ? match : nil
+    }
+
     public func slice(from: LineMatch, to: LineMatch) -> [Coordinate] {
         let reversed = from.along > to.along
         let start = reversed ? to : from, end = reversed ? from : to
         var points = [start.coordinate]
-        if start.segment < end.segment {
-            for i in (start.segment + 1)...end.segment { points.append(coordinates[i]) }
-        }
+        let first = max(0, start.segment + 1), last = min(end.segment, coordinates.count - 1)
+        if first <= last { points.append(contentsOf: coordinates[first...last]) }
         points.append(end.coordinate)
         return reversed ? points.reversed().map { $0 } : points
     }

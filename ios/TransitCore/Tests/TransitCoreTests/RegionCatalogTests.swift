@@ -33,11 +33,46 @@ final class RegionCatalogTests: XCTestCase {
         for (latitude, longitude) in served {
             XCTAssertTrue(Coordinate(latitude: latitude, longitude: longitude).isInServiceArea, "\(latitude), \(longitude)")
         }
-        // Keelung's centre and Yilan wait for their own sources; nonsense coordinates are never served.
-        for (latitude, longitude) in [(25.1318, 121.7397), (24.8590, 121.8230), (24.5, 121.5), (Double.nan, 121.5), (25.0, Double.infinity)] {
+        // Taoyuan and Keelung belong to the same living circle: one trip may cross all four, with their own timetables.
+        for (latitude, longitude, city) in [(25.1318, 121.7397, "kel"), (24.9537, 121.2256, "tyn"), (24.8846, 121.2880, "tyn"), (24.9130, 121.1460, "tyn")] {
+            let point = Coordinate(latitude: latitude, longitude: longitude)
+            XCTAssertEqual(RegionCatalog.shared.sharedRegion(point, .taipei)?.id, "taipei", city)
+            XCTAssertEqual(RegionCatalog.shared.timetables(around: [point]).map(\.id), [city, "thba"])
+        }
+        XCTAssertEqual(RegionCatalog.shared.region(at: Coordinate(latitude: 24.8590, longitude: 121.8230))?.id, "yilan")
+        // The high mountains have no buses to plan with; nonsense coordinates are never served.
+        for (latitude, longitude) in [(23.8, 121.2), (Double.nan, 121.5), (25.0, Double.infinity)] {
             XCTAssertFalse(Coordinate(latitude: latitude, longitude: longitude).isInServiceArea, "\(latitude), \(longitude)")
         }
         XCTAssertEqual(Coordinate.serviceCenter, Coordinate.taipei)
+    }
+    func testEveryCityHasItsOwnRegion() {
+        let kaohsiung = Coordinate(latitude: 22.6397, longitude: 120.3022), taichung = Coordinate(latitude: 24.1370, longitude: 120.6869)
+        XCTAssertEqual(RegionCatalog.shared.region(at: kaohsiung)?.id, "kaohsiung")
+        XCTAssertEqual(RegionCatalog.shared.region(at: taichung)?.id, "taichung")
+        XCTAssertNil(RegionCatalog.shared.sharedRegion(kaohsiung, taichung), "local transit never joins two cities")
+        let hualien = Coordinate(latitude: 23.9930, longitude: 121.6010)
+        XCTAssertTrue(hualien.isInTaiwan); XCTAssertEqual(RegionCatalog.shared.region(at: hualien)?.id, "hualien")
+        for (latitude, longitude, id) in [(24.8016, 120.9716, "hsinchu"), (24.5703, 120.8223, "hsinchu"), (24.0817, 120.5385, "taichung"), (23.9100, 120.6850, "taichung"),
+                                          (23.7117, 120.5410, "tainan"), (23.4793, 120.4410, "tainan"), (22.9971, 120.2126, "tainan"), (22.6692, 120.4860, "kaohsiung"),
+                                          (22.0010, 120.7450, "kaohsiung"), (24.7546, 121.7581, "yilan"), (22.7937, 121.1230, "hualien")] {
+            XCTAssertEqual(RegionCatalog.shared.region(at: Coordinate(latitude: latitude, longitude: longitude))?.id, id, "\(latitude), \(longitude)")
+        }
+        for (latitude, longitude) in [(23.57, 119.57), (24.44, 118.32), (26.15, 119.95), (22.67, 121.50), (22.3, 114.2)] {
+            XCTAssertFalse(Coordinate(latitude: latitude, longitude: longitude).isInTaiwan, "\(latitude), \(longitude)")
+        }
+    }
+    func testTheCoachesBetweenRegionsAreReadOnlyForATripFromOneToAnother() {
+        let catalog = RegionCatalog.shared, yilan = Coordinate(latitude: 24.7546, longitude: 121.7581), taichung = Coordinate(latitude: 24.1370, longitude: 120.6869)
+        XCTAssertEqual(catalog.between.map(\.id), ["thbx"])
+        XCTAssertFalse(catalog.timetables(around: [.taipei, yilan]).contains { $0.id == "thbx" }, "The map does not ask for them")
+        XCTAssertEqual(catalog.timetables(from: .taipei, to: yilan).map(\.id), ["ila", "thbx"])
+        XCTAssertFalse(catalog.timetables(from: taichung, to: taichung).contains { $0.id == "thbx" })
+        XCTAssertTrue(catalog.joinsByBus(.taipei, taichung)); XCTAssertTrue(catalog.joinsByBus(taichung, taichung))
+        XCTAssertFalse(catalog.joinsByBus(.taipei, Coordinate(latitude: 23.8, longitude: 121.2)))
+        let ids = catalog.timetables.map(\.id); XCTAssertEqual(Set(ids).count, ids.count)
+        let prefixes = catalog.timetables.map(\.idPrefix); XCTAssertEqual(Set(prefixes).count, prefixes.count)
+        for a in prefixes { XCTAssertFalse(prefixes.contains { $0 != a && $0.hasPrefix(a) }, a) }
     }
     func testRegionsAreAUnionOfBoxesAndKnowTheirSources() throws {
         let value = try catalog(#"""

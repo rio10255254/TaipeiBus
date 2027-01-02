@@ -81,7 +81,7 @@ final class JourneyAssistantSession: ObservableObject {
     var unavailable: String? { OnDeviceJourneyAssistant.plannerUnavailableReason() }
     var currentPlace: TravelPlace? {
         model.location.usableCoordinate.flatMap { point in
-            point.isInServiceArea ? TravelPlace(name: AppText.text("目前位置"), address: "", coordinate: point) : nil
+            point.isInTaiwan ? TravelPlace(name: AppText.text("目前位置"), address: "", coordinate: point) : nil
         }
     }
     /// A metro station named exactly as said, first: 「淡水」 is the station, which Apple Maps' points of
@@ -92,10 +92,10 @@ final class JourneyAssistantSession: ObservableObject {
         if key.hasSuffix("站"), key.count > 2 { key.removeLast() }
         guard key.count >= 2 else { return [] }
         let found = metadata.stationSearch.stations(named: key)
-            .sorted { ($0.mode == .metro ? 0 : 1, $0.id) < ($1.mode == .metro ? 0 : 1, $1.id) }
+            .sorted { ($0.mode.isMetro ? 0 : $0.mode.isTrain ? 1 : 2, $0.id) < ($1.mode.isMetro ? 0 : $1.mode.isTrain ? 1 : 2, $1.id) }
         guard let first = found.first else { return [] }
         // Named as the station is, so it is the exact match that needs no further choosing.
-        return [TravelPlace(name: first.name, address: first.mode == .metro ? AppText.text("捷運站") : first.address,
+        return [TravelPlace(name: first.name, address: first.mode.isMetro ? AppText.text("捷運站") : first.mode.isTrain ? AppText.text(first.address) : first.address,
                             coordinate: first.coordinate, isTransitPlace: true, englishName: first.englishName.isEmpty ? nil : first.englishName)]
     }
     /// Search results with the station of that name in front, once.
@@ -182,9 +182,12 @@ final class JourneyAssistantSession: ObservableObject {
                 }
                 // What the phone heard stays on screen while the server writes it down.
                 self.busy = true; self.source = heard; self.startedAt = Date(); self.activity = AppText.text("正在辨識你說的話…")
-                Task { @MainActor in
+                // Kept as the work under way, so 「取消」 also stops what comes back late.
+                self.operation?.cancel()
+                self.operation = Task { @MainActor in
                     let words = try? await CloudSpeech.transcribe(sound, language: .current, vocabulary: Array(hints.prefix(60)),
                                                                   timeout: cloudOnly ? 8 : 5)
+                    guard !Task.isCancelled else { return }
                     self.busy = false
                     if let words { return deliver(words, Array(([heard] + others).filter { $0 != words }.prefix(4))) }
                     guard !cloudOnly else {
@@ -249,7 +252,7 @@ final class JourneyAssistantSession: ObservableObject {
         func place(_ words: String, near: Coordinate?) async -> TravelPlace? {
             search.setRules(vocabulary: model.vocabulary, settings: model.liveSettings.search, revision: model.liveSettings.revision)
             search.setContext(near)
-            let found = ((try? await search.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInServiceArea }
+            let found = ((try? await search.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInTaiwan }
             return Self.withStations(found, words: words, metadata: model.metadata).first { Self.matches($0, words) }
         }
         busy = true; activity = AppText.text("正在搜尋地點…")
@@ -475,7 +478,7 @@ final class JourneyAssistantSession: ObservableObject {
         fixSearching = true
         Task { @MainActor in
             let found = Self.withStations((try? await search.find(text: text)) ?? [], words: text, metadata: model.metadata)
-            fixResults = Array(found.filter { $0.coordinate.isInServiceArea }.prefix(6))
+            fixResults = Array(found.filter { $0.coordinate.isInTaiwan }.prefix(6))
             fixSearching = false
             message = fixResults.isEmpty ? AppText.text("找不到服務範圍內的地點，請換個關鍵字。") : nil
         }
@@ -656,12 +659,12 @@ final class JourneyAssistantSession: ObservableObject {
                 if let place = trip.stops[index].place { near = place.coordinate; continue }
                 let words = trip.stops[index].name
                 finder.setContext(near)
-                var found = ((try? await finder.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInServiceArea }
+                var found = ((try? await finder.find(text: words, queryLimit: 3)) ?? []).filter { $0.coordinate.isInTaiwan }
                 var place = found.first(where: { Self.matches($0, words) })
                 if place == nil, OnlineJourneyReader.enabled {
                     let queries = await OnlineJourneyReader.rewrite(words, sentence: sentence, pro: pro)
                     for query in queries where !Task.isCancelled {
-                        let more = ((try? await finder.find(text: query, queryLimit: 3)) ?? []).filter { $0.coordinate.isInServiceArea }
+                        let more = ((try? await finder.find(text: query, queryLimit: 3)) ?? []).filter { $0.coordinate.isInTaiwan }
                         found = more + found
                         place = more.first(where: { Self.matches($0, query) })
                         if place != nil { break }
@@ -709,6 +712,15 @@ final class JourneyAssistantSession: ObservableObject {
     }
 }
 
+/// Beside the words being heard. Nothing else moves there: the ring of a bus about to arrive says it is live.
+struct ListeningMark: View {
+    var body: some View {
+        Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
+            .frame(width: 28, height: 28).background(Color.accentFill, in: Circle())
+            .attentionPulse(true, color: .accentFill)
+            .accessibilityHidden(true)
+    }
+}
 /// Shown where the sentence was given while it is heard or understood, so nothing jumps in front.
 struct AssistantInlineStatus: View {
     @ObservedObject var session: JourneyAssistantSession
@@ -729,7 +741,7 @@ struct AssistantInlineStatus: View {
             .accessibilityIdentifier("ai-inline-preparing")
         } else if speech.listening, !session.presented {
             HStack(spacing: 12) {
-                Image(systemName: "waveform").foregroundStyle(.tint).symbolEffect(.variableColor.iterative)
+                ListeningMark()
                 Text(speech.transcript.isEmpty ? AppText.text("請說出要去哪裡…") : speech.transcript)
                     .font(.subheadline).lineLimit(3)
                 Spacer(minLength: 0)
@@ -752,8 +764,8 @@ struct AssistantInlineStatus: View {
             }
             .padding(12).background(Color(uiColor: .tertiarySystemFill), in: MapChrome.shape(.row))
             .accessibilityElement(children: .contain).accessibilityIdentifier("ai-inline-progress")
-        } else if let issue = speech.problem, !session.presented {
-            Text(issue).font(.footnote).foregroundStyle(.secondary)
+        } else if let issue = speech.problem ?? (session.forVoice || session.voiceActive ? nil : session.message), !session.presented {
+            Text(issue).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("ai-inline-problem")
         }
     }
 }
@@ -832,13 +844,13 @@ struct AIJourneyAssistantView: View {
                     .foregroundStyle(.secondary).accessibilityIdentifier("ai-listening")
             }
             if let issue = speech.problem { Text(issue).font(.footnote).foregroundStyle(.secondary) }
-            Button(AppText.text("理解並規劃")) { session.run(session.input) }
+            Button(AppText.text("規劃路線")) { session.run(session.input) }
                 .disabled(session.busy || trimmed.isEmpty || trimmed.count > 600)
                 .accessibilityIdentifier("ai-extract")
         } footer: {
             Text(OnlineJourneyReader.enabled
-                 ? AppText.text("說或打一句話就會直接規劃；沒說的就從目前位置、現在出發。手機先理解，需要時由線上 AI（Claude）協助；地點與路線由 Apple 地圖處理。")
-                 : AppText.text("說或打一句話就會直接規劃；沒說的就從目前位置、現在出發。文字只在手機上理解，地點與路線由 Apple 地圖處理。"))
+                 ? AppText.text("沒說出發地和時間，就從目前位置、現在出發。需要時由線上 AI（Claude）協助理解。")
+                 : AppText.text("沒說出發地和時間，就從目前位置、現在出發。文字只在手機上理解。")).sectionNote()
         }
     }
 
@@ -865,6 +877,7 @@ struct AIJourneyAssistantView: View {
                     Text(AppText.text("%@ 秒", "\(max(0, Int(timeline.date.timeIntervalSince(session.startedAt))))"))
                         .monospacedDigit().foregroundStyle(.secondary)
                 }
+                Button(AppText.text("取消")) { session.cancel() }.buttonStyle(.borderless).accessibilityIdentifier("ai-cancel")
             }.accessibilityIdentifier("ai-progress")
         }
     }
@@ -884,7 +897,10 @@ struct AIJourneyAssistantView: View {
             switch problem {
             case .location:
                 Text(AppText.text("需要目前位置才能從這裡出發。")).font(.headline)
-                Button(AppText.text("開啟定位")) { location.request() }
+                Button(location.permissionDenied ? AppText.text("開啟定位設定") : AppText.text("開啟定位")) {
+                    if location.permissionDenied, let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    else { location.request() }
+                }
                 Text(AppText.text("或輸入出發地：")).font(.footnote).foregroundStyle(.secondary)
             case .unsavedDestination(let word), .unsavedOrigin(let word):
                 Text(AppText.text("還沒有儲存「%@」，輸入它的地址或附近地點：", word)).font(.headline)
@@ -906,7 +922,7 @@ struct AIJourneyAssistantView: View {
                 }.accessibilityIdentifier("ai-fix-\(place.name)")
             }
             if problem.unsaved, hasPro {
-                Toggle(AppText.text("同時儲存為「%@」", problem.keyword), isOn: $session.saveFix)
+                Toggle(AppText.text("同時儲存為「%@」", problem.keyword), isOn: $session.saveFix).accentSwitch()
             }
         }
     }
@@ -919,6 +935,7 @@ struct TripConditionsBar: View {
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     @ObservedObject var session: JourneyAssistantSession
+    let changePreference: () -> Void
     @State private var choosingTime = false
     @State private var arriving = false
     @State private var chosen = Date()
@@ -950,10 +967,11 @@ struct TripConditionsBar: View {
         case .any: AppText.text("推薦路線")
         case .cycling: AppText.text("騎 YouBike 優先")
         case .walking: AppText.text("步行優先")
+        case .taxi: AppText.text("計程車優先")
         }
     }
     private func symbol(_ mode: AssistantTravelMode) -> String {
-        switch mode { case .any: "tram.fill"; case .cycling: "bicycle"; case .walking: "figure.walk" }
+        switch mode { case .any: "tram.fill"; case .cycling: "bicycle"; case .walking: "figure.walk"; case .taxi: "car.fill" }
     }
     private var timeTitle: String {
         if let deadline = planner.arrivalDeadline {
@@ -983,6 +1001,11 @@ struct TripConditionsBar: View {
             ChipFlow(spacing: Metrics.tight) {
                 timeMenu
                 modeMenu(trip?.mode ?? planner.preferredMode)
+                // A preference of the rider's own bends every route below, so it is named among what they follow.
+                if model.activeRoutePreference != .balanced {
+                    Button(action: changePreference) { chip(model.activeRoutePreference.title, "slider.horizontal.3") }
+                        .buttonStyle(.plain).accessibilityIdentifier("journey-active-preference")
+                }
                 if let trip, !trip.alternatives.isEmpty { placeMenu(trip) }
                 if let trip { constraintChips(trip) }
                 if OnlineJourneyReader.enabled, planner.options.count >= 2, !planner.planning { compareChip(trip) }
@@ -996,8 +1019,8 @@ struct TripConditionsBar: View {
                         if let credit = comparison.credit { ModelCredit(text: AppText.text("由 %@ 產生", credit)) }
                     }
                     Spacer(minLength: 0)
-                    Button { self.comparison = nil } label: { Image(systemName: "xmark").font(.caption) }
-                        .foregroundStyle(.secondary).accessibilityLabel(AppText.text("關閉"))
+                    Button { self.comparison = nil } label: { CloseGlyph() }
+                        .buttonStyle(.plain).accessibilityLabel(AppText.text("關閉"))
                 }
                 .padding(Metrics.gap).background(Color.accentColor.opacity(0.08), in: MapChrome.shape(.row))
                 .accessibilityIdentifier("journey-comparison")
@@ -1011,6 +1034,9 @@ struct TripConditionsBar: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(trip == nil ? "journey-conditions" : "assistant-trip")
+        .smoothChanges(comparison?.text)
+        .smoothChanges(comparing)
+        .smoothChanges(editing)
         .sheet(isPresented: $choosingTime) { timeSheet }
         // A comparison belongs to the routes it compared.
         .onChange(of: planner.options.map(\.id)) { _, _ in comparison = nil }
@@ -1032,14 +1058,14 @@ struct TripConditionsBar: View {
                         HStack(spacing: 6) {
                             Text("\(index + 1)").font(.caption.weight(.bold)).monospacedDigit()
                                 .frame(width: 22, height: 22)
-                                .background(Circle().fill(current ? Color.white : Color.accentColor))
+                                .background(Circle().fill(current ? Color.white : Color.accentFill))
                                 .foregroundStyle(current ? Color.accentColor : Color.white)
                             Text(stop.place?.localizedName ?? stop.name).font(.subheadline.weight(current ? .semibold : .regular)).lineLimit(1)
                             if stop.place == nil { Image(systemName: "questionmark.circle").font(.caption).foregroundStyle(.secondary) }
                         }
                         .padding(.leading, 6).padding(.trailing, 12).frame(minHeight: Metrics.chip)
                         .foregroundStyle(current ? Color.white : Color.primary)
-                        .background(current ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: Capsule())
+                        .background(current ? AnyShapeStyle(Color.accentFill) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -1064,12 +1090,13 @@ struct TripConditionsBar: View {
             Menu {
                 Button(AppText.text("用說的修改"), systemImage: "mic") { session.listen(refining: true) }
                     .accessibilityIdentifier("assistant-trip-respeak")
-                Button(AppText.text("重新說一次"), systemImage: "arrow.counterclockwise") { session.listen() }
+                Button(AppText.text("再說一次"), systemImage: "arrow.counterclockwise") { session.listen() }
+                    .accessibilityIdentifier("assistant-trip-again")
                 Button(AppText.text("改回一般路線"), systemImage: "xmark") { model.forgetAssistantTrip() }
                     .accessibilityIdentifier("assistant-trip-dismiss")
             } label: {
                 Image(systemName: "ellipsis.circle").frame(width: 36, height: 36)
-            }.accessibilityLabel(AppText.text("更多"))
+            }.accessibilityLabel(AppText.text("更多")).accessibilityIdentifier("assistant-trip-menu")
         }
         .padding(.leading, Metrics.inset)
     }
@@ -1088,7 +1115,7 @@ struct TripConditionsBar: View {
 
     private func modeMenu(_ current: AssistantTravelMode) -> some View {
         Menu {
-            ForEach([AssistantTravelMode.any, .cycling, .walking], id: \.self) { mode in
+            ForEach(AssistantTravelMode.allCases, id: \.self) { mode in
                 Button { model.setTravelMode(mode) } label: {
                     if current == mode { Label(title(mode), systemImage: "checkmark") } else { Text(title(mode)) }
                 }
@@ -1142,6 +1169,7 @@ struct TripConditionsBar: View {
             Task { @MainActor in
                 let result = await OnlineJourneyReader.compare(summaries, request: request, pro: pro)
                 comparison = (text: result?.text ?? AppText.text("暫時無法比較，請直接看下方路線。"), credit: result?.credit)
+                if result != nil { Haptics.success() } else { Haptics.warning() }
                 comparing = false
             }
         } label: {
@@ -1154,12 +1182,12 @@ struct TripConditionsBar: View {
     private func routeSummaries() -> [String] {
         planner.options.prefix(4).enumerated().compactMap { index, option in
             guard let timing = model.journeyDuration(option, at: Date()) else { return nil }
-            let name = option.walkingOnly ? AppText.text("全程步行") : option.bikeOnly ? AppText.text("全程 YouBike")
+            let name = option.walkingOnly ? AppText.text("全程步行") : option.taxiOnly ? AppText.text("全程計程車") : option.bikeOnly ? AppText.text("全程 YouBike")
                 : option.rides.map(\.route.localizedName).joined(separator: "→")
-            let label = planner.optionLabels[option.id].map { "（\($0)）" } ?? ""
-            let walk = Int(max(0, timing.walkingSeconds - timing.cyclingSeconds) / 60)
+            let label = planner.shownLabel(option).map { "（\($0)）" } ?? ""
+            let walk = Int(timing.onFootSeconds / 60)
             // Unknown waits (no timetable at that hour) are said as unknown, never as minutes.
-            let total = timing.unknownWaits > 0 ? "總時間不明（候車時間無法確認，可能沒有班次）" : "共 \(Int(timing.totalSeconds / 60)) 分，候車 \(Int(timing.waitingSeconds / 60)) 分，\(timing.expectedArrivalLabel)"
+            let total = timing.unknownWaits > 0 ? "總時間不明（候車時間無法確認，可能沒有班次）" : "共 \(Int(timing.tripSeconds / 60)) 分，候車 \(Int(max(0, timing.heldSeconds + timing.waitingSeconds - timing.idleSeconds) / 60)) 分，\(timing.idleSeconds > 600 ? timing.clockLabel(after: timing.idleSeconds) + " 出發，" : "")\(timing.expectedArrivalLabel)"
             return "\(name)\(label)：\(total)，走路 \(walk) 分，轉乘 \(max(0, option.rides.count - 1)) 次"
         }
     }
@@ -1195,14 +1223,22 @@ struct TripConditionsBar: View {
             trip != nil ? planner.wholeTripBikeIssue().map { AppText.text("沒有全程 YouBike 路線：%@", $0) } : nil,
         ].compactMap { $0 }
         if !warnings.isEmpty {
-            Text(warnings.joined(separator: "\n")).font(.caption).foregroundStyle(.orange)
+            Text(warnings.joined(separator: "\n")).font(.caption).foregroundStyle(MapChrome.caution)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("assistant-trip-bike-issue")
+        }
+        // A taxi may lead at night: what runs, and when, is said of the first trip by transit.
+        let taxiLeads = planner.options.first?.taxiOnly == true
+        let leading = (planner.options.first { !$0.taxiOnly } ?? planner.options.first).flatMap { planner.duration($0, at: Date()) }
+        if planner.morningOnly {
+            Text(taxiLeads ? AppText.text("捷運與公車已收班，早上的班次列在計程車下面。") : AppText.text("捷運與公車已收班，先列出早上的班次。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("journey-morning-note")
         }
         if let departure = planner.scheduledDeparture {
             // Between about 1:00 and 5:00 almost nothing runs; say so instead of leaving 待確認 unexplained.
-            if (1..<5).contains(AssistantJourneyRequest.calendar.component(.hour, from: departure)) {
+            if (1..<5).contains(AssistantJourneyRequest.calendar.component(.hour, from: departure)), leading.map({ $0.unknownWaits > 0 }) ?? true {
                 Text(AppText.text("這個時段公車與捷運大多已停駛，時間無法確認；可以改晚一點出發。"))
-                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(MapChrome.caution).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("journey-night-note")
             }
             Text(AppText.text("依當天班表與班距估算，不含即時車況；時間到了再開始導航。"))
@@ -1221,6 +1257,8 @@ struct TripConditionsBar: View {
             DatePicker(arriving ? AppText.text("抵達時間") : AppText.text("出發時間"), selection: $chosen,
                        in: Date()...Date().addingTimeInterval(30 * 86_400))
                 .datePickerStyle(.graphical).padding()
+                // Trips run on Taiwan's clock, as the chip says, wherever the phone is.
+                .environment(\.timeZone, AssistantJourneyRequest.calendar.timeZone)
                 .navigationTitle(arriving ? AppText.text("抵達時間") : AppText.text("出發時間")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(AppText.text("取消")) { choosingTime = false } }
@@ -1268,10 +1306,15 @@ struct ChipFlow: Layout {
     /// Measuring and placing share one line-breaking pass, so they can never disagree. They did:
     /// the measured width came back as the placing width and a rounding difference wrapped the
     /// last chip onto a line nobody had made room for, over the route card.
+    /// A text wider than the whole row wraps inside it instead of being cut off.
+    private func fitted(_ view: LayoutSubview, width: CGFloat) -> CGSize {
+        let natural = view.sizeThatFits(.unspecified)
+        return natural.width <= width + 0.5 ? natural : view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
     private func rows(_ subviews: Subviews, width: CGFloat) -> (origins: [CGPoint], size: CGSize) {
         var origins: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = fitted(view, width: width)
             if x > 0, x + size.width > width + 0.5 { x = 0; y += line + spacing; line = 0 }
             origins.append(CGPoint(x: x, y: y))
             x += size.width + spacing; line = max(line, size.height); widest = max(widest, x - spacing)
@@ -1286,7 +1329,7 @@ struct ChipFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let laid = rows(subviews, width: proposal.width ?? bounds.width)
         for (view, origin) in zip(subviews, laid.origins) {
-            let size = view.sizeThatFits(.unspecified)
+            let size = fitted(view, width: bounds.width)
             view.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
                        proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
         }
@@ -1373,1044 +1416,6 @@ extension JourneyAssistantSession {
         case .understanding: activity
         case .consent: AIConsent.message
         case .done, .problem: ""
-        }
-    }
-}
-
-/// Shows the voice screen over whatever presents it. It appears without the sliding sheet
-/// animation and fades and scales in by itself, so the tap is answered at once.
-struct VoiceAssistantPresenter: ViewModifier {
-    @ObservedObject var session: JourneyAssistantSession
-    var enabled = true
-    func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: Binding(
-            get: { enabled && session.voiceActive && session.voiceStyle == .fullScreen },
-            set: { if !$0, session.voiceActive { session.dismissVoice() } })) {
-            VoiceAssistantView(session: session).presentationBackground(.clear)
-        }
-    }
-}
-
-/// The home mic: the voice screen opens over the map, and the route panel follows once there is
-/// something to show there — routes, a question, or the typing sheet.
-struct HomeVoiceHost: ViewModifier {
-    @ObservedObject var session: JourneyAssistantSession
-    let enabled: Bool
-    let openPanel: (_ forSheet: Bool) -> Void
-    @State private var plannedAtStart = 0
-    func body(content: Content) -> some View {
-        content
-            .modifier(VoiceAssistantPresenter(session: session, enabled: enabled))
-            .onChange(of: session.voiceActive) { _, active in
-                if active { plannedAtStart = session.plannedCount; return }
-                guard enabled, session.plannedCount != plannedAtStart else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { openPanel(false) }
-            }
-            .onChange(of: session.presented) { _, presented in
-                guard presented, enabled else { return }
-                session.presented = false
-                session.reopenSheetInPanel = true
-                openPanel(true)
-            }
-    }
-}
-
-/// One full screen for speaking a trip: it asks for the microphone in its own words, moves with
-/// the voice, shows the words as they are heard and a countdown before it stops by itself,
-/// shimmers while the sentence is understood, asks about online understanding in place, and
-/// ends with a check mark as the routes appear.
-struct VoiceAssistantView: View {
-    @ObservedObject var session: JourneyAssistantSession
-    @ObservedObject private var speech: SpeechInput
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openURL) private var openURL
-    @State private var shown = false
-    init(session: JourneyAssistantSession) { self.session = session; speech = session.speech }
-    private var phase: VoicePhase { session.voicePhase }
-    private var mood: VoiceOrb.Mood { session.voiceMood }
-    private var statusText: String { session.voiceStatus }
-    private var title: String { session.voiceTitle }
-    private var detail: String { session.voiceDetail }
-
-    var body: some View {
-        ZStack {
-            backdrop
-            VStack(spacing: 0) {
-                topBar
-                Spacer(minLength: 8)
-                VoiceOrb(mood: mood, level: speech.meter, reduceMotion: reduceMotion)
-                    .frame(width: 250, height: 250)
-                    .scaleEffect(shown ? 1 : 0.55)
-                    .contentShape(Circle())
-                    .onTapGesture(perform: orbTapped)
-                    .accessibilityHidden(true)
-                message
-                    .padding(.top, 20)
-                    .frame(maxWidth: .infinity, minHeight: 170, alignment: .top)
-                Spacer(minLength: 8)
-                controls.padding(.bottom, 10)
-            }
-            .padding(.horizontal, 24)
-            .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 24)
-        }
-        .onAppear { reveal(true) }
-        .onChange(of: session.voiceClosing) { _, closing in reveal(!closing) }
-        .onChange(of: phase) { old, new in feedback(from: old, to: new) }
-        .onChange(of: speech.transcript.isEmpty) { _, empty in
-            if !empty { Haptics.selection() }   // the first words were heard
-        }
-        .onChange(of: scenePhase) { _, value in
-            // Back from Settings with both permissions on: start listening right away.
-            if value == .active, phase == .blocked, SpeechInput.permission == .granted { session.listen() }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("voice-assistant")
-    }
-
-    private func reveal(_ visible: Bool) {
-        let animation: Animation = reduceMotion ? .easeOut(duration: 0.2)
-            : visible ? .spring(response: 0.5, dampingFraction: 0.82) : .easeIn(duration: 0.24)
-        withAnimation(animation) { shown = visible }
-    }
-
-    // MARK: Pieces
-
-    private var tint: Color {
-        switch mood {
-        case .calm, .listening: Color(red: 0.36, green: 0.42, blue: 1)
-        case .thinking: Color(red: 0.55, green: 0.36, blue: 1)
-        case .done: Color(red: 0.2, green: 0.78, blue: 0.5)
-        case .warning: Color(red: 1, green: 0.55, blue: 0.2)
-        }
-    }
-    private var backdrop: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Color(uiColor: .systemBackground).opacity(0.45)
-            RadialGradient(colors: [tint.opacity(0.32), tint.opacity(0)], center: UnitPoint(x: 0.5, y: 0.36),
-                           startRadius: 10, endRadius: 420)
-                .animation(.easeInOut(duration: 0.6), value: mood)
-        }
-        .ignoresSafeArea()
-        .opacity(shown ? 1 : 0)
-    }
-
-    private var topBar: some View {
-        ZStack {
-            HStack(spacing: 8) {
-                statusIcon
-                Text(statusText).font(.footnote.weight(.semibold)).contentTransition(.opacity)
-            }
-            .padding(.horizontal, 14).frame(height: 34)
-            .background(.thinMaterial, in: Capsule())
-            .animation(.snappy, value: phase)
-            .accessibilityIdentifier("voice-status")
-            HStack {
-                Spacer()
-                Button { session.dismissVoice() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold))
-                        .frame(width: 40, height: 40).background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(VoicePressStyle()).foregroundStyle(.primary)
-                .accessibilityLabel(AppText.text("關閉")).accessibilityIdentifier("voice-close")
-            }
-        }
-        .padding(.top, 8)
-    }
-    @ViewBuilder private var statusIcon: some View {
-        switch phase {
-        case .listening: LiveDot(reduceMotion: reduceMotion)
-        case .preparing, .understanding: ProgressView().controlSize(.mini)
-        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .blocked, .problem: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-        case .permission: Image(systemName: "mic.fill").foregroundStyle(.tint)
-        case .consent: Image(systemName: "sparkles").foregroundStyle(.tint)
-        }
-    }
-
-    private var message: some View {
-        VStack(spacing: 10) {
-            Text(title)
-                .font(phase == .listening && !speech.transcript.isEmpty ? .title2.weight(.semibold) : .title3.weight(.semibold))
-                .foregroundStyle(phase == .preparing || (phase == .listening && speech.transcript.isEmpty) ? .secondary : .primary)
-                .multilineTextAlignment(.center).lineLimit(5).minimumScaleFactor(0.75)
-                .modifier(Shimmer(active: phase == .understanding && !reduceMotion))
-                .contentTransition(.opacity)
-                .animation(.easeOut(duration: 0.18), value: title)
-                .accessibilityIdentifier("voice-headline")
-            if !detail.isEmpty {
-                Text(detail)
-                    .font(phase == .consent ? .footnote : .subheadline).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                    .animation(.easeOut(duration: 0.18), value: detail)
-            }
-        }
-    }
-
-    // MARK: Controls
-
-    @ViewBuilder private var controls: some View {
-        switch phase {
-        case .permission:
-            choices(AppText.text("允許並開始說話"), "voice-allow", primary: { session.allowVoice() })
-        case .blocked:
-            choices(AppText.text("打開設定"), "voice-settings", primary: {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            })
-        case .consent:
-            choices(AppText.text("使用線上理解"), "voice-consent-yes", primary: { session.answerConsent(true) },
-                    secondary: AppText.text("只在手機上理解"), secondaryID: "voice-consent-no", other: { session.answerConsent(false) })
-        case .problem:
-            choices(AppText.text("再說一次"), "voice-retry", primary: { session.listen() })
-        case .preparing, .listening, .understanding, .done:
-            HStack(alignment: .top) {
-                side("keyboard", AppText.text("打字"), "voice-type") { session.typeInstead() }
-                Spacer(minLength: 0)
-                mainButton
-                Spacer(minLength: 0)
-                side("arrow.counterclockwise", AppText.text("重說"), "voice-restart") { session.listen() }
-                    .disabled(phase != .listening)
-            }
-            .padding(.horizontal, 8)
-            .opacity(phase == .done ? 0 : 1)
-            .animation(.easeOut(duration: 0.2), value: phase)
-        }
-    }
-    /// Full-width answer for a question; 「改用打字」 is always the other way out.
-    private func choices(_ title: String, _ id: String, primary: @escaping () -> Void,
-                         secondary: String? = nil, secondaryID: String = "voice-type", other: (() -> Void)? = nil) -> some View {
-        VStack(spacing: 6) {
-            Button(action: primary) {
-                Text(title).font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
-            }
-            .buttonStyle(VoicePressStyle()).accessibilityIdentifier(id)
-            Button { if let other { other() } else { session.typeInstead() } } label: {
-                Text(secondary ?? AppText.text("改用打字")).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(VoicePressStyle()).foregroundStyle(.secondary).accessibilityIdentifier(secondaryID)
-        }
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
-    }
-    private func side(_ symbol: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
-                    .frame(width: 56, height: 56).background(.thinMaterial, in: Circle())
-                Text(label).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            }
-        }
-        .buttonStyle(VoicePressStyle()).foregroundStyle(.primary)
-        .accessibilityLabel(label).accessibilityIdentifier(id)
-    }
-    /// 說完了: a ring fills while a pause is timed, so stopping by itself is never a surprise.
-    private var mainButton: some View {
-        Button {
-            Haptics.stage()
-            speech.finish()
-        } label: {
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle().fill(Color.accentColor).frame(width: 76, height: 76)
-                        .shadow(color: Color.accentColor.opacity(0.45), radius: 14, y: 4)
-                    if phase == .listening {
-                        Image(systemName: "checkmark").font(.system(size: 28, weight: .bold)).foregroundStyle(.white)
-                            .transition(.scale.combined(with: .opacity))
-                    } else {
-                        ProgressView().tint(.white).transition(.opacity)
-                    }
-                    SilenceRing(since: speech.silenceSince, length: speech.silenceLength)
-                        .frame(width: 90, height: 90)
-                }
-                .frame(width: 92, height: 92)
-                Text(AppText.text("說完了")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            }
-        }
-        .buttonStyle(VoicePressStyle())
-        .disabled(phase != .listening)
-        .accessibilityLabel(AppText.text("說完了")).accessibilityIdentifier("voice-done")
-    }
-
-    private func orbTapped() {
-        switch phase {
-        case .listening: Haptics.stage(); speech.finish()
-        case .permission: session.allowVoice()
-        case .problem: session.listen()
-        default: break
-        }
-    }
-    private func feedback(from old: VoicePhase, to new: VoicePhase) {
-        switch new {
-        case .understanding where old == .listening: Haptics.heard()
-        case .problem, .blocked: Haptics.warning()
-        case .consent: Haptics.prompt()
-        default: break
-        }
-    }
-}
-
-/// Fills while silence is timed after the words; empties when the voice starts again. One linear
-/// animation per pause, run by the render server, instead of redrawing every frame.
-private struct SilenceRing: View {
-    let since: Date?
-    let length: Double
-    @State private var progress: Double = 0
-    var body: some View {
-        Circle().trim(from: 0, to: progress)
-            .stroke(Color.accentColor.opacity(0.9), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-            .rotationEffect(.degrees(-90))
-            .opacity(since == nil ? 0 : 1)
-            .allowsHitTesting(false)
-            .onChange(of: since, initial: true) { _, start in
-                var reset = Transaction(); reset.disablesAnimations = true
-                withTransaction(reset) { progress = 0 }
-                guard start != nil else { return }
-                withAnimation(.linear(duration: max(length, 0.1))) { progress = 1 }
-            }
-    }
-}
-
-/// A red dot that breathes while the microphone is on.
-private struct LiveDot: View {
-    let reduceMotion: Bool
-    @State private var on = false
-    var body: some View {
-        ContinuousMotion { running in
-            Circle().fill(Color.red).frame(width: 8, height: 8)
-                .overlay(Circle().stroke(Color.red.opacity(0.5), lineWidth: 2).scaleEffect(on ? 2.2 : 1).opacity(on ? 0 : 1))
-                .onChange(of: running && !reduceMotion, initial: true) { _, run in
-                    if run { withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) { on = true } }
-                    else { var still = Transaction(); still.disablesAnimations = true; withTransaction(still) { on = false } }
-                }
-        }
-    }
-}
-
-/// A light that sweeps across text while it is being understood.
-private struct Shimmer: ViewModifier {
-    let active: Bool
-    @State private var sweep = false
-    func body(content: Content) -> some View {
-        ContinuousMotion { running in shimmer(content, active: active && running) }
-    }
-    @ViewBuilder private func shimmer(_ content: Content, active: Bool) -> some View {
-        if active {
-            content.overlay {
-                GeometryReader { box in
-                    LinearGradient(colors: [.white.opacity(0), .white.opacity(0.75), .white.opacity(0)],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(width: box.size.width * 0.45)
-                        .offset(x: sweep ? box.size.width : -box.size.width * 0.45)
-                }
-                .mask { content }
-                .blendMode(.plusLighter)
-                .allowsHitTesting(false)
-            }
-            .onAppear { withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { sweep = true } }
-            // Back at the start, so the next time something is being understood the light sweeps again.
-            .onDisappear { sweep = false }
-        } else {
-            content
-        }
-    }
-}
-
-struct VoicePressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
-    }
-}
-
-/// Soft colour that turns calmly, swells with the voice, spins faster while thinking and turns
-/// green when done; a glass core carries the symbol. Built like Siri's orb: the blurred colour is
-/// drawn once and only rotated and scaled after that, so the render server animates it and the
-/// app never redraws it frame by frame.
-struct VoiceOrb: View {
-    enum Mood: Equatable { case calm, listening, thinking, done, warning }
-    let mood: Mood
-    var level: VoiceLevel = .silent
-    var reduceMotion = false
-    /// The small orb in cards and on the search screen.
-    var compact = false
-
-    static func colors(_ mood: Mood) -> [Color] {
-        switch mood {
-        case .calm, .listening:
-            [Color(red: 0.28, green: 0.48, blue: 1), Color(red: 0.66, green: 0.36, blue: 1),
-             Color(red: 0.18, green: 0.82, blue: 0.96), Color(red: 1, green: 0.42, blue: 0.74)]
-        case .thinking:
-            [Color(red: 0.42, green: 0.3, blue: 1), Color(red: 0.78, green: 0.36, blue: 0.98),
-             Color(red: 0.2, green: 0.7, blue: 1), Color(red: 0.5, green: 0.9, blue: 0.95)]
-        case .done:
-            [Color(red: 0.16, green: 0.78, blue: 0.46), Color(red: 0.3, green: 0.9, blue: 0.75),
-             Color(red: 0.1, green: 0.66, blue: 0.6), Color(red: 0.55, green: 0.92, blue: 0.5)]
-        case .warning:
-            [Color(red: 1, green: 0.58, blue: 0.2), Color(red: 1, green: 0.74, blue: 0.28),
-             Color(red: 0.96, green: 0.4, blue: 0.3), Color(red: 1, green: 0.66, blue: 0.4)]
-        }
-    }
-    private var symbol: String {
-        switch mood {
-        case .calm: "mic.fill"
-        case .listening: "waveform"
-        case .thinking: "sparkles"
-        case .done: "checkmark"
-        case .warning: "exclamationmark"
-        }
-    }
-
-    var body: some View {
-        ContinuousMotion { running in orb(turning: running && !reduceMotion) }
-    }
-    private func orb(turning: Bool) -> some View {
-        GeometryReader { box in
-            let side = min(box.size.width, box.size.height)
-            let colors = Self.colors(mood)
-            ZStack {
-                // Two layers of blurred colour turning opposite ways read as moving liquid. They are
-                // drawn once and turned by Core Animation, so the orb costs no main-thread work per frame.
-                OrbDiscs(colors: colors, side: side, compact: compact, turning: turning)
-                    .frame(width: side, height: side)
-                Circle().fill(RadialGradient(colors: [.white.opacity(0.85), .white.opacity(0)], center: .center,
-                                             startRadius: 0, endRadius: side * 0.3))
-                    .frame(width: side * 0.6, height: side * 0.6)
-                    .blendMode(.plusLighter)
-                Circle().fill(.white.opacity(0.16))
-                    .overlay(Circle().strokeBorder(.white.opacity(0.4), lineWidth: compact ? 0.5 : 1))
-                    .frame(width: side * (compact ? 0.5 : 0.34), height: side * (compact ? 0.5 : 0.34))
-                Image(systemName: symbol)
-                    .font(.system(size: side * (compact ? 0.24 : 0.13), weight: .semibold))
-                    .foregroundStyle(.white)
-                    .symbolEffect(.variableColor.iterative, options: .repeating, isActive: mood == .listening && !reduceMotion)
-                    .symbolEffect(.pulse, options: .repeating, isActive: mood == .thinking && !reduceMotion)
-                    .symbolEffect(.bounce, value: mood == .done)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .modifier(VoiceSwell(level: level, amount: mood == .listening ? 0.22 : 0))
-            .frame(width: box.size.width, height: box.size.height)
-        }
-        .animation(.easeInOut(duration: 0.45), value: mood)
-    }
-}
-
-/// The orb's colour: two blurred conic discs drawn once into images by SwiftUI, then turned in
-/// opposite directions and breathed by Core Animation in the render server. A new mood fades the
-/// images over; nothing is redrawn per frame and a busy main thread never makes the orb stutter.
-private struct OrbDiscs: UIViewRepresentable {
-    let colors: [Color]
-    let side: CGFloat
-    let compact: Bool
-    let turning: Bool
-    func makeUIView(context: Context) -> OrbDiscsView { OrbDiscsView() }
-    func updateUIView(_ view: OrbDiscsView, context: Context) {
-        view.configure(colors: colors, side: side, compact: compact, turning: turning, scale: context.environment.displayScale)
-    }
-}
-
-final class OrbDiscsView: UIView {
-    private let discs = CALayer()
-    private let outer = CALayer()
-    private let inner = CALayer()
-    private var drawn = ""
-    private var compact = false
-    private var turning = false
-    private var side: CGFloat = 0
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        backgroundColor = .clear
-        inner.opacity = 0.75
-        discs.addSublayer(outer)
-        discs.addSublayer(inner)
-        layer.addSublayer(discs)
-        // Returning from the background, Core Animation may have dropped a repeating animation.
-        NotificationCenter.default.addObserver(self, selector: #selector(returnedToForeground),
-                                               name: UIApplication.willEnterForegroundNotification, object: nil)
-    }
-    required init?(coder: NSCoder) { nil }
-    @objc private func returnedToForeground() { applyMotion() }
-    func configure(colors: [Color], side: CGFloat, compact: Bool, turning: Bool, scale: CGFloat) {
-        self.compact = compact
-        let key = "\(colors)|\(side)|\(compact)|\(scale)"
-        if side > 0, key != drawn {
-            drawn = key
-            let resized = side != self.side
-            self.side = side
-            draw(colors: colors, side: side, scale: scale)
-            if resized { setNeedsLayout(); discs.removeAllAnimations(); outer.removeAllAnimations(); inner.removeAllAnimations() }
-        }
-        if turning != self.turning || discs.animation(forKey: "breathe") == nil { self.turning = turning; applyMotion() }
-    }
-    private func draw(colors: [Color], side: CGFloat, scale: CGFloat) {
-        let blur = side * (compact ? 0.08 : 0.12), innerBlur = side * (compact ? 0.06 : 0.1)
-        let outerImage = Self.image(Circle().fill(AngularGradient(colors: colors + [colors[0]], center: .center))
-            .frame(width: side * 0.78, height: side * 0.78).padding(side * 0.25).blur(radius: blur), scale: scale)
-        let innerImage = Self.image(Circle().fill(AngularGradient(colors: Array(colors.reversed()) + [colors[colors.count - 1]], center: .center))
-            .frame(width: side * 0.6, height: side * 0.6).padding(side * 0.2).blur(radius: innerBlur), scale: scale)
-        if outer.contents != nil {
-            // A new mood fades in, as the colours did before.
-            let fade = CATransition(); fade.type = .fade; fade.duration = 0.45
-            outer.add(fade, forKey: "recolour"); inner.add(fade, forKey: "recolour")
-        }
-        outer.contents = outerImage; outer.contentsScale = scale
-        inner.contents = innerImage; inner.contentsScale = scale
-    }
-    private static func image(_ view: some View, scale: CGFloat) -> CGImage? {
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = scale
-        return renderer.cgImage
-    }
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        discs.bounds = bounds; discs.position = center
-        outer.bounds = CGRect(x: 0, y: 0, width: side * 1.28, height: side * 1.28); outer.position = center
-        inner.bounds = CGRect(x: 0, y: 0, width: side, height: side); inner.position = center
-    }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil { applyMotion() }
-    }
-    private func applyMotion() {
-        guard turning, window != nil else {
-            outer.removeAnimation(forKey: "turn"); inner.removeAnimation(forKey: "turn"); discs.removeAnimation(forKey: "breathe")
-            discs.transform = CATransform3DMakeScale(0.97, 0.97, 1)
-            return
-        }
-        discs.transform = CATransform3DIdentity
-        let period = compact ? 9.0 : 6.0
-        // The outer colour turns once a period, the inner one and a half times the other way.
-        for (disc, turns) in [(outer, 1.0), (inner, -1.5)] where disc.animation(forKey: "turn") == nil {
-            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
-            turn.fromValue = 0; turn.toValue = turns * 2 * Double.pi
-            turn.duration = period; turn.repeatCount = .infinity; turn.isRemovedOnCompletion = false
-            turn.timingFunction = CAMediaTimingFunction(name: .linear)
-            turn.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-            disc.add(turn, forKey: "turn")
-        }
-        if discs.animation(forKey: "breathe") == nil {
-            let breathe = CABasicAnimation(keyPath: "transform.scale")
-            breathe.fromValue = 0.97; breathe.toValue = 1.03
-            breathe.duration = 1.8; breathe.autoreverses = true; breathe.repeatCount = .infinity
-            breathe.isRemovedOnCompletion = false
-            breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            breathe.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-            discs.add(breathe, forKey: "breathe")
-        }
-    }
-}
-
-/// Scales with the voice; only this small view follows the microphone level.
-private struct VoiceSwell: ViewModifier {
-    @ObservedObject var level: VoiceLevel
-    let amount: Double
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(1 + amount * level.value)
-            .animation(.spring(response: 0.2, dampingFraction: 0.65), value: level.value)
-    }
-}
-
-// MARK: - Edge glow
-
-/// A window above the app for the edge glow. Only the card takes touches; everything else falls
-/// through to the map and panels underneath.
-private final class VoicePassthroughWindow: UIWindow {
-    var touchableArea: CGRect = .zero
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { touchableArea.contains(point) }
-}
-
-@MainActor
-final class VoiceGlowOverlay {
-    static let shared = VoiceGlowOverlay()
-    private var window: VoicePassthroughWindow?
-    func show(_ session: JourneyAssistantSession) {
-        guard window == nil else { return }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
-        let window = VoicePassthroughWindow(windowScene: scene)
-        // Above the app and its sheets, below the app's own alerts.
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue - 1)
-        window.backgroundColor = .clear
-        let host = UIHostingController(rootView: VoiceGlowView(session: session) { [weak window] area in
-            window?.touchableArea = area
-        })
-        host.view.backgroundColor = .clear
-        window.rootViewController = host
-        // Shown without becoming the key window, so the app keeps its focus and status bar.
-        window.isHidden = false
-        self.window = window
-    }
-    func hide() {
-        window?.isHidden = true
-        window = nil
-    }
-}
-
-/// The glow around the screen edge, Apple Intelligence style: colours circle the edge, brighten
-/// with the voice and turn green when done. The blurred edge masks are drawn once; the colour
-/// under them only rotates, and the voice only changes opacity, so the render server animates
-/// everything and the main thread stays free.
-struct EdgeGlow: View {
-    let mood: VoiceOrb.Mood
-    var level: VoiceLevel = .silent
-    var reduceMotion = false
-    /// For the small preview in Settings: its own corner and thinner, tighter glow.
-    var corner: CGFloat?
-    var scale: CGFloat = 1
-    /// Spelled out so other files can make one.
-    init(mood: VoiceOrb.Mood, level: VoiceLevel = .silent, reduceMotion: Bool = false, corner: CGFloat? = nil, scale: CGFloat = 1) {
-        self.mood = mood; self.level = level; self.reduceMotion = reduceMotion; self.corner = corner; self.scale = scale
-    }
-    var body: some View {
-        ContinuousMotion { running in
-            GeometryReader { box in
-                // Rounded like the display on Face ID iPhones; the blur hides small differences.
-                let corner: CGFloat = self.corner ?? (box.safeAreaInsets.bottom > 0 ? 54 : 0)
-                let width = box.size.width + box.safeAreaInsets.leading + box.safeAreaInsets.trailing
-                let height = box.size.height + box.safeAreaInsets.top + box.safeAreaInsets.bottom
-                GlowLevelReader(level: level) { voice in
-                    EdgeGlowLayers(colors: VoiceOrb.colors(mood), corner: corner, scale: scale,
-                                   wide: Self.wideOpacity(mood, voice), thinking: mood == .thinking,
-                                   turning: running && !reduceMotion)
-                }
-                .frame(width: width, height: height)
-                .offset(x: -box.safeAreaInsets.leading, y: -box.safeAreaInsets.top)
-            }
-            .allowsHitTesting(false)
-        }
-    }
-    /// The wide glow's brightness: the voice while listening, steady otherwise.
-    static func wideOpacity(_ mood: VoiceOrb.Mood, _ voice: Double) -> Double {
-        switch mood {
-        case .listening: 0.25 + 0.75 * voice
-        case .thinking: 0.7
-        case .done: 0.85
-        // Calm also while an answer is spoken: its words lift it a little.
-        case .warning, .calm: 0.35 + 0.4 * voice
-        }
-    }
-}
-
-/// Only this small view follows the microphone level.
-private struct GlowLevelReader<Content: View>: View {
-    @ObservedObject var level: VoiceLevel
-    @ViewBuilder let content: (Double) -> Content
-    var body: some View { content(level.value) }
-}
-
-/// The glow around the screen edge, Apple Intelligence style, built in Core Animation: three
-/// conic colour wheels, each masked by an edge drawn once (wide and soft, middle, crisp), turn in
-/// the render server. The voice changes only the wide glow's opacity; the main thread does no work
-/// per frame and the glow keeps its pace while the app is busy understanding or planning.
-private struct EdgeGlowLayers: UIViewRepresentable {
-    let colors: [Color]
-    let corner: CGFloat
-    let scale: CGFloat
-    let wide: Double
-    let thinking: Bool
-    let turning: Bool
-    func makeUIView(context: Context) -> EdgeGlowView { EdgeGlowView() }
-    func updateUIView(_ view: EdgeGlowView, context: Context) {
-        view.configure(colors: colors, corner: corner, scale: scale,
-                       wide: Float(wide), thinking: thinking, turning: turning)
-    }
-}
-
-final class EdgeGlowView: UIView {
-    /// Wide soft glow, middle glow, crisp edge.
-    private let bands = [CALayer(), CALayer(), CALayer()]
-    private let wheels = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
-    private let crisp = CAShapeLayer()
-    private var colorKey = ""
-    private var corner: CGFloat = 0
-    private var scale: CGFloat = 1
-    private var masked = ""
-    private var thinking = false
-    private var turning = false
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        backgroundColor = .clear
-        for (band, wheel) in zip(bands, wheels) {
-            wheel.type = .conic
-            wheel.startPoint = CGPoint(x: 0.5, y: 0.5); wheel.endPoint = CGPoint(x: 1, y: 0.5)
-            band.addSublayer(wheel)
-            layer.addSublayer(band)
-        }
-        bands[1].opacity = 0.9
-        crisp.fillColor = nil; crisp.strokeColor = UIColor.black.cgColor
-        bands[2].mask = crisp
-        NotificationCenter.default.addObserver(self, selector: #selector(returnedToForeground),
-                                               name: UIApplication.willEnterForegroundNotification, object: nil)
-    }
-    required init?(coder: NSCoder) { nil }
-    @objc private func returnedToForeground() { applyMotion() }
-    func configure(colors: [Color], corner: CGFloat, scale: CGFloat, wide: Float, thinking: Bool, turning: Bool) {
-        let key = "\(colors)"
-        if key != colorKey, let first = colors.first {
-            let wheelColors = (colors + [first]).map { UIColor($0).cgColor }
-            for wheel in wheels {
-                if !colorKey.isEmpty {
-                    let blend = CABasicAnimation(keyPath: "colors")
-                    blend.fromValue = wheel.colors; blend.toValue = wheelColors; blend.duration = 0.5
-                    wheel.add(blend, forKey: "recolour")
-                }
-                wheel.colors = wheelColors
-            }
-            colorKey = key
-        }
-        if corner != self.corner || scale != self.scale { self.corner = corner; self.scale = scale; setNeedsLayout() }
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.15)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-        bands[0].opacity = wide
-        CATransaction.commit()
-        if thinking != self.thinking || turning != self.turning {
-            self.thinking = thinking; self.turning = turning; applyMotion()
-        }
-    }
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let side = hypot(bounds.width, bounds.height)
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        for (band, wheel) in zip(bands, wheels) {
-            band.frame = bounds
-            wheel.bounds = CGRect(x: 0, y: 0, width: side, height: side); wheel.position = center
-        }
-        let line = max(1.5, 3 * scale)
-        crisp.frame = bounds; crisp.lineWidth = line
-        crisp.path = UIBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2),
-                                  cornerRadius: max(0, corner - line / 2)).cgPath
-        let key = "\(bounds.size)|\(corner)|\(scale)"
-        if bounds.width > 0, key != masked {
-            masked = key
-            // The soft edges are blurred once, at one pixel per point: the blur hides the resolution.
-            bands[0].mask = Self.edge(size: bounds.size, corner: corner, line: 56 * scale, blur: 34 * scale)
-            bands[1].mask = Self.edge(size: bounds.size, corner: corner, line: 18 * scale, blur: 10 * scale)
-        }
-        CATransaction.commit()
-    }
-    private static func edge(size: CGSize, corner: CGFloat, line: CGFloat, blur: CGFloat) -> CALayer {
-        let renderer = ImageRenderer(content: RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .strokeBorder(lineWidth: line).blur(radius: blur).frame(width: size.width, height: size.height))
-        renderer.scale = 1
-        let mask = CALayer()
-        mask.frame = CGRect(origin: .zero, size: size)
-        mask.contents = renderer.cgImage
-        return mask
-    }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil { applyMotion() }
-    }
-    private func applyMotion() {
-        let rate = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-        guard turning, window != nil else {
-            wheels.forEach { $0.removeAnimation(forKey: "turn") }
-            bands[1].removeAnimation(forKey: "think")
-            return
-        }
-        for wheel in wheels where wheel.animation(forKey: "turn") == nil {
-            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
-            turn.fromValue = 0; turn.toValue = 2 * Double.pi
-            turn.duration = 4; turn.repeatCount = .infinity; turn.isRemovedOnCompletion = false
-            turn.timingFunction = CAMediaTimingFunction(name: .linear)
-            turn.preferredFrameRateRange = rate
-            wheel.add(turn, forKey: "turn")
-        }
-        // The middle glow breathes while thinking.
-        if thinking, bands[1].animation(forKey: "think") == nil {
-            let think = CABasicAnimation(keyPath: "opacity")
-            think.fromValue = 0.55; think.toValue = 1
-            think.duration = 0.6; think.autoreverses = true; think.repeatCount = .infinity
-            think.isRemovedOnCompletion = false
-            think.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            think.preferredFrameRateRange = rate
-            bands[1].add(think, forKey: "think")
-        } else if !thinking {
-            bands[1].removeAnimation(forKey: "think")
-        }
-    }
-}
-
-/// The edge-glow assistant: the glow, and one floating card with what was heard and the buttons.
-/// The map stays visible and can still be moved while speaking.
-struct VoiceGlowView: View {
-    @ObservedObject var session: JourneyAssistantSession
-    @ObservedObject private var speech: SpeechInput
-    let reportCard: (CGRect) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openURL) private var openURL
-    @State private var shown = false
-    init(session: JourneyAssistantSession, reportCard: @escaping (CGRect) -> Void) {
-        self.session = session; speech = session.speech; self.reportCard = reportCard
-    }
-    private var phase: VoicePhase { session.voicePhase }
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            EdgeGlow(mood: session.voiceMood, level: speech.meter, reduceMotion: reduceMotion)
-                .opacity(shown ? 1 : 0)
-                .scaleEffect(shown || reduceMotion ? 1 : 1.04)
-            card
-                .background(GeometryReader { proxy in
-                    Color.clear
-                        .onAppear { reportCard(proxy.frame(in: .global)) }
-                        .onChange(of: proxy.frame(in: .global)) { _, frame in reportCard(frame) }
-                })
-                .padding(.horizontal, 12).padding(.bottom, 6)
-                .offset(y: shown ? 0 : 220)
-                .opacity(shown ? 1 : 0)
-        }
-        .onAppear { reveal(true) }
-        .onChange(of: session.voiceClosing) { _, closing in reveal(!closing) }
-        .onChange(of: phase) { old, new in
-            switch new {
-            case .understanding where old == .listening: Haptics.heard()
-            case .problem, .blocked: Haptics.warning()
-            case .consent: Haptics.prompt()
-            default: break
-            }
-        }
-        .onChange(of: speech.transcript.isEmpty) { _, empty in if !empty { Haptics.selection() } }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            // Back from Settings with both permissions on: start listening right away.
-            if phase == .blocked, SpeechInput.permission == .granted { session.listen() }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("voice-assistant")
-    }
-
-    private func reveal(_ visible: Bool) {
-        let animation: Animation = reduceMotion ? .easeOut(duration: 0.2)
-            : visible ? .spring(response: 0.45, dampingFraction: 0.8) : .easeIn(duration: 0.24)
-        withAnimation(animation) { shown = visible }
-    }
-
-    private struct Choice {
-        let primary: String, id: String, action: () -> Void
-        var secondary: String? = nil
-        var secondaryID = "voice-type"
-        let other: () -> Void
-    }
-    private var choices: Choice? {
-        let session = session
-        let typing: () -> Void = { session.typeInstead() }
-        switch phase {
-        case .permission:
-            return Choice(primary: AppText.text("允許並開始說話"), id: "voice-allow", action: { session.allowVoice() }, other: typing)
-        case .blocked:
-            let openURL = openURL
-            return Choice(primary: AppText.text("打開設定"), id: "voice-settings", action: {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            }, other: typing)
-        case .consent:
-            return Choice(primary: AppText.text("使用線上理解"), id: "voice-consent-yes", action: { session.answerConsent(true) },
-                          secondary: AppText.text("只在手機上理解"), secondaryID: "voice-consent-no", other: { session.answerConsent(false) })
-        case .problem:
-            return Choice(primary: AppText.text("再說一次"), id: "voice-retry", action: { session.listen() }, other: typing)
-        default:
-            return nil
-        }
-    }
-
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                VoiceOrb(mood: session.voiceMood, level: speech.meter, reduceMotion: reduceMotion, compact: true)
-                    .frame(width: 46, height: 46)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(session.voiceStatus).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .contentTransition(.opacity).accessibilityIdentifier("voice-status")
-                    Text(session.voiceTitle)
-                        .font(.body.weight(phase == .listening && !speech.transcript.isEmpty ? .semibold : .regular))
-                        .foregroundStyle(phase == .preparing || (phase == .listening && speech.transcript.isEmpty) ? .secondary : .primary)
-                        .lineLimit(4).fixedSize(horizontal: false, vertical: true)
-                        .modifier(Shimmer(active: phase == .understanding && !reduceMotion))
-                        .contentTransition(.opacity)
-                        .animation(.easeOut(duration: 0.18), value: session.voiceTitle)
-                        .accessibilityIdentifier("voice-headline")
-                }
-                Spacer(minLength: 0)
-                trailing
-            }
-            if choices != nil || [.understanding, .consent].contains(phase), !session.voiceDetail.isEmpty {
-                Text(session.voiceDetail).font(.footnote).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-            }
-            if let choices {
-                HStack(spacing: 10) {
-                    Button(action: choices.other) {
-                        Text(choices.secondary ?? AppText.text("改用打字")).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(.thinMaterial, in: Capsule())
-                    }
-                    .buttonStyle(VoicePressStyle()).foregroundStyle(.primary).accessibilityIdentifier(choices.secondaryID)
-                    Button(action: choices.action) {
-                        Text(choices.primary).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
-                    }
-                    .buttonStyle(VoicePressStyle()).accessibilityIdentifier(choices.id)
-                }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-        }
-        .padding(14)
-        .background(.regularMaterial, in: MapChrome.shape(.card))
-        .overlay(MapChrome.shape(.card).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: phase)
-    }
-
-    @ViewBuilder private var trailing: some View {
-        HStack(spacing: 8) {
-            if phase == .listening || phase == .preparing {
-                Button { session.typeInstead() } label: {
-                    Image(systemName: "keyboard").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 38, height: 38).background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(VoicePressStyle()).foregroundStyle(.primary)
-                .accessibilityLabel(AppText.text("改用打字")).accessibilityIdentifier("voice-type")
-                Button {
-                    Haptics.stage()
-                    speech.finish()
-                } label: {
-                    ZStack {
-                        Circle().fill(Color.accentColor).frame(width: 42, height: 42)
-                        Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                        SilenceRing(since: speech.silenceSince, length: speech.silenceLength).frame(width: 50, height: 50)
-                    }
-                    .frame(width: 50, height: 50)
-                }
-                .buttonStyle(VoicePressStyle())
-                .disabled(phase != .listening)
-                .accessibilityLabel(AppText.text("說完了")).accessibilityIdentifier("voice-done")
-            }
-            if phase != .done {
-                Button { session.dismissVoice() } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
-                        .frame(width: 30, height: 30).background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(VoicePressStyle()).foregroundStyle(.secondary)
-                .accessibilityLabel(AppText.text("關閉")).accessibilityIdentifier("voice-close")
-            }
-        }
-    }
-}
-
-/// Settings › 語音與 AI: the two styles as live miniature phones, side by side. Tap one to use it.
-struct VoiceStylePicker: View {
-    @Binding var selection: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        HStack(spacing: Metrics.gap) {
-            ForEach(VoiceStyle.allCases) { style in
-                option(style)
-            }
-        }
-        .padding(.vertical, Metrics.tight)
-    }
-    private func option(_ style: VoiceStyle) -> some View {
-        let chosen = selection == style.rawValue
-        return Button {
-            guard !chosen else { return }
-            Haptics.selection()
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { selection = style.rawValue }
-        } label: {
-            VStack(spacing: 10) {
-                preview(style)
-                    .frame(height: 190)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(chosen ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: chosen ? 2.5 : 1)
-                    )
-                    .scaleEffect(chosen ? 1 : 0.96)
-                    .opacity(chosen ? 1 : 0.75)
-                HStack(spacing: 6) {
-                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(chosen ? Color.accentColor : Color.secondary)
-                        .contentTransition(.symbolEffect(.replace))
-                    Text(style.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                }
-                Text(style.detail).font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-        .accessibilityIdentifier("voice-style-" + style.rawValue)
-    }
-
-    /// A small phone: a calm map, then the style drawn on top of it.
-    @ViewBuilder private func preview(_ style: VoiceStyle) -> some View {
-        let phone = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        ZStack {
-            MiniMap()
-            switch style {
-            case .glow:
-                EdgeGlow(mood: .listening, reduceMotion: reduceMotion, corner: 22, scale: 0.28)
-                VStack {
-                    Spacer()
-                    HStack(spacing: 6) {
-                        VoiceOrb(mood: .listening, reduceMotion: reduceMotion, compact: true).frame(width: 18, height: 18)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Capsule().fill(Color.primary.opacity(0.35)).frame(width: 34, height: 4)
-                            Capsule().fill(Color.primary.opacity(0.6)).frame(width: 52, height: 5)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(7)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(8)
-                }
-            case .fullScreen:
-                Rectangle().fill(.ultraThinMaterial)
-                Color(uiColor: .systemBackground).opacity(0.45)
-                VStack(spacing: 10) {
-                    Spacer()
-                    VoiceOrb(mood: .listening, reduceMotion: reduceMotion, compact: true).frame(width: 52, height: 52)
-                    Capsule().fill(Color.primary.opacity(0.6)).frame(width: 58, height: 5)
-                    Capsule().fill(Color.primary.opacity(0.3)).frame(width: 40, height: 4)
-                    Spacer()
-                    Capsule().fill(Color.accentColor).frame(width: 64, height: 12)
-                        .padding(.bottom, 14)
-                }
-            }
-        }
-        .clipShape(phone)
-        .compositingGroup()
-    }
-}
-
-/// A few quiet streets and a park, so the previews look like the map screen.
-private struct MiniMap: View {
-    var body: some View {
-        ZStack {
-            Color(uiColor: .secondarySystemBackground)
-            RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.18))
-                .frame(width: 46, height: 38).offset(x: -18, y: -30)
-            Path { path in
-                path.move(to: CGPoint(x: -10, y: 40)); path.addLine(to: CGPoint(x: 200, y: 110))
-                path.move(to: CGPoint(x: 60, y: -10)); path.addLine(to: CGPoint(x: 30, y: 220))
-                path.move(to: CGPoint(x: -10, y: 150)); path.addLine(to: CGPoint(x: 200, y: 130))
-            }
-            .stroke(Color.primary.opacity(0.12), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-            Circle().fill(Color.blue).frame(width: 7, height: 7)
-                .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                .offset(x: 6, y: 4)
         }
     }
 }

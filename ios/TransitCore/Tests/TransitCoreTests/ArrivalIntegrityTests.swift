@@ -80,6 +80,21 @@ final class ArrivalIntegrityTests: XCTestCase {
         return VehicleTracker.accept(raw, previous: nil, metadata: metadata, now: date)
     }
 
+    func testASlowBusNeverReachesAFartherStopFirst() throws {
+        // Crawling at 6 km/h: its own pace times the near stops, the city's faster one those beyond ten minutes.
+        let (metadata, _) = source(count: 32, boarding: 20)
+        let slow = bus(along: 420, speed: 6, metadata: metadata)
+        var forecast = VehicleArrivalForecast(); forecast.ingest([slow], metadata: metadata, at: now)
+        let journey = try XCTUnwrap(metadata.journey(routeID: "operator-a", direction: "0"))
+        var previous = -1.0, evidence = Set<VehicleArrivalPrediction.Evidence>()
+        for stop in journey.upcoming(vehicle: slow, at: now) {
+            guard let value = forecast.prediction(slow, stopID: stop.stop.id, metadata: metadata, at: now) else { continue }
+            XCTAssertGreaterThanOrEqual(value.seconds, previous, stop.stop.name)
+            previous = value.seconds; evidence.insert(value.evidence)
+        }
+        XCTAssertTrue(evidence.isSuperset(of: [.routeProgress, .cityPace]), "Both rules must be exercised: \(evidence)")
+    }
+
     func testEveryBusUnderWayGetsATimeAndTheNextOneTheOfficialEstimate() throws {
         // About four kilometres and twenty stops from the boarding stop: too far for this bus's own short pace.
         let (metadata, ride) = source(count: 32, boarding: 20)
@@ -92,7 +107,7 @@ final class ArrivalIntegrityTests: XCTestCase {
         XCTAssertTrue(alone.label.contains("分")); XCTAssertEqual(alone.prediction?.evidence, .cityPace)
         // As the next bus, its official estimate stands in for the city's pace.
         let official = forecast.display(far, stopID: ride.boarding.id, metadata: metadata, at: now, officialSeconds: 900)
-        XCTAssertEqual(official.prediction?.evidence, .official); XCTAssertEqual(official.label, "約 15 分")
+        XCTAssertEqual(official.prediction?.evidence, .official); XCTAssertEqual(official.label, "約 15 分"); XCTAssertTrue(official.isOfficialNext)
         // Not when another bus is ahead of it (the estimate is that bus's), nor when it is impossible for this one.
         let ahead = bus("ahead", along: 2_000, metadata: metadata)
         var behind = VehicleArrivalForecast(); behind.ingest([far, ahead], metadata: metadata, at: now)
@@ -102,6 +117,21 @@ final class ArrivalIntegrityTests: XCTestCase {
         let parked = bus("parked", along: 20, speed: 0, metadata: metadata)
         var terminal = VehicleArrivalForecast(); terminal.ingest([parked], metadata: metadata, at: now)
         XCTAssertNil(terminal.display(parked, stopID: ride.boarding.id, metadata: metadata, at: now, officialSeconds: 900).prediction)
+    }
+
+    func testABusBehindTheNextOneIsNotShownArrivingFirst() throws {
+        let (metadata, ride) = source(count: 32, boarding: 20)
+        let target = try XCTUnwrap(metadata.journey(routeID: "operator-a", direction: "0")?.anchors
+            .first { $0.stop.id == ride.boarding.id }).match.along
+        let first = bus("first", along: target - 100, metadata: metadata), second = bus("second", along: target - 450, metadata: metadata)
+        var forecast = VehicleArrivalForecast(); forecast.ingest([first, second], metadata: metadata, at: now)
+        let own = try XCTUnwrap(forecast.prediction(second, stopID: ride.boarding.id, metadata: metadata, at: now)).seconds
+        for official in [120, 150, 180] {
+            let times = try [first, second].map {
+                try XCTUnwrap(forecast.display($0, stopID: ride.boarding.id, metadata: metadata, at: now, officialSeconds: official).prediction).seconds
+            }
+            XCTAssertLessThanOrEqual(times[0], times[1], "official \(official), own \(own)")
+        }
     }
 
     func testOfficialTwelveMinutesIsNotReassignedToANearbyPlate() throws {

@@ -1,0 +1,54 @@
+{
+  "collectedAt": "2026-12-25T16:14:35+00:00",
+  "source": "MOTC TDX v2/Bus",
+  "license": "Open Government Data License 1.0",
+  "typicalPace": 0.82,
+  "directions": {
+    "timetable": 45,
+    "no times": 1,
+    "by day of the week": 1
+  },
+  "skippedTrips": {},
+  "feeds": [
+    {
+      "name": "GetRoute",
+      "bytes": 2494,
+      "decodedBytes": 14466,
+      "rows": 26,
+      "sha256": "7e5a982f5b9919a23210dfbae5fd2c66d3ac487741487ff5035fc7060f373b28",
+      "sourceTime": "2026-12-25T21:33:24+08:00"
+    },
+    {
+      "name": "GetStop",
+      "bytes": 24256,
+      "decodedBytes": 205826,
+      "rows": 1000,
+      "sha256": "b0076d57865b1f9829b4fce09b414201e512a038c430d8241032ec1bce838f2f",
+      "sourceTime": "2026-12-25T21:33:24+08:00"
+    },
+    {
+      "name": "GetPathDetail",
+      "bytes": 4593,
+      "decodedBytes": 73472,
+      "rows": 1000,
+      "sha256": "23df71d865357b8c9a6efe233619b8910e2543953c944f0e18b4df93bbec2136",
+      "sourceTime": "2026-12-25T21:33:24+08:00"
+    },
+    {
+      "name": "GetProvider",
+      "bytes": 215,
+      "decodedBytes": 316,
+      "rows": 4,
+      "sha256": "042eaac724860275de2c27d22ce576f3a4b03427473da87c8e4bf2f338096d10",
+      "sourceTime": "2026-12-25T21:33:24+08:00"
+    },
+    {
+      "name": "GetBusShape",
+      "bytes": 29771,
+      "decodedBytes": 191434,
+      "rows": 46,
+      "sha256": "82bd4e184ea0c36357a6974125976608861a7b4beafa38c8c0139bb3b4b30b65",
+      "sourceTime": "2026-12-25T21:33:24+08:00"
+    }
+  ]
+}

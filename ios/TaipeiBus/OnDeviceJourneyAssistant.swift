@@ -43,7 +43,7 @@ enum OnDeviceJourneyAssistant {
     }
 }
 
-enum AssistantTravelMode: String, Codable, Sendable { case any, cycling, walking }
+enum AssistantTravelMode: String, Codable, Sendable, CaseIterable { case any, cycling, walking, taxi }
 
 struct AssistantJourneyTurn {
     var request: AssistantJourneyRequest
@@ -222,6 +222,15 @@ enum RuleJourneyReader {
     private static let now = ["現在", "馬上", "立刻", "立即", "等一下", "等等", "待會", "稍後", "趕快"]
     private static let cycling = ["騎youbike", "騎ubike", "騎單車", "騎腳踏車", "騎自行車", "騎車", "youbike", "ubike", "單車", "腳踏車", "自行車"]
     private static let walking = ["用走的", "走路", "步行", "走過去"]
+    /// 「坐計程車去」, 「幫我叫車到」, 「叫一台 Uber」; a taxi rank is a place, and Uber Eats is dinner.
+    private static let taxi = "(幫我)?(叫|搭|坐|乘|打|攔|找|用)?(一?[台輛部])?\\s*(計程車|小黃|uber(?!\\s*eats)|taxi|55688|台灣大車隊)(?!招呼站|休息站|排班|站|行|eats)"
+    private static let hailing = "(幫我)?叫(一?[台輛部])?車"
+    private static let noTaxi = "(不要|不想|別|不用|不)(再)?((叫|搭|坐|乘)?(計程車|小黃|uber|taxi)|叫車)"
+    static func saysTaxi(_ text: String) -> Bool {
+        let value = text.folding(options: [.widthInsensitive, .caseInsensitive], locale: Locale(identifier: "zh_TW")).replacingOccurrences(of: "臺", with: "台")
+        guard value.range(of: noTaxi, options: .regularExpression) == nil else { return false }
+        return [taxi, hailing].contains { value.range(of: $0, options: .regularExpression) != nil }
+    }
     /// Each preference as patterns, because people say it many ways: 少走路, 走路越少越好, 不想走很多路.
     private static let preferences: [(patterns: [String], value: AssistantIntentDraft.Preference)] = [
         (["越快越好", "快一點", "快點", "最快", "趕時間", "時間優先", "最短時間", "快就好", "早點到", "早一點到"], .faster),
@@ -261,6 +270,10 @@ enum RuleJourneyReader {
         reading.preference = wanted.count > 1 ? nil : wanted.first ?? .balanced
         if cycling.contains(where: value.contains) { reading.travelMode = .cycling }
         else if walking.contains(where: value.contains) || value.hasPrefix("走去") || value.contains("走到") { reading.travelMode = .walking }
+        if reading.travelMode == .any, saysTaxi(value) { reading.travelMode = .taxi }
+        for pattern in [noTaxi, taxi, hailing] {
+            value = value.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
+        }
         for word in cycling + walking + now { value = value.replacingOccurrences(of: word, with: " ") }
         value = removeTime(value)
         for word in fillers { value = value.replacingOccurrences(of: word, with: " ") }
@@ -497,14 +510,14 @@ final class JourneyAssistantContext {
         let started = Date()
         defer { searchSeconds += Date().timeIntervalSince(started) }
         do {
-            var places = try await searchPlaces(text).filter { $0.coordinate.isInServiceArea }
+            var places = try await searchPlaces(text).filter { $0.coordinate.isInTaiwan }
             try Task.checkCancellation()
             let foundAny = !places.isEmpty
             // Nothing found: the place's official name (台大機械館 → 國立臺灣大學機械工程學系館) is searched instead.
             if places.isEmpty, let rewrite {
                 for query in await rewrite(text, source).prefix(2) where !query.isEmpty && query != text {
                     toolCalls.append("searchPlaces: \(query)")
-                    let more = (try? await searchPlaces(query))?.filter { $0.coordinate.isInServiceArea } ?? []
+                    let more = (try? await searchPlaces(query))?.filter { $0.coordinate.isInTaiwan } ?? []
                     for place in more where matches(place, query) { picked.insert(place.id) }
                     places += more
                     if !more.isEmpty { break }
@@ -539,7 +552,7 @@ final class JourneyAssistantContext {
             if !settled, foundAny, let rewrite {
                 for query in await rewrite(text, source).prefix(2) where !query.isEmpty && query != text {
                     toolCalls.append("searchPlaces: \(query)")
-                    let more = ((try? await searchPlaces(query)) ?? []).filter { $0.coordinate.isInServiceArea && matches($0, query) }
+                    let more = ((try? await searchPlaces(query)) ?? []).filter { $0.coordinate.isInTaiwan && matches($0, query) }
                     guard !more.isEmpty else { continue }
                     for place in more { picked.insert(place.id) }
                     rejected.remove(text)
@@ -670,6 +683,7 @@ final class JourneyAssistantContext {
         switch value.travelMode {
         case .cycling where !says(["騎", "單車", "腳踏車", "自行車", "youbike", "ubike", "bike"]): value.travelMode = .any
         case .walking where !says(["走路", "步行", "走過去", "走去", "走到", "walk"]): value.travelMode = .any
+        case .taxi where !RuleJourneyReader.saysTaxi(source) && !says(["cab"]): value.travelMode = .any
         default: break
         }
         // 家, 公司 and 學校 need those words; a named campus building is a place, not 「學校」.
@@ -1013,7 +1027,7 @@ enum OnlineJourneyReader {
     /// Kept short: every token counts against the shared daily allowance.
     static let instructions = """
     只輸出 JSON：{"destination":"","destinationKind":"place|home|work|school|none","origin":"","originKind":"place|home|work|school|none",\
-    "preference":"balanced|faster|lessWalking|fewerTransfers|conflicting","travelMode":"any|cycling|walking",\
+    "preference":"balanced|faster|lessWalking|fewerTransfers|conflicting","travelMode":"any|cycling|walking|taxi",\
     "time":{"kind":"none|departure|arrival","day":"yyyy-MM-dd","hour":0,"minute":0},"next":"",\
     "avoid":{"bus":false,"metro":false,"bike":false,"routes":[]}}
     目的地照原文完整保留（台大機械館、北車M3出口不要簡化）；地區加店家種類寫成「西門町附近的網咖」；只有單獨的暱稱才換全名（北車→台北車站、台大→國立臺灣大學）；家=home，公司/上班=work，學校=school，有名字的學校或系館一律是 place；沒說從哪出發就留空。

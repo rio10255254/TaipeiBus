@@ -97,8 +97,8 @@ extension RouteLine {
 
 extension MetroHeightProfile {
     /// The pattern's geometry cut into underground, at-grade and viaduct pieces.
-    public func pieces(of line: RouteLine) -> [(structure: MetroStructure, coordinates: [Coordinate])] {
-        runs(length: line.length).compactMap { run in
+    public func pieces(of line: RouteLine, step: Double = 10) -> [(structure: MetroStructure, coordinates: [Coordinate])] {
+        runs(length: line.length, step: step).compactMap { run in
             let coordinates = line.slice(fromAlong: run.start, toAlong: run.end)
             return coordinates.count >= 2 ? (run.structure, coordinates) : nil
         }

@@ -91,6 +91,8 @@ final class VoiceChatOverlay {
         window.isHidden = false
         self.window = window
     }
+    /// The panel's text line needs its window to be the one the keyboard types into.
+    func takeKeyboard() { window?.makeKey() }
     private var hiding: Task<Void, Never>?
     /// After the panel's own exit animation, unless the conversation came back meanwhile.
     func hide(after delay: Double = 0.28) {
@@ -98,6 +100,9 @@ final class VoiceChatOverlay {
         hiding = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard let self, !Task.isCancelled else { return }
+            if let window = self.window, window.isKeyWindow {
+                window.windowScene?.windows.first { $0 !== window && !$0.isHidden }?.makeKey()
+            }
             self.window?.isHidden = true
             self.window = nil
         }
@@ -147,6 +152,11 @@ struct VoiceChatPanel: View {
     @ObservedObject var chat: VoiceConversation
     @ObservedObject var speech: SpeechInput
     @State private var askingReport = false
+    @State private var draft = ""
+    @FocusState private var writing: Bool
+    /// The rider asked to write, so the keyboard comes up with the line; after a microphone problem it waits for a tap.
+    @State private var openKeyboard = false
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     /// Every change of the panel springs into place, unless motion is reduced.
     private var motion: Animation? { InterfaceMotion.reduced(systemReduceMotion) ? nil : .spring(response: 0.36, dampingFraction: 0.86) }
@@ -157,17 +167,47 @@ struct VoiceChatPanel: View {
         case .listening: speech.listening ? ("waveform", AppText.text("請說")) : ("ellipsis", AppText.text("準備聽…"))
         case .thinking: ("ellipsis", AppText.text("想一下…"))
         case .speaking: ("speaker.wave.2.fill", AppText.text("回答中"))
-        case .idle: ("mic", "")
+        case .idle: chat.microphoneProblem != nil ? ("mic.slash.fill", AppText.text("聽不到你說話")) : ("keyboard", AppText.text("用打字問"))
+        }
+    }
+    private func send() {
+        let text = draft
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        draft = ""; writing = false
+        chat.send(text)
+    }
+    /// A line to write in, with the microphone beside it to go back to speaking.
+    private var writingRow: some View {
+        HStack(spacing: 8) {
+            TextField(AppText.text("想去哪裡？想問什麼？"), text: $draft).font(.body).submitLabel(.send).focused($writing)
+                .onSubmit(send)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                // The whole capsule opens the keyboard; the field itself only hears a tap on its line of text.
+                .contentShape(Capsule())
+                .simultaneousGesture(TapGesture().onEnded { VoiceChatOverlay.shared.takeKeyboard(); writing = true })
+                .accessibilityIdentifier("voice-chat-field")
+                .onAppear { VoiceChatOverlay.shared.takeKeyboard(); if openKeyboard { openKeyboard = false; writing = true } }
+            let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            Button { if empty { writing = false; chat.talk() } else { send() } } label: {
+                Image(systemName: empty ? "mic.fill" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 44, height: 44).background(Color.accentFill, in: Circle())
+            }
+            .buttonStyle(PhonePressStyle())
+            .accessibilityLabel(empty ? AppText.text("改用說的") : AppText.text("送出"))
+            .accessibilityIdentifier(empty ? "voice-chat-talk" : "voice-chat-send")
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
+                // The light round the screen moves with the voice; the symbol only changes. Pulsing without end it
+                // cost iOS 26 6% of the main thread.
                 Image(systemName: status.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
-                    .symbolEffect(.variableColor.iterative, isActive: chat.phase == .listening || chat.phase == .thinking)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 22)
+                    .symbolFrame(22, as: .subheadline)
                 Text(status.text).font(.subheadline.weight(.semibold))
                     .contentTransition(.opacity)
                 Spacer(minLength: 4)
@@ -179,7 +219,7 @@ struct VoiceChatPanel: View {
                 // A wrong answer can be sent to the developer, once the rider agrees.
                 if chat.reportable {
                     Button { if !chat.reported { askingReport = true } } label: {
-                        Image(systemName: chat.reported ? "checkmark.bubble" : "exclamationmark.bubble")
+                        Image(systemName: chat.reported ? "checkmark.bubble" : "exclamationmark.bubble").symbolSwap(chat.reported)
                             .font(.footnote.weight(.bold)).frame(width: 32, height: 32)
                             .background(Color(uiColor: .tertiarySystemFill), in: Circle())
                     }
@@ -187,17 +227,28 @@ struct VoiceChatPanel: View {
                     .accessibilityLabel(chat.reported ? AppText.text("已回報") : AppText.text("回報這次回答"))
                     .accessibilityIdentifier("voice-chat-report")
                 }
+                // A noisy train or a quiet library: write instead.
+                if !chat.typing {
+                    Button { openKeyboard = true; chat.type() } label: {
+                        Image(systemName: "keyboard").font(.footnote.weight(.bold)).frame(width: 32, height: 32)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(AppText.text("改用打字"))
+                    .accessibilityIdentifier("voice-chat-type")
+                }
                 // The language it listens in: a visitor can talk English to the Chinese app, and back.
                 Button { chat.switchLanguage() } label: {
-                    Text(verbatim: chat.language == .english ? "EN" : "中").font(.footnote.weight(.bold))
+                    Text(verbatim: chat.language == .english ? "EN" : "中").font(.footnote.weight(.bold)).contentTransition(.opacity)
                         .frame(minWidth: 32, minHeight: 32).background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(chat.language == .english ? AppText.text("改用中文聽") : AppText.text("改用英文聽"))
                 .accessibilityIdentifier("voice-chat-language")
-                Button { chat.end() } label: {
+                Button { Haptics.ended(); chat.end() } label: {
                     Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 32, height: 32)
                         .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle()).padding(.horizontal, -6)
                 }
                 .buttonStyle(.plain).accessibilityLabel(AppText.text("結束對話")).accessibilityIdentifier("voice-chat-close")
             }
@@ -207,6 +258,15 @@ struct VoiceChatPanel: View {
                     .contentTransition(.interpolate)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .accessibilityLabel(AppText.text("你說的：%@", words))
+            }
+            if let problem = chat.microphoneProblem, chat.phase == .idle {
+                Text(problem).font(.body).fixedSize(horizontal: false, vertical: true).transition(.opacity)
+                    .accessibilityIdentifier("voice-chat-problem")
+                // Turned off in Settings: only there can it come back.
+                if speech.blocked {
+                    Button(AppText.text("開啟設定")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).accessibilityIdentifier("voice-chat-settings")
+                }
             }
             // Listening after something was put on screen: one row, so the screen stays readable.
             let folded = chat.compact && chat.phase == .listening
@@ -244,30 +304,36 @@ struct VoiceChatPanel: View {
             }
             if let pending = chat.pending {
                 HStack(spacing: 8) {
-                    Button { chat.confirm(true) } label: {
-                        Text(pending.question).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).accessibilityIdentifier("voice-chat-confirm")
-                    Button { chat.confirm(false) } label: {
-                        Text(AppText.text("先不要")).font(.subheadline).frame(minHeight: 36).padding(.horizontal, 6)
+                    Button { Haptics.selection(); chat.confirm(true) } label: {
+                        Text(pending.question).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.borderedProminent).tint(Color.accentFill).buttonBorderShape(.capsule).accessibilityIdentifier("voice-chat-confirm")
+                    Button { Haptics.selection(); chat.confirm(false) } label: {
+                        Text(AppText.text("先不要")).font(.subheadline).frame(minHeight: 44).padding(.horizontal, 6)
                     }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+            if chat.typing, chat.phase == .idle {
+                writingRow.transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
         .animation(motion, value: chat.phase)
+        .animation(motion, value: chat.typing)
+        .animation(motion, value: chat.microphoneProblem)
         .animation(motion, value: chat.caption)
         .animation(motion, value: chat.choices)
         .animation(motion, value: chat.compact)
         .animation(motion, value: chat.pending != nil)
         .animation(motion, value: chat.reportable)
+        .animation(motion, value: chat.language)
         .animation(motion, value: speech.transcript.isEmpty)
         // A light tap when the answer starts and when listening starts again.
         .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: chat.phase) { _, new in new == .speaking }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .phoneGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .phoneGlass(in: RoundedRectangle(cornerRadius: MapChrome.Corner.card.rawValue, style: .continuous))
         // While it speaks, a tap stops it and listens: the way to cut in without waiting.
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: MapChrome.Corner.card.rawValue, style: .continuous))
         .onTapGesture { if chat.phase == .speaking { chat.interrupt() } }
         .alert(AppText.text("回報這次回答？"), isPresented: $askingReport) {
             Button(AppText.text("回報")) { chat.reportLastAnswer() }
@@ -310,7 +376,7 @@ private struct PlaceChoiceCard: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: place.isTransitPlace == true ? "tram.fill" : "mappin.circle.fill")
-                    .font(.title3).foregroundStyle(.tint).frame(width: 28)
+                    .font(.title3).foregroundStyle(.tint).symbolFrame(28, as: .title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(place.localizedName).font(.subheadline.weight(.semibold)).lineLimit(1)
                     if !place.address.isEmpty {
@@ -323,10 +389,10 @@ private struct PlaceChoiceCard: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: MapChrome.Corner.row.rawValue, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: MapChrome.Corner.row.rawValue, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PhonePressStyle())
         .scaleEffect(shown ? 1 : 0.94).opacity(shown ? 1 : 0)
         .onAppear { withAnimation(motion?.delay(delay)) { shown = true } }
         .accessibilityElement(children: .combine)
@@ -344,7 +410,7 @@ struct VoiceChatButton: View {
                 Spacer()
                 Button { Haptics.stage(); chat.start() } label: {
                     Label(AppText.text("問一下"), systemImage: "mic.fill").font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).frame(minHeight: 40)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
                 }
                 .buttonStyle(PhonePressStyle()).phoneGlass(in: Capsule())
                 .accessibilityIdentifier("voice-chat-navigation")
@@ -379,16 +445,16 @@ struct VoiceChatSettings: View {
 
     var body: some View {
         Section {
-            Toggle(AppText.text("使用線上 AI"), isOn: $enabled).accessibilityIdentifier("voice-chat-toggle")
+            Toggle(AppText.text("使用線上 AI"), isOn: $enabled).accentSwitch().accessibilityIdentifier("voice-chat-toggle")
         } header: {
             SectionHeader(title: AppText.text("線上 AI 與語音對話"), symbol: "bubble.left.and.text.bubble.right.fill", color: Brand.accent)
         } footer: {
             Text(AppText.text("開啟後，規劃行程時由 Claude 讀懂你說或打的話，Pro 還能按麥克風和「一路」來回對話；兩者共用每天的次數（免費版 %@ 次，Pro %@ 次）。關閉時，只用手機上的規則理解中文句子。",
-                              "\(OnlineJourneyReader.dailyLimit(pro: false))", "\(OnlineJourneyReader.dailyLimit(pro: true))"))
+                              "\(OnlineJourneyReader.dailyLimit(pro: false))", "\(OnlineJourneyReader.dailyLimit(pro: true))")).sectionNote()
         }
         if enabled {
             Section {
-                Toggle(AppText.text("用伺服器辨識語音"), isOn: $cloud).accessibilityIdentifier("voice-chat-cloud-recognition")
+                Toggle(AppText.text("用伺服器辨識語音"), isOn: $cloud).accentSwitch().accessibilityIdentifier("voice-chat-cloud-recognition")
                     .disabled(cloudOnly)
                 if cloud {
                     Picker(AppText.text("辨識服務"), selection: $recognizer) {
@@ -397,36 +463,36 @@ struct VoiceChatSettings: View {
                 }
                 // iOS 26's recogniser, on by default; off returns to the usual one, to compare.
                 if #available(iOS 26.0, *) {
-                    Toggle(AppText.text("新版手機語音辨識"), isOn: $modern).accessibilityIdentifier("voice-chat-modern-recognition")
+                    Toggle(AppText.text("新版手機語音辨識"), isOn: $modern).accentSwitch().accessibilityIdentifier("voice-chat-modern-recognition")
                         .disabled(cloudOnly)
                 }
                 Picker(AppText.text("說完後等多久"), selection: $pause) {
                     ForEach(VoiceSettings.Pause.allCases) { Text($0.label).tag($0.rawValue) }
                 }.accessibilityIdentifier("voice-chat-pause")
-                Toggle(AppText.text("回答時可以直接插話"), isOn: $bargeIn).accessibilityIdentifier("voice-chat-barge-in")
+                Toggle(AppText.text("回答時可以直接插話"), isOn: $bargeIn).accentSwitch().accessibilityIdentifier("voice-chat-barge-in")
                     .disabled(cloudOnly)
-                Toggle(AppText.text("回答完繼續聽"), isOn: $keepListening).accessibilityIdentifier("voice-chat-keep-listening")
+                Toggle(AppText.text("回答完繼續聽"), isOn: $keepListening).accentSwitch().accessibilityIdentifier("voice-chat-keep-listening")
             } header: {
                 Text(AppText.text("聆聽"))
             } footer: {
                 Text(cloud
-                     ? AppText.text("每句話的錄音會經由本 App 的伺服器交給所選的辨識服務（Groq 上的 Whisper，或 OpenAI 的語音模型）轉成文字，中英夾雜、店名和口音都聽得比較準；選的服務無法使用時自動改用另一個，都不行時才用手機上的辨識。錄音只用來轉文字，不保存。說「我是說…」更正時，之後會自動多等一下。")
-                     : AppText.text("只用手機上的辨識，錄音不會離開手機；中英夾雜的店名比較容易聽錯。說「我是說…」更正時，之後會自動多等一下。"))
+                     ? AppText.text("錄音會經由本 App 的伺服器交給辨識服務（Groq 上的 Whisper 或 OpenAI）轉成文字，中英夾雜、店名和口音比較準；無法使用時改用手機上的辨識。錄音只用來轉文字，不保存。")
+                     : AppText.text("只用手機上的辨識，錄音不會離開手機；中英夾雜的店名比較容易聽錯。說「我是說…」更正時，之後會自動多等一下。")).sectionNote()
             }
             Section {
                 Picker(AppText.text("回答長度"), selection: $length) {
                     ForEach(VoiceSettings.AnswerLength.allCases) { Text($0.label).tag($0.rawValue) }
                 }.accessibilityIdentifier("voice-chat-answer-length")
-                Toggle(AppText.text("需要時上網查詢"), isOn: $web).accessibilityIdentifier("voice-chat-web")
+                Toggle(AppText.text("需要時上網查詢"), isOn: $web).accentSwitch().accessibilityIdentifier("voice-chat-web")
             } header: {
                 Text(AppText.text("回答"))
             } footer: {
-                Text(AppText.text("關閉上網查詢時，營業時間、活動等最新資訊改用模型已知的內容回答，可能不是最新的。"))
+                Text(AppText.text("關閉上網查詢時，營業時間、活動等最新資訊改用模型已知的內容回答，可能不是最新的。")).sectionNote()
             }
         }
         // The voice answers and navigation prompts are spoken with; on the phone only, nothing leaves it.
         Section {
-            Toggle(AppText.text("導航時語音提示"), isOn: $prompts).accessibilityIdentifier("navigation-voice-toggle")
+            Toggle(AppText.text("導航時語音提示"), isOn: $prompts).accentSwitch().accessibilityIdentifier("navigation-voice-toggle")
             Picker(AppText.text("語速"), selection: $rate) {
                 ForEach(VoiceSettings.Rate.allCases) { Text($0.label).tag($0.rawValue) }
             }.accessibilityIdentifier("voice-chat-rate")
@@ -442,7 +508,7 @@ struct VoiceChatSettings: View {
             Text(AppText.text("聲音"))
         } footer: {
             if basicVoice {
-                Label(AppText.text("目前只有基本語音，念起來比較生硬。到 iPhone 的「設定 > 輔助使用 > 朗讀內容 > 聲音」，在中文（台灣）下載「高品質」或「進階」語音，回答和導航提示會自然很多。"), systemImage: "waveform.badge.plus")
+                Label(AppText.text("目前只有基本語音，念起來比較生硬。到 iPhone 的「設定 > 輔助使用 > 朗讀內容 > 聲音」，在中文（台灣）下載「高品質」或「進階」語音，回答和導航提示會自然很多。"), systemImage: "waveform.badge.plus").sectionNote()
             }
         }
         if enabled {
@@ -451,7 +517,7 @@ struct VoiceChatSettings: View {
                 Toggle(AppText.text("只用雲端"), isOn: Binding(get: { cloudOnly }, set: { on in
                     cloudOnly = on
                     if on { cloud = true; AIConsent.answer(true) }
-                })).accessibilityIdentifier("assistant-cloud-only")
+                })).accentSwitch().accessibilityIdentifier("assistant-cloud-only")
                 NavigationLink(AppText.text("資料如何使用")) {
                     List { Text(AIConsent.message) }
                         .navigationTitle(AppText.text("資料如何使用")).navigationBarTitleDisplayMode(.inline)
@@ -459,7 +525,7 @@ struct VoiceChatSettings: View {
             } header: {
                 Text(AppText.text("隱私與資料"))
             } footer: {
-                Text(AppText.text("只用雲端：手機只負責即時顯示你說的話、判斷你說完了沒和插話；你說了什麼一律以伺服器的辨識為準，句子也只由 Claude 理解，不用手機上的規則。伺服器出問題時會直接告訴你，不會改用手機上的結果，方便確認雲端服務本身的表現。每句話會多等一下伺服器；回答仍由 iPhone 的語音念出。"))
+                Text(AppText.text("只用雲端：語音辨識和理解都只交給伺服器；伺服器沒回應時會直接告訴你，不會改用手機上的結果。每句話會多等一下。")).sectionNote()
             }
         }
     }

@@ -22,7 +22,7 @@ public enum ArrivalPlanning {
         var rides = trip.rides, cursor = 0.0
         for index in rides.indices {
             cursor += walking[index]
-            if rides[index].route.mode != .bus {
+            if rides[index].route.mode != .bus, rides[index].train == nil {
                 rides[index].railService = metadata.metro.combinedService(routeID: rides[index].route.id,
                     direction: rides[index].direction, from: rides[index].boarding.stationID,
                     to: rides[index].alighting.stationID, at: departure.addingTimeInterval(cursor))

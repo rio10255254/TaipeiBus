@@ -223,6 +223,11 @@ final class LiveActivityUsabilityTests: JourneyUsabilityTestBase {
             let names = ["waiting", "riding", "alighting", "walking", "cycling", "transfer", "stale", "due", "long"]
             for (index, name) in names.enumerated() {
                 if index > 0 { button("island-next").tap() }
+                // A tap made while a slow simulator is still settling can be lost, and every later
+                // picture would then show the scenario before the one it is named after.
+                let shown = app.buttons.matching(NSPredicate(format: "identifier == 'island-scenario' AND label ENDSWITH %@", name)).firstMatch
+                if !shown.waitForExistence(timeout: 5), index > 0 { button("island-next").tap() }
+                XCTAssertTrue(shown.waitForExistence(timeout: 10), "The page should show \(name)")
                 for id in ["island-compact", "island-minimal", "island-expanded", "island-lock"] {
                     XCTAssertTrue(app.descendants(matching: .any).matching(identifier: id).firstMatch.waitForExistence(timeout: 10))
                 }
