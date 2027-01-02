@@ -226,6 +226,15 @@ public struct MetroNetwork: Codable, Sendable {
               board + ride.stops.count <= pattern.stationIDs.count else { return false }
         return Array(pattern.stationIDs[board..<(board + ride.stops.count)]) == ride.stops.map(\.stationID)
     }
+    /// Whether trains from the same platform that run at this hour turn back before this ride ends, or pass its stop.
+    public func someTrainsMiss(_ ride: TransitRide, at date: Date) -> Bool {
+        guard let planned = pattern(ride.route.id, direction: ride.direction) else { return false }
+        return patterns.contains { other in
+            guard other.lineID == planned.lineID, other.direction == ride.direction, activeHeadway(other, at: date) != nil,
+                  let board = other.stationIDs.firstIndex(of: ride.boarding.stationID), board < other.stationIDs.count - 1 else { return false }
+            return !other.stationIDs[board...].contains(ride.alighting.stationID)
+        }
+    }
     public func ridingSeconds(routeID: String, direction: String, from: String, to: String) -> Double? {
         guard let pattern = pattern(routeID, direction: direction),
               let first = pattern.stationIDs.firstIndex(of: from), let last = pattern.stationIDs.firstIndex(of: to), last > first else { return nil }

@@ -24,7 +24,7 @@ private struct JourneyWaitingStage: View {
                 if ride.route.mode == .bus {
                     TimelineView(.periodic(from: .now, by: 15)) { timeline in
                         CompanionBusRow(model: model, planner: planner, ride: ride,
-                            reach: planner.stillWalking(at: index) ? leg.duration ?? 0 : 0, date: timeline.date)
+                            reach: planner.walksNext(at: index, date: timeline.date) ? leg.duration ?? 0 : 0, date: timeline.date)
                     }
                 }
                 JourneyWaitingActions(model: model, planner: planner, index: index) { model.boardCurrentRide() }
@@ -204,7 +204,7 @@ private struct JourneyWaitingActions: View {
         dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
     }
     /// While walking is the next thing to do, it carries the prominent style; "已上車" takes it back at the stop.
-    private var stillWalking: Bool { planner.stillWalking(at: index) }
+    private var stillWalking: Bool { planner.walksNext(at: index, date: Date()) }
     var body: some View {
         VStack(spacing: 6) {
             layout {
@@ -271,8 +271,12 @@ struct JourneyArrivalView: View {
                     .accessibilityLabel(ride.route.mode == .bus ? (self.wait ?? AppText.text("路線到站：%@", wait)) : wait)
                     .liveFont(.subheadline, weight: .medium).monospacedDigit()
                 }
-                let others = otherVariants, name = ride.route.localizedDisplayName
-                if !others.isEmpty {
+                if ride.route.mode != .bus {
+                    if ride.route.mode != .ferry, model.metadata.metro.someTrainsMiss(ride, at: model.planner.clock(timeline.date)) {
+                        Text(AppText.text("有些列車不到「%@」，上車前請確認。", ride.alighting.localizedName)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)
+                    }
+                } else if case let others = otherVariants, !others.isEmpty {
+                    let name = ride.route.localizedDisplayName
                     // Beside a 308A, 「308」 tells the rider nothing about which one this is: the stop does.
                     Text(others.contains { $0.localizedDisplayName.hasPrefix(name) } ? AppText.text("有些 %@ 不到「%@」，上車前請確認。", name, ride.alighting.localizedName)
                          : AppText.text("上車前請確認「%@」走法。", name)).liveFont(.caption).foregroundStyle(MapChrome.secondaryText)

@@ -214,6 +214,13 @@ extension JourneyPlannerModel {
         guard walkingLegIndex == index, let progress = walkingProgress, progress.hasConfirmedProgress else { return false }
         return progress.remainingDistance > 80
     }
+    /// Whether walking is the next thing to do. Until the phone has found the rider on a real walk, for as long as it
+    /// takes: 「已上車」 stood out the moment they set off.
+    func walksNext(at index: Int, date: Date) -> Bool {
+        guard walkingLegIndex != index || walkingProgress?.confirmedAt == nil else { return stillWalking(at: index) }
+        guard started, currentStep == .walk(index), let leg = selected?.walks[index], !leg.drives, !leg.internalTransfer else { return false }
+        return (leg.distance ?? 0) > 150 && date.timeIntervalSince(stepBegan) < leg.duration ?? 0
+    }
 
     /// The same for the walk to the destination. Before the first place on it is known, nobody has arrived
     /// at the end of a long walk either.

@@ -464,8 +464,8 @@ struct MetroBoardingRows: View {
                 }.liveFont(.caption) }
             } else {
                 ForEach(Array(arrivals.prefix(3).enumerated()), id: \.offset) { index, arrival in
-                    // The first one is the banner's own; here it is only the button that follows it.
-                    let repeated = index == 0 && !showsSource
+                    // The first one is the banner's own, unless the rider cannot be there for it; here it is only the button that follows it.
+                    let repeated = index == 0 && !showsSource && model.reachableTrain(ride, at: date) == nil
                     if !repeated || arrival.trainID.map({ model.metroTrain($0) != nil }) == true { HStack {
                         Text(index == 0 ? AppText.text(ride.route.mode == .ferry ? "下一班船" : "下一班列車") : AppText.text("後續班次")).liveFont(.subheadline)
                         Spacer()
@@ -527,21 +527,25 @@ private struct MetroApproachLine: View {
                 guard let seconds = train.seconds else { return nil }
                 return (seconds / 5).rounded() * 60
             }
+            // The card above names the train the rider can reach; one that comes before they are there is not it.
+            let ready = model.reachableTrain(ride, at: date) == nil ? 0 : model.planner.boardingRideIndex.flatMap { model.planner.secondsToPlatform(at: $0, date: date) } ?? 0
+            let theirs = ready == 0 ? trains.first?.id : trains.first { ($0.seconds ?? 0) >= ready }?.id
             ApproachLine(tint: RouteTint.accent(for: ride.route.name), metres: metres, order: trains.map { $0.id }) {
-                ForEach(trains) { train in button(train, leading: train.id == trains.first?.id) }
+                ForEach(trains) { train in button(train, first: train.id == trains.first?.id, leading: train.id == theirs) }
             }.accessibilityElement(children: .contain).accessibilityIdentifier("metro-boarding-arrivals")
         }
     }
-    private func button(_ train: Coming, leading: Bool) -> some View {
+    private func button(_ train: Coming, first: Bool, leading: Bool) -> some View {
         let followed: Bool = train.train.map { model.isFollowingTrain($0) } ?? false
         let hint: String = train.train == nil ? "" : followed ? AppText.text("停止追蹤") : AppText.text("追蹤")
-        var spoken: String = leading ? AppText.text(ride.route.mode == .ferry ? "下一班船" : "下一班列車") : AppText.text("後續班次")
+        var spoken: String = first ? AppText.text(ride.route.mode == .ferry ? "下一班船" : "下一班列車") : AppText.text("後續班次")
         spoken += "，" + train.label
         if followed { spoken += "，" + AppText.text("追蹤中") }
         return Button {
             if let id = train.train { model.toggleTrainTracking(id); Haptics.toggle(model.isFollowingTrain(id)) }
         } label: {
-            ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), text: train.label, leading: leading, followed: followed)
+            ApproachStop(symbol: ride.route.mode.symbol, tint: RouteTint.accent(for: ride.route.name), 
+                         text: first && !leading ? AppText.text("下一班 %@", train.label) : train.label, leading: leading, followed: followed)
         }
         .buttonStyle(PhonePressStyle()).allowsHitTesting(train.train != nil)
         .accessibilityLabel(spoken).accessibilityHint(hint).accessibilityIdentifier(train.identifier)

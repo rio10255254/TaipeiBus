@@ -89,6 +89,8 @@ public struct JourneyChoice: Sendable {
     public let ending: String?
     /// The lines on its card (`TransitTrip.linesID`), and where it cycles.
     public let lines: String?
+    /// The time its card prints: everything, or the travel alone while a wait on it is unknown.
+    let shown: Double
     /// Needs a car or taxi for a part of the way.
     public let drives: Bool
     /// A taxi taken by choice, where transit goes too: offered beside the others, and never what they are measured by.
@@ -104,6 +106,7 @@ public struct JourneyChoice: Sendable {
         self.coach = coach; self.trunk = trunk; self.drives = drives; self.hailed = hailed; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
         self.transfers = transfers; self.rentals = rentals; self.unknownWaits = unknownWaits; self.supplyRisk = supplyRisk
+        shown = unknownWaits > 0 && elapsed.isFinite ? max(0, elapsed - waiting - self.idle) : elapsed
         self.transitLed = transitLed
         score = JourneyPreferenceCost.score(elapsed: elapsed, walking: walking, waiting: waiting,
             transfers: transfers, rentals: rentals, unknownWaits: unknownWaits, supplyRisk: supplyRisk, preferences: preferences) + max(0, expense)
@@ -112,13 +115,16 @@ public struct JourneyChoice: Sendable {
 
 public enum JourneyChoiceRanking {
     /// How many more minutes `choice` shows than `other`: the difference between the two times as the
-    /// cards print them, so a rider who subtracts one from the other gets the same number.
+    /// cards print them, so a rider who subtracts one from the other gets the same number. A card whose wait nobody knows
+    /// prints the travel alone: 「慢 55 分」 stood under 46 minutes, beside a route of 43.
     static func shownDifference(_ choice: JourneyChoice, _ other: JourneyChoice) -> Int {
-        guard choice.elapsed.isFinite, other.elapsed.isFinite else { return 0 }
-        return Int(ceil(max(0, choice.elapsed) / 60)) - Int(ceil(max(0, other.elapsed) / 60))
+        guard choice.elapsed.isFinite, other.elapsed.isFinite, alike(choice, other) else { return 0 }
+        return Int(ceil(max(0, choice.shown) / 60)) - Int(ceil(max(0, other.shown) / 60))
     }
+    /// Whether both cards print the same kind of time: with the waiting, or without.
+    private static func alike(_ choice: JourneyChoice, _ other: JourneyChoice) -> Bool { (choice.unknownWaits == 0) == (other.unknownWaits == 0) }
     public static func reason(for choice: JourneyChoice, comparedTo other: JourneyChoice) -> String? {
-        let extra = choice.elapsed - other.elapsed
+        let extra = alike(choice, other) ? choice.shown - other.shown : 0
         if choice.transfers < other.transfers {
             if extra > 90, extra <= 300 {
                 if AppLanguage.current == .english, other.transfers-choice.transfers == 1 {
@@ -134,7 +140,7 @@ public enum JourneyChoiceRanking {
         let foot = other.walking - choice.walking
         if foot >= 120 { return AppText.text("少走 %@ 分", Int((foot / 60).rounded())) }
         if extra <= -120 { return AppText.text("快約 %@ 分", -shownDifference(choice, other)) }
-        return nil
+        return choice.unknownWaits < other.unknownWaits ? AppText.text("等車時間較確定") : nil
     }
     /// The least time a bike rental must save to be recommended over a route without one.
     public static let rentalSaving = 300.0
@@ -196,7 +202,10 @@ public enum JourneyChoiceRanking {
         }
         if choice.rentals == 0, other.rentals > 0 { return AppText.text("不用借還車") }
         let foot = other.walking - choice.walking
-        return foot >= 120 ? AppText.text("少走 %@ 分", Int((foot / 60).rounded())) : nil
+        if foot >= 120 { return AppText.text("少走 %@ 分", Int((foot / 60).rounded())) }
+        if choice.unknownWaits < other.unknownWaits { return AppText.text("等車時間較確定") }
+        // The usual wait is in the count, and this one may be longer: worth a look, and no promise of minutes.
+        return !alike(choice, other) && choice.elapsed + unknownWaitAllowance + 120 <= other.elapsed ? AppText.text("可能較快") : nil
     }
     /// What a taxi has to save before it stands first: transit that takes this much longer, or that runs again only
     /// in the morning, is hardly a way there.

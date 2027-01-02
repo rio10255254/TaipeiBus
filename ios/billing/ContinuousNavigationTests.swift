@@ -212,7 +212,10 @@ import XCTest
         let unseen = model.boardingInformation(ride, at: date)
         XCTAssertTrue(unseen.source.hasPrefix("可搭班次"), "Before the phone has found them, they are as far as planned: \(unseen)")
         XCTAssertGreaterThan(unseen.seconds ?? 0, 590)
+        model.planner.stepBegan = date
+        XCTAssertTrue(model.planner.walksNext(at: 0, date: date), "Ten minutes on foot: the way there stands out, not 「已上車」")
         model.planner.stepBegan = date.addingTimeInterval(-700)
+        XCTAssertFalse(model.planner.walksNext(at: 0, date: date))
         XCTAssertFalse(model.boardingInformation(ride, at: date).source.hasPrefix("可搭班次"), "Long enough under way to be there")
         model.planner.updateWalking(index: 0, coordinate: south(590), accuracy: 5, timestamp: date, now: date)
         XCTAssertTrue(model.planner.stillWalking(at: 0))
@@ -224,6 +227,7 @@ import XCTest
         let later = date.addingTimeInterval(450)
         model.planner.updateWalking(index: 0, coordinate: south(30), accuracy: 5, timestamp: later, now: later)
         XCTAssertFalse(model.boardingInformation(ride, at: later).source.hasPrefix("可搭班次"), "At the station the next train is the one that matters")
+        XCTAssertFalse(model.planner.walksNext(at: 0, date: later), "There sooner than planned: now boarding is next")
     }
     /// By YouBike to the 板南線: on foot to the bicycle the card named the next train, twenty minutes before the rider was there.
     func testOnTheWayByBicycleTheTrainNamedIsOneTheRiderCanReach() async throws {

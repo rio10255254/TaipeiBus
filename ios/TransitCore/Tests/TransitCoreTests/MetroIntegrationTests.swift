@@ -208,6 +208,27 @@ final class MetroIntegrationTests: XCTestCase {
         let beyond = TransitRide(route:route,direction:"1",stops:Array(stops[1...]),coordinates:[])
         XCTAssertFalse(metro.canServe(beyond,patternID:alternate.id,direction:"1",destinationStationID:alternate.stationIDs.last!))
     }
+    /// 國父紀念館 to 南港展覽館: 「請確認走法」 stood beside a line of which every train goes there.
+    func testOnlyARideThatSomeTrainsDoNotMakeAsksTheRiderToCheck() throws {
+        let metro = try network(); var metadata = TransitMetadata(); metro.attach(to:&metadata)
+        func ride(_ line: String, _ from: String, _ to: String) throws -> TransitRide {
+            for pattern in metro.patterns where pattern.id.hasSuffix(line) {
+                let stops = metadata.orderedStops(routeID:pattern.id,direction:pattern.direction)
+                if let a = stops.firstIndex(where: { $0.stationID.hasSuffix(":" + from) }), let b = stops.firstIndex(where: { $0.stationID.hasSuffix(":" + to) }), a < b {
+                    return TransitRide(route:try XCTUnwrap(metadata.routes[pattern.id]),direction:pattern.direction,stops:Array(stops[a...b]),coordinates:[])
+                }
+            }
+            throw XCTSkip("No ride from \(from) to \(to)")
+        }
+        for hour in 0..<18 {
+            let date = noon().addingTimeInterval(Double(hour - 6) * 3600)
+            XCTAssertFalse(metro.someTrainsMiss(try ride("BL-1","BL17","BL23"),at:date), "\(date)")
+            XCTAssertFalse(metro.someTrainsMiss(try ride("O-1","O05","O12"),at:date), "Both branches go as far as 大橋頭")
+            XCTAssertFalse(metro.someTrainsMiss(try ride("BR-1","BR10","BR19"),at:date))
+        }
+        XCTAssertTrue(metro.someTrainsMiss(try ride("O-1","O05","O21"),at:noon()), "Every other train goes to 蘆洲")
+        XCTAssertTrue(metro.someTrainsMiss(try ride("O-2","O05","O54"),at:noon()))
+    }
     func testPublishedDwellBelongsToOriginStationInBothDirections() throws {
         let metro = try network()
         let a = try XCTUnwrap(metro.patterns.first { $0.id.hasSuffix("BL-1") && $0.direction == "0" })

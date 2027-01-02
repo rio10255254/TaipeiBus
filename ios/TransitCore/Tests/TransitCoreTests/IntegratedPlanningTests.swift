@@ -263,6 +263,21 @@ final class IntegratedPlanningTests: XCTestCase {
         let unknown = JourneyChoice(id:"617副",group:"617副",elapsed:1980,walking:60,waiting:300,transfers:0,rentals:0,unknownWaits:1)
         XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:unknown,versus:known),"少走 3 分，等車時間不確定")
         XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:known,versus:unknown),"等車時間較確定，多走 3 分")
+        // 13:46: 「慢 55 分」 under 「行程約 46 分」 and 「快 55 分」 beside 43: fifty of them were a wait the card does not count.
+        let metro = JourneyChoice(id:"BL>BR",group:"BL",elapsed:2_573,walking:1_029,waiting:313,transfers:1,rentals:0,unknownWaits:0)
+        let buses = JourneyChoice(id:"270>630",group:"270",elapsed:5_851,walking:302,waiting:3_110,transfers:1,rentals:0,unknownWaits:1)
+        XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:buses,versus:metro),"少走 12 分，等車時間不確定")
+        XCTAssertEqual(JourneyChoiceRanking.headline(for:metro,versus:buses),"等車時間較確定", "Still worth pointing out")
+        XCTAssertEqual(JourneyChoiceRanking.reason(for:metro,comparedTo:buses),"等車時間較確定")
+        // Neither wait is known: both cards print the travel alone, 46 and 43 minutes here.
+        let other = JourneyChoice(id:"270>204",group:"270",elapsed:3_200,walking:302,waiting:640,transfers:1,rentals:0,unknownWaits:1)
+        XCTAssertEqual(JourneyChoiceRanking.headline(for:other,versus:buses),"快 3 分")
+        XCTAssertEqual(JourneyChoiceRanking.tradeoff(for:buses,versus:other),nil)
+        // A bus whose wait is a guess, when the chosen one is half an hour away: no minutes are promised.
+        let late = JourneyChoice(id:"late",group:"18",elapsed:4_200,walking:300,waiting:1_800,transfers:0,rentals:0,unknownWaits:0)
+        let guess = JourneyChoice(id:"guess",group:"20",elapsed:2_400,walking:300,waiting:300,transfers:0,rentals:0,unknownWaits:1)
+        XCTAssertEqual(JourneyChoiceRanking.headline(for:guess,versus:late),"可能較快")
+        XCTAssertNil(JourneyChoiceRanking.headline(for:late,versus:late))
     }
     func testAlternativesSayWhatTheyGainAndWhatTheyCost() {
         let metro = JourneyChoice(id:"metro",group:"BL",elapsed:1440,walking:1020,waiting:180,transfers:0,rentals:0,unknownWaits:0)
