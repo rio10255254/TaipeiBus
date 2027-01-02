@@ -140,6 +140,10 @@ public enum StationSearch {
         values.remove("")
         return values
     }
+    /// 「南京復興」 and 「捷運南京復興站」 name one station, as 「台北車站」 and 「臺北車站(忠孝)」 do.
+    public static func sameStation(_ first: String, _ second: String) -> Bool {
+        first == second || !aliases(first).isDisjoint(with: aliases(second))
+    }
     public static func rank(name: String, query: String, vocabulary: SearchVocabulary = SearchVocabulary()) -> Int? {
         let input = SearchQuery(query, vocabulary: vocabulary)
         let indexed = IndexedName(name)

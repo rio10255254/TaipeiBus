@@ -42,4 +42,14 @@ final class SearchToleranceTests: XCTestCase {
         XCTAssertEqual(index.search("市政府", near: here).map(\.id), ["taipei", "near", "taichung", "taoyuan"],
                        "Out of reach, the metro station still leads the bus stop")
     }
+
+    func testAStationIsTheSameHoweverItsStopsCallIt() {
+        for (first, second) in [("南京復興", "捷運南京復興站"), ("台北車站", "臺北車站(忠孝)"), ("內湖", "捷運內湖站(1號出口)"), ("板橋", "板橋")] {
+            XCTAssertTrue(StationSearch.sameStation(first, second), "\(first) \(second)")
+            XCTAssertTrue(StationSearch.sameStation(second, first), "\(second) \(first)")
+        }
+        for (first, second) in [("南京復興", "南京敦化路口"), ("南京三民", "南京公寓(捷運南京三民)"), ("板橋", "新埔"), ("中山", "中山國小")] {
+            XCTAssertFalse(StationSearch.sameStation(first, second), "\(first) \(second)")
+        }
+    }
 }

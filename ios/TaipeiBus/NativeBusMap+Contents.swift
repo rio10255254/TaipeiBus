@@ -233,9 +233,10 @@ extension NativeBusMap.Coordinator {
             }
             add(ride.boarding.coordinate, id: ride.boarding.stationID, title: AppText.text(index == 0 ? "上車" : "轉乘") + " · " + ride.boarding.bilingualName)
             features[ride.boarding.stationID]?.attributes["icon"] = tripIcon("boarding", route: route)
-            // Two lines each number their platforms at one station; its name is read once.
+            // Two lines each number their platforms at one station, and the bus stop outside calls it 「捷運…站」; its name is
+            // read once, where the next ride is boarded.
             if index > 0, let before = option.rides[index - 1].train == nil && ride.train == nil ? option.rides[index - 1].alighting : nil,
-               before.stationID != ride.boarding.stationID, before.name == ride.boarding.name,
+               before.stationID != ride.boarding.stationID, StationSearch.sameStation(before.name, ride.boarding.name),
                before.coordinate.distance(to: ride.boarding.coordinate) < 300 {
                 features[before.stationID]?.attributes["name"] = ""
             }
