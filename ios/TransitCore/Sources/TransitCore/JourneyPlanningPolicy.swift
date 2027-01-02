@@ -287,6 +287,8 @@ public enum JourneyChoiceRanking {
         append(best)
         // Not everyone has a car or gets a taxi there: the way without one stands beside it.
         if best.drives { append(ordered.first { !$0.drives && $0.transitLed && $0.elapsed <= best.elapsed * 3 }) }
+        // Nor does everyone ride a bicycle: the best way without one is kept, even where it takes a good while longer.
+        if best.rentals > 0 { append(ordered.first { $0.rentals == 0 && !$0.drives && $0.transitLed && $0.elapsed <= best.elapsed * 2 }) }
         // Beside a coach stands the best train, as the coach does beside the trains: one seat and no traffic, for a little longer.
         // At night it is the morning's: hours asleep at home are not hours on the way.
         if best.coach { append(ordered.first { !$0.coach && $0.fare != nil && $0.transitLed && $0.drives == best.drives && $0.elapsed - $0.idle <= (best.elapsed - best.idle) * 1.6 }) }

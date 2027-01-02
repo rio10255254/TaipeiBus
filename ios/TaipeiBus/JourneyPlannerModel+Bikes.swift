@@ -313,6 +313,7 @@ extension JourneyPlannerModel {
                 for choice in pending where self.connectionBases[choice.id] == nil { self.connectionBases[choice.id] = choice }
                 let cycling = pending.filter(\.cycles)
                 self.attemptedBikeConnections.formUnion(cycling.map(self.bikeChoiceKey))
+                self.reserveOrdinary(pending)
                 await self.verifyConnections(pending.filter { !$0.cycles }, cycling: cycling,
                     limit: budget.verification, token: token)
             } else {

@@ -28,6 +28,17 @@ final class IntegratedPlanningTests: XCTestCase {
                                                          choice("both", 1_400, walk: 60, rentals: 2)]).count, 3)
     }
 
+    /// 08:19, Ren'ai Road to Neihu: three ways with a YouBike in 41 to 47 minutes, and the 56 minutes without one were left out.
+    func testAWayWithoutABicycleStandsBesideTheBicycles() {
+        func choice(_ id: String, _ minutes: Double, walk: Double, rentals: Int, changes: Int = 0) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: minutes * 60, walking: walk * 60, waiting: 240, transfers: changes, rentals: rentals, unknownWaits: 0)
+        }
+        let bicycles = [choice("metro", 41, walk: 8, rentals: 1), choice("630", 47, walk: 7, rentals: 1), choice("trunk", 43, walk: 9, rentals: 1)]
+        XCTAssertEqual(Array(JourneyChoiceRanking.recommended(bicycles + [choice("plain", 57, walk: 12, rentals: 0, changes: 1)]).prefix(2)), ["metro", "plain"])
+        XCTAssertFalse(JourneyChoiceRanking.recommended(bicycles + [choice("plain", 90, walk: 12, rentals: 0, changes: 1)]).contains("plain"), "Not one that takes more than twice as long")
+        XCTAssertEqual(JourneyChoiceRanking.recommended(bicycles + [choice("plain", 42, walk: 15, rentals: 0, changes: 1)]).first, "plain", "As quick without a bicycle: it leads")
+    }
+
     func testProgressiveCandidatesDoNotChangeTheCompleteSearch() {
         let (metadata,bikes,counts) = fixture(), planner = MultimodalPlanner(metadata:metadata)
         let log = Preliminary()

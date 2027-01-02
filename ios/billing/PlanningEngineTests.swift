@@ -52,6 +52,23 @@ import UserNotifications
         XCTAssertTrue(p.options.contains { $0.id == bus.id },"The convenient no-rental choice remains available")
     }
 
+    /// At 08:19 from Ren'ai Road to Neihu the metro took as long as a YouBike to it, and was not in the list: the
+    /// bicycles had asked for every street there was room for.
+    func testRoutesWithoutABicycleKeepRoomToBeChecked() async throws {
+        let p = JourneyPlannerModel(); defer { p.finish() }
+        p.testGate = DirectionsRequestGate(window:60,limits:[40,36,24,2],concurrency:2,spacing:0)
+        p.testStreet = { input, _ in WalkingLeg(from:input.from,to:input.to,coordinates:[input.from,input.to],distance:120,duration:100) }
+        let choices = (1...6).map { n -> JourneyOption in
+            var choice = transit("bus\(n)",seconds:1000 + Double(n)), step = Double(n) * 0.001
+            choice.walks = [WalkingLeg(from:a,to:.init(latitude:a.latitude+step,longitude:a.longitude)),
+                WalkingLeg(from:.init(latitude:b.latitude+step,longitude:b.longitude),to:b)]
+            return choice
+        }
+        await p.checkCandidates(choices,limit:24,token:p.generation)
+        XCTAssertEqual(Set(p.verifiedPool.map(\.id)),Set(choices.prefix(4).map(\.id)),"The leading choice and the next three; the others only with room to spare")
+        XCTAssertEqual(p.testGate?.statistics.started,[0,2,6,0])
+    }
+
     func testFirstChoiceChecksBothWalkingEndsTogether() async throws {
         let p = JourneyPlannerModel()
         var option = transit()

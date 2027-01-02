@@ -24,7 +24,13 @@ import Combine
 /// One budget for the whole app: initial choices and active guidance retain room
 /// even while many optional street/dock combinations are being compared.
 @MainActor final class DirectionsRequestGate {
-    enum Priority: Int { case navigation, firstChoice, alternatives }
+    /// `ordinary`: the next best routes that need no bicycle. Bicycles shorten nearly every route and ask for
+    /// three streets each, so without room of their own these were put off and never listed.
+    enum Priority: Int, CaseIterable {
+        case navigation, firstChoice, ordinary, alternatives
+        /// Put off when there is no room, instead of waiting for it.
+        var optional: Bool { rawValue >= Priority.ordinary.rawValue }
+    }
     enum Deferred: Error { case optionalComparison }
     static let shared = DirectionsRequestGate()
     private struct Waiter {
@@ -47,11 +53,11 @@ import Combine
     private var blockedUntil = 0.0
     /// How the budget has been spent since launch, for the timing state the usability tests read.
     struct Statistics {
-        var started = [0, 0, 0]
+        var started = Priority.allCases.map { _ in 0 }
         var deferred = 0, throttled = 0, interrupted = 0
         var waited = 0.0, longestWait = 0.0, busy = 0.0, longestRequest = 0.0
         var summary: [String: Any] {
-            ["navigation": started[0], "first_choice": started[1], "alternatives": started[2], "deferred": deferred,
+            ["navigation": started[0], "first_choice": started[1], "ordinary": started[2], "alternatives": started[3], "deferred": deferred,
              "throttled": throttled, "interrupted": interrupted, "wait_s": waited, "longest_wait_s": longestWait,
              "busy_s": busy, "longest_request_s": longestRequest]
         }
@@ -59,14 +65,14 @@ import Combine
     private(set) var statistics = Statistics()
     private var enqueued: [UUID: Double] = [:], begun: [UUID: Double] = [:]
 
-    init(window: Double = 60, limits: [Int] = [40, 36, 12], concurrency: Int = 2, spacing: Double = 0.35) {
-        precondition(window > 0 && limits.count == 3 && limits.allSatisfy { $0 > 0 } && concurrency > 0 && spacing >= 0)
+    init(window: Double = 60, limits: [Int] = [40, 36, 24, 12], concurrency: Int = 2, spacing: Double = 0.35) {
+        precondition(window > 0 && limits.count == Priority.allCases.count && limits.allSatisfy { $0 > 0 } && concurrency > 0 && spacing >= 0)
         self.window = window; self.limits = limits; self.concurrency = concurrency; self.spacing = spacing
     }
     func acquire(_ priority: Priority) async throws -> UUID {
         try Task.checkCancellation()
         let now = ProcessInfo.processInfo.systemUptime
-        if priority == .alternatives,
+        if priority.optional,
            blockedUntil > now || recent.filter({ now-$0 < window }).count >= limits[priority.rawValue] {
             statistics.deferred += 1
             throw Deferred.optionalComparison
@@ -152,7 +158,7 @@ import Combine
         var delay = max(0, blockedUntil - now)
         if let last = recent.last { delay = max(delay,spacing - (now-last)) }
         let limit = limits[waiter.priority.rawValue]
-        if waiter.priority == .alternatives, blockedUntil > now || recent.count >= limit {
+        if waiter.priority.optional, blockedUntil > now || recent.count >= limit {
             statistics.deferred += 1; enqueued[waiter.id] = nil
             waiting.remove(at:index).continuation.resume(throwing:Deferred.optionalComparison); drain(); return
         }

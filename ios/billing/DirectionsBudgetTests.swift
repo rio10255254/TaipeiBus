@@ -4,9 +4,12 @@ import MapKit
 
 @MainActor final class DirectionsBudgetTests: XCTestCase {
     func testAlternativesReserveCapacityForANewSearchAndNavigation() async throws {
-        let gate = DirectionsRequestGate(window:0.25,limits:[4,3,1],concurrency:1,spacing:0)
+        let gate = DirectionsRequestGate(window:0.25,limits:[4,3,2,1],concurrency:1,spacing:0)
         let first = try await gate.acquire(.alternatives); gate.release(first)
         do { _ = try await gate.acquire(.alternatives); XCTFail("Optional comparisons must stop before exhausting new-search capacity") }
+        catch is DirectionsRequestGate.Deferred {} catch { XCTFail("Unexpected \(error)") }
+        let ordinary = try await gate.acquire(.ordinary); gate.release(ordinary)
+        do { _ = try await gate.acquire(.ordinary); XCTFail("A route without a bicycle has more room, not all of it") }
         catch is DirectionsRequestGate.Deferred {} catch { XCTFail("Unexpected \(error)") }
         let requested = try await gate.acquire(.firstChoice)
         gate.release(requested)
@@ -14,7 +17,7 @@ import MapKit
         gate.release(navigation)
     }
     func testWholeAppWindowAndConcurrencyHoldAcrossSeveralCallers() async throws {
-        let gate = DirectionsRequestGate(window:0.15,limits:[4,4,4],concurrency:2,spacing:0.001)
+        let gate = DirectionsRequestGate(window:0.15,limits:[4,4,4,4],concurrency:2,spacing:0.001)
         var starts = 0, active = 0, maximum = 0
         let tasks = (0..<12).map { _ in Task {
             try await gate.execute(.firstChoice) {
@@ -32,7 +35,7 @@ import MapKit
         for i in granted.indices.dropFirst(4) { XCTAssertGreaterThanOrEqual(granted[i]-granted[i-4],0.15-0.000_001) }
     }
     func testProviderThrottleWaitsAndRetriesInsteadOfRemovingEveryRoute() async throws {
-        let gate = DirectionsRequestGate(window:0.12,limits:[4,4,4],concurrency:2,spacing:0)
+        let gate = DirectionsRequestGate(window:0.12,limits:[4,4,4,4],concurrency:2,spacing:0)
         var calls = 0
         let began = ProcessInfo.processInfo.systemUptime
         let result = try await gate.execute(.firstChoice) {
@@ -44,7 +47,7 @@ import MapKit
         XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime-began,0.1)
     }
     func testCancelledOperationReleasesItsSlotForTheNextSearch() async throws {
-        let gate = DirectionsRequestGate(window:0.1,limits:[8,8,8],concurrency:1,spacing:0)
+        let gate = DirectionsRequestGate(window:0.1,limits:[8,8,8,8],concurrency:1,spacing:0)
         var entered = false
         let old = Task { try await gate.execute(.alternatives) { entered = true; try await Task.sleep(for:.seconds(5)) } }
         for _ in 0..<50 {
@@ -57,7 +60,7 @@ import MapKit
         XCTAssertEqual(next,7)
     }
     func testServiceInterruptionCanRecoverWithoutBecomingDirectionsNotFound() async throws {
-        let gate = DirectionsRequestGate(window:0.05,limits:[4,4,4],concurrency:1,spacing:0)
+        let gate = DirectionsRequestGate(window:0.05,limits:[4,4,4,4],concurrency:1,spacing:0)
         var calls = 0
         let result = try await gate.execute(.firstChoice) {
             calls += 1
@@ -69,7 +72,7 @@ import MapKit
             "An actual unreachable road is different from a temporarily unavailable service")
     }
     func testAnOldProviderCallbackCannotHoldTheNextDestinationsSlot() async throws {
-        let gate = DirectionsRequestGate(window:0.1,limits:[8,8,8],concurrency:1,spacing:0)
+        let gate = DirectionsRequestGate(window:0.1,limits:[8,8,8,8],concurrency:1,spacing:0)
         var entered = false, completed = false
         let old = Task { try await gate.execute(.alternatives) {
             entered = true

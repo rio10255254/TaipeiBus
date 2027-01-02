@@ -242,19 +242,7 @@ extension JourneyPlannerModel {
             let cycling = pending.filter(\.cycles)
             attemptedBikeConnections.formUnion(cycling.map(bikeChoiceKey))
             if complete {
-                // A quickly checked provisional bus must not spend the comparison
-                // reserve before a much better rail or rail+cycling trip is checked.
-                let contenders = primaryContenders(pending)
-                contenders.forEach(reserveStreets)
-                let ids = Set(contenders.map(\.id))
-                await verifyConnections(contenders.filter { !$0.cycles }, cycling: contenders.filter(\.cycles),
-                    limit: budget.verification, discoverBikes: false, token: token)
-                guard token == generation, !Task.isCancelled else { return }
-                if !hadTemporaryStreetFailure {
-                    let remaining = pending.filter { !ids.contains($0.id) }
-                    await verifyConnections(remaining.filter { !$0.cycles }, cycling: remaining.filter(\.cycles),
-                        limit: budget.verification, token: token)
-                }
+                await checkCandidates(pending, limit: budget.verification, token: token)
             } else {
                 await verifyConnections(pending.filter { !$0.cycles }, cycling: cycling,
                     limit: budget.verification, discoverBikes: false, token: token)
@@ -274,7 +262,7 @@ extension JourneyPlannerModel {
                 do { try await Task.sleep(for:.seconds(2)) } catch { return }
                 guard token == generation, !Task.isCancelled else { return }
                 let recovery = primaryContenders(pending.filter { candidate in !verifiedPool.contains { $0.id == candidate.id } })
-                recovery.forEach(reserveStreets)
+                recovery.forEach { reserveStreets($0) }
                 await verifyConnections(recovery.filter { !$0.cycles }, cycling:recovery.filter(\.cycles),
                     limit:budget.verification,discoverBikes:false,token:token)
                 guard token == generation, !Task.isCancelled else { return }
@@ -527,10 +515,28 @@ extension JourneyPlannerModel {
     private func streetKey(_ leg: WalkingLeg, transport: MKDirectionsTransportType) -> String {
         "\(transport.rawValue):\(leg.from.latitude):\(leg.from.longitude):\(leg.to.latitude):\(leg.to.longitude):\(AppLanguage.current.rawValue)"
     }
-    private func reserveStreets(_ choice: JourneyOption) {
+    /// The leading choices first, then the best routes without a bicycle, then whatever else there is room for.
+    func checkCandidates(_ pending: [JourneyOption], limit: Int, token: UUID) async {
+        // A quickly checked provisional bus must not spend the comparison
+        // reserve before a much better rail or rail+cycling trip is checked.
+        let contenders = primaryContenders(pending), ids = Set(contenders.map(\.id))
+        contenders.forEach { reserveStreets($0) }
+        await verifyConnections(contenders.filter { !$0.cycles }, cycling: contenders.filter(\.cycles),
+            limit: limit, discoverBikes: false, token: token)
+        guard token == generation, !Task.isCancelled, !hadTemporaryStreetFailure else { return }
+        let remaining = pending.filter { !ids.contains($0.id) }
+        reserveOrdinary(remaining)
+        await verifyConnections(remaining.filter { !$0.cycles }, cycling: remaining.filter(\.cycles), limit: limit, token: token)
+    }
+    /// Whoever does not ride a bicycle needs a way there too, and it may well be as quick.
+    func reserveOrdinary(_ choices: [JourneyOption]) {
+        choices.filter { !$0.cycles && !$0.hailed && $0.trip != nil }.prefix(3).forEach { reserveStreets($0, leading: false) }
+    }
+    private func reserveStreets(_ choice: JourneyOption, leading: Bool = true) {
         guard !evaluatingRemainingJourney else { return }
         func reserve(_ from: Coordinate, _ to: Coordinate, _ mode: MKDirectionsTransportType = .walking) {
-            primaryStreetKeys.insert(streetKey(WalkingLeg(from:from,to:to),transport:mode))
+            let key = streetKey(WalkingLeg(from:from,to:to),transport:mode)
+            if leading { primaryStreetKeys.insert(key) } else { ordinaryStreetKeys.insert(key) }
         }
         for leg in choice.walks where !leg.internalTransfer {
             if let bike = leg.bike {
@@ -564,11 +570,17 @@ extension JourneyPlannerModel {
         return result
     }
     private func calculateStreet(_ leg: WalkingLeg, guidance: Bool, transport: MKDirectionsTransportType) async throws -> WalkingLeg {
-        let token = generation
+        let token = generation, key = streetKey(leg, transport: transport)
+        let ready = options.contains { canUse($0) }
+        let priority: DirectionsRequestGate.Priority = guidance || changingBikeStation ? .navigation :
+            evaluatingRemainingJourney ? .alternatives : primaryStreetKeys.contains(key) || !ready ? .firstChoice :
+            ordinaryStreetKeys.contains(key) ? .ordinary : .alternatives
 #if DEBUG
         if let testStreet {
-            do { return try await testStreet(leg,transport) }
-            catch { return try streetFailure(leg,error:error,token:token) }
+            do {
+                guard let testGate else { return try await testStreet(leg,transport) }
+                return try await testGate.execute(priority) { try await testStreet(leg,transport) }
+            } catch { return try streetFailure(leg,error:error,token:token) }
         }
 #endif
         var result = leg
@@ -586,10 +598,6 @@ extension JourneyPlannerModel {
         if guidance { walkingRequest = operation }
         defer { directions.removeAll { $0 === operation }; if walkingRequest === operation { walkingRequest = nil } }
         do {
-            let ready = options.contains { canUse($0) }
-            let primary = !evaluatingRemainingJourney && primaryStreetKeys.contains(streetKey(leg, transport: transport))
-            let priority: DirectionsRequestGate.Priority = guidance || changingBikeStation ? .navigation :
-                primary ? .firstChoice : evaluatingRemainingJourney || ready ? .alternatives : .firstChoice
             let response = try await DirectionsRequestGate.shared.calculate(operation, priority: priority)
             try Task.checkCancellation()
             for route in response.routes where route.polyline.pointCount > 0 {

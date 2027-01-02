@@ -428,6 +428,7 @@ final class JourneyPlannerModel: ObservableObject {
     var unavailableStreets: [String: (leg: WalkingLeg, date: Date)] = [:]
     var walkingRequests: [String: (id: UUID, task: Task<WalkingLeg, Error>)] = [:]
     var primaryStreetKeys = Set<String>()
+    var ordinaryStreetKeys = Set<String>()
     var hadTemporaryStreetFailure = false
     var planBegan = 0.0
     /// Milliseconds from the start of the current plan to each stage, for the timing state the usability tests read.
@@ -633,7 +634,7 @@ final class JourneyPlannerModel: ObservableObject {
     }
     static let missedTrainStatus = -9
     func cancelRequests() {
-        primaryStreetKeys = []
+        primaryStreetKeys = []; ordinaryStreetKeys = []
         endWalkingGuidance()
         pickupTask?.cancel(); pickupTask = nil; pickupGeneration = UUID()
         changingBikeStation = false; bikeStationUpdateMessage = nil
@@ -649,6 +650,8 @@ final class JourneyPlannerModel: ObservableObject {
     var auditStreetDiagnostics = false
     var testCycle: ((WalkingLeg) async throws -> WalkingLeg)?
     var testStreet: ((WalkingLeg, MKDirectionsTransportType) async throws -> WalkingLeg)?
+    /// Lets a check count what the street questions are spent on.
+    var testGate: DirectionsRequestGate?
 #endif
 }
 
