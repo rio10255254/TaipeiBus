@@ -298,6 +298,7 @@ struct BikeStationAlert: View {
 
 private struct JourneyRideStep: View {
     @Environment(\.liveSettings) private var live
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var model: TransitAppModel
     @ObservedObject var planner: JourneyPlannerModel
     let option: JourneyOption
@@ -308,6 +309,10 @@ private struct JourneyRideStep: View {
     private var ridden: Bool { planner.started && (planner.steps.firstIndex(of: .ride(index)) ?? .max) < planner.stepIndex }
     private var tint: Color { RouteTint.accent(for: ride.route.name) }
     private var ink: Color { RouteTint.ink(for: ride.route.name) }
+    private var large: Bool { dynamicTypeSize.isAccessibilitySize || live.appearance.textScale > 1.25 }
+    private var toward: some View {
+        Text(ride.route.towardLabel(direction: ride.direction)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).lineLimit(large ? nil : 2)
+    }
     /// Where this ride stands in `duration.waits`: under way, what lies behind the rider is no longer in it.
     private var place: Int? {
         guard planner.started else { return index }
@@ -368,7 +373,7 @@ private struct JourneyRideStep: View {
                         .attentionPulse(aboard, color: tint, cornerRadius: live.radius(.badgeCompact))
                         .smoothChanges(ridden)
                         .accessibilityLabel(ride.route.mode == .bus ? AppText.text("搭乘 %@ 公車", ride.route.localizedName) : AppText.text("搭乘 %@", ride.route.localizedName))
-                    Text(ride.route.towardLabel(direction: ride.direction)).liveFont(.subheadline).foregroundStyle(MapChrome.secondaryText).lineLimit(2)
+                    if !large { toward }
                     Spacer(minLength: 0)
                     if ride.train == nil { Button {
                         model.selectRoute(ride.route, direction: ride.direction, variantOnly: true, boardingStopID: ride.boarding.id); showMap()
@@ -378,6 +383,8 @@ private struct JourneyRideStep: View {
                             .frame(minHeight: 44)
                     }.buttonStyle(PhonePressStyle()) }
                 }
+                // Between the badge and the button only 「往 …」 was left of it, and with it which way to go.
+                if large { toward }
                 if aboard {
                     Text(AppText.text("搭乘中") + (model.onboardPlate(for: ride).map { " · " + $0 } ?? ""))
                         .liveFont(.subheadline).accessibilityIdentifier("journey-ride-status-\(index)")

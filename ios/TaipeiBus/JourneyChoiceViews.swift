@@ -604,7 +604,7 @@ struct JourneyOptionsView: View {
         }
         return Button { planner.select(option) } label: {
             usual.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 5)
+                .padding(.horizontal, 16).padding(.vertical, 8)
                 .background(Color(uiColor: .tertiarySystemFill).opacity(0.7), in: live.shape(.row))
                 .modifier(BetterRouteOutline(active: planner.better?.id == option.id, corner: .row))
                 .contentShape(live.shape(.row))

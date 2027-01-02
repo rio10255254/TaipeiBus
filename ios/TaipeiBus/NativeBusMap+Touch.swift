@@ -19,7 +19,7 @@ extension NativeBusMap.Coordinator {
             return
         }
         let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
-        let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-destination-flag", "journey-local-dots", "journey-waypoint-dots", "journey-stop-names", "journey-local-names", "metro-station-dots", "metro-station-names", "metro-exit-labels", "rail-station-dots-major", "rail-station-dots-minor", "rail-station-names-major", "rail-station-names-minor"]))
+        let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["nearby-station-dots", "nearby-station-names", "journey-stop-dots", "journey-destination-flag", "journey-local-dots", "journey-waypoint-dots", "journey-stop-names", "journey-flagged-names", "journey-local-names", "metro-station-dots", "metro-station-names", "metro-exit-labels", "rail-station-dots-major", "rail-station-dots-minor", "rail-station-names-major", "rail-station-names-minor"]))
         let station = features.compactMap { feature -> Station? in
             guard let id = feature.attribute(forKey: "stationID") as? String else { return nil }
             return model.metadata.stations[id]
@@ -99,7 +99,7 @@ extension NativeBusMap.Coordinator {
     private func plannedBikeStation(at point: CGPoint, map: MLNMapView) -> (id: String, returning: Bool)? {
         guard model.planner.selected?.cycles == true else { return nil }
         let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
-        return map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["journey-stop-dots", "journey-stop-names"]))
+        return map.visibleFeatures(in: rect, styleLayerIdentifiers: Set(["journey-stop-dots", "journey-stop-names", "journey-flagged-names"]))
             .compactMap { feature -> (id: String, returning: Bool, distance: CGFloat)? in
                 guard let id = feature.attribute(forKey: "bikeStationID") as? String,
                       let station = model.bikeNetwork.station(id) else { return nil }

@@ -453,7 +453,7 @@ extension NativeBusMap.Coordinator {
         (style.layer(withIdentifier: "journey-walking-casing") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#101215" : "#FFFFFF"))
         (style.layer(withIdentifier: "journey-cycling-casing") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#101215" : "#FFFFFF"))
         (style.layer(withIdentifier: "building-3d") as? MLNFillExtrusionStyleLayer)?.fillExtrusionColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#34363C" : "#E6E3DB"))
-        for id in ["journey-stop-names", "journey-local-names", "journey-waypoint-names", "journey-destination-name", "nearby-station-names", "bike-station-counts"] {
+        for id in ["journey-stop-names", "journey-flagged-names", "journey-local-names", "journey-waypoint-names", "journey-destination-name", "nearby-station-names", "bike-station-counts"] {
             if let names = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer {
                 names.textColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#F2F2F7" : "#1F3F66"))
                 names.textHaloColor = NSExpression(forConstantValue: UIColor(liveHex: darkMode ? "#1C1D20" : "#FFFFFF"))

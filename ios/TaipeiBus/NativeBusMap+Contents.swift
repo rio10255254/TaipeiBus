@@ -212,14 +212,14 @@ extension NativeBusMap.Coordinator {
     func updateTripStops() {
         if let station = model.stationWalk.target {
             let feature = MLNPointFeature(); feature.coordinate = station.coordinate.locationCoordinate
-            feature.attributes = ["name": station.bilingualName, "stationID": station.id, "icon": "destination-marker", "waypoint": 0, "minor": 0]
+            feature.attributes = ["name": station.bilingualName, "stationID": station.id, "icon": "destination-marker", "waypoint": 0, "minor": 0, "below": 0]
             tripStopsSource?.shape = MLNShapeCollectionFeature(shapes: [feature]); return
         }
         guard let option = model.planner.selected else { tripStopsSource?.shape = nil; return }
         var features: [String: MLNPointFeature] = [:]
         func add(_ coordinate: Coordinate, id: String, title: String, waypoint: Bool = false) {
             let feature = MLNPointFeature(); feature.coordinate = coordinate.locationCoordinate
-            feature.attributes = ["name": title, "stationID": id, "icon": waypoint ? "journey-waypoint" : id == "destination" ? "journey-destination" : "journey-boarding", "waypoint": waypoint ? 1 : id == "destination" ? 2 : 0, "minor": 0]; features[id] = feature
+            feature.attributes = ["name": title, "stationID": id, "icon": waypoint ? "journey-waypoint" : id == "destination" ? "journey-destination" : "journey-boarding", "waypoint": waypoint ? 1 : id == "destination" ? 2 : 0, "minor": 0, "below": 0]; features[id] = feature
         }
         let visibleRides = option.rides.enumerated().filter { _, ride in
             !model.planner.started || model.planner.activeRide?.id == ride.id
@@ -312,6 +312,15 @@ extension NativeBusMap.Coordinator {
                 features[id]?.attributes["icon"] = icon
                 features[id]?.attributes["waypoint"] = 2
             }
+        }
+        // A flag stands up from its place, where the name of the stop next to it would be: that one is written under its stop.
+        func near(_ flag: MLNPointFeature, _ stop: MLNPointFeature) -> Bool {
+            Coordinate(latitude: flag.coordinate.latitude, longitude: flag.coordinate.longitude)
+                .distance(to: Coordinate(latitude: stop.coordinate.latitude, longitude: stop.coordinate.longitude)) < 800
+        }
+        let flags = features.values.filter { $0.attributes["waypoint"] as? Int == 2 }
+        for stop in features.values where stop.attributes["waypoint"] as? Int == 0 && flags.contains(where: { near($0, stop) }) {
+            stop.attributes["below"] = 1
         }
         tripStopsSource?.shape = MLNShapeCollectionFeature(shapes: features.keys.sorted().compactMap { features[$0] })
     }

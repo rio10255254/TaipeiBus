@@ -480,9 +480,11 @@ struct NativeBusMap: UIViewRepresentable {
             style.insertLayer(waypointDots, below: tripDots)
             let tripNames = MLNSymbolStyleLayer(identifier: "journey-stop-names", source: tripStops)
             let localNames = MLNSymbolStyleLayer(identifier: "journey-local-names", source: tripStops)
-            tripNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 0")
+            let flaggedNames = MLNSymbolStyleLayer(identifier: "journey-flagged-names", source: tripStops)
+            tripNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 0 AND below == 0")
+            flaggedNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 0 AND below == 1")
             localNames.predicate = NSPredicate(format: "waypoint == 0 AND minor == 1"); localNames.minimumZoomLevel = 10.5
-            for names in [tripNames, localNames] {
+            for names in [tripNames, localNames, flaggedNames] {
                 names.text = NSExpression(forKeyPath: "name")
                 names.textFontSize = NSExpression(forConstantValue: 12)
                 names.maximumTextWidth = NSExpression(forConstantValue: 7)
@@ -495,6 +497,7 @@ struct NativeBusMap: UIViewRepresentable {
                 // The flag of a walk's end is a tall pin: its name stands above the pin, not across it.
                 names.textRadialOffset = NSExpression(mglJSONObject: ["case", ["==", ["get", "icon"], "destination-marker"], 3.1, 1.3])
             }
+            flaggedNames.textVariableAnchor = NSExpression(forConstantValue: ["top", "left", "right", "bottom"])
             let waypointNames = MLNSymbolStyleLayer(identifier: "journey-waypoint-names", source: tripStops)
             waypointNames.predicate = NSPredicate(format: "waypoint == 1")
             waypointNames.minimumZoomLevel = 11.5
@@ -545,7 +548,7 @@ struct NativeBusMap: UIViewRepresentable {
             flags.iconImageName = NSExpression(forKeyPath: "icon")
             flags.iconAllowsOverlap = NSExpression(forConstantValue: true)
             style.addLayer(flags); style.addLayer(destinationNames)
-            style.addLayer(localNames); style.addLayer(tripNames); style.addLayer(entranceSigns)
+            style.addLayer(localNames); style.addLayer(flaggedNames); style.addLayer(tripNames); style.addLayer(entranceSigns)
             installBikes(style)
             stationSource = addStationLayer(id: "selected-station", style: style)
             let nearby = MLNShapeSource(identifier: "nearby-stations", shape: nil, options: nil)
