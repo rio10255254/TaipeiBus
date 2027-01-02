@@ -15,6 +15,12 @@ public struct RouteJourney: Sendable {
     }
     public let anchors: [Anchor]
     public let direction: Int
+    /// How far along the way each stop lies, in the direction of travel: read for every bus of the city with every report.
+    let travelled: [Double]
+    init(anchors: [Anchor], direction: Int) {
+        self.anchors = anchors; self.direction = direction
+        travelled = anchors.map { $0.match.along * Double(direction) }
+    }
     public var range: ClosedRange<Double> {
         let first = anchors.first!.match.along, last = anchors.last!.match.along
         return max(0, min(first, last) - 200)...(max(first, last) + 200)

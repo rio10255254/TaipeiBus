@@ -113,15 +113,16 @@ public struct RidingTimeEstimate: Equatable, Sendable {
 
 /// Predictions belong to a physical vehicle. Official route/stop ETAs have no vehicle identifier.
 public struct VehicleArrivalForecast: Sendable {
-    private struct Observation: Sendable {
-        let route: String
-        let direction: String
-        let along: Double
-        let date: Date
+    private struct Observation: Sendable { let along: Double; let date: Date }
+    /// What one bus reported while it stayed on one route and direction.
+    private struct Track: Sendable {
+        let route: String, direction: String
+        var reports: [Observation]
+        func follows(_ bus: BusVehicle) -> Bool { route == bus.routeID && direction == bus.direction }
     }
     private struct Crossing: Sendable { let index: Int; let date: Date }
     private struct SegmentSample: Sendable { let vehicleID: String; let seconds: Double; let date: Date }
-    private var history: [String: [Observation]] = [:] { didSet { onRoute = Self.byRoute(history) } }
+    private var history: [String: Track] = [:] { didSet { onRoute = Self.byRoute(history) } }
     /// The buses of each route and direction in `history`: a ride asks for those of its own line, not for all of the city's.
     private var onRoute: [String: [String]] = [:]
     private var crossings: [String: Crossing] = [:]
@@ -133,10 +134,17 @@ public struct VehicleArrivalForecast: Sendable {
     /// The latest official arrival estimates, for segments the shared rule times from their differences.
     private var estimates: EstimateFeed?
     public init() {}
-    private static func byRoute(_ history: [String: [Observation]]) -> [String: [String]] {
+    private static func byRoute(_ history: [String: Track]) -> [String: [String]] {
         var result: [String: [String]] = [:]
-        for (id, records) in history { if let last = records.last { result[last.route + ":" + last.direction, default: []].append(id) } }
+        for (id, track) in history { result[track.route + ":" + track.direction, default: []].append(id) }
         return result
+    }
+    /// What the bus reported on the way it runs now, in the three minutes before its latest report.
+    private func recentReports(of bus: BusVehicle) -> ArraySlice<Observation> {
+        guard let track = history[bus.id], track.follows(bus) else { return [] }
+        let reports = track.reports
+        let first = reports.firstIndex { (-5...180).contains(bus.observedAt.timeIntervalSince($0.date)) } ?? reports.endIndex
+        return reports[first...].prefix { (-5...180).contains(bus.observedAt.timeIntervalSince($0.date)) }
     }
 
     /// - Parameter estimates: the official arrival estimates that came with these positions, if any.
@@ -144,9 +152,7 @@ public struct VehicleArrivalForecast: Sendable {
         if let estimates { self.estimates = estimates }
         if metadataRevision != metadata.revision {
             var signatures: [String: Int] = [:]
-            let contexts = vehicles.map { ($0.routeID, $0.direction) } + history.values.compactMap { values in
-                values.last.map { ($0.route, $0.direction) }
-            }
+            let contexts = vehicles.map { ($0.routeID, $0.direction) } + history.values.map { ($0.route, $0.direction) }
             for (route, direction) in contexts {
                 let key = route + ":" + direction
                 guard signatures[key] == nil else { continue }
@@ -159,9 +165,8 @@ public struct VehicleArrivalForecast: Sendable {
                 }
                 signatures[key] = hash.finalize()
             }
-            history = history.filter { _, values in
-                guard let latest = values.last else { return false }
-                let key = latest.route + ":" + latest.direction
+            history = history.filter { _, track in
+                let key = track.route + ":" + track.direction
                 return signatures[key] != nil && signatures[key] == roadSignatures[key]
             }
             crossings = crossings.filter { history[$0.key] != nil }
@@ -169,7 +174,7 @@ public struct VehicleArrivalForecast: Sendable {
         }
         // One missing packet must not erase the preceding traffic sample. The
         // public prediction still requires a fresh GPS report from this vehicle.
-        var current = history.filter { $0.value.last.map { (-5...90).contains(date.timeIntervalSince($0.date)) } ?? false }
+        var current = history.filter { $0.value.reports.last.map { (-5...90).contains(date.timeIntervalSince($0.date)) } ?? false }
         var currentCrossings = crossings.filter { current[$0.key] != nil }
         for bus in vehicles {
             current[bus.id] = nil; currentCrossings[bus.id] = nil
@@ -177,10 +182,8 @@ public struct VehicleArrivalForecast: Sendable {
                   let journey = metadata.journey(routeID: bus.routeID, direction: bus.direction) else {
                 timingFeedback.discard(vehicle: bus.id); continue
             }
-            var samples = (history[bus.id] ?? []).filter {
-                $0.route == bus.routeID && $0.direction == bus.direction &&
-                (-5...600).contains(date.timeIntervalSince($0.date))
-            }
+            var samples = history[bus.id].flatMap { $0.follows(bus) ? $0.reports : nil } ?? []
+            samples.removeAll { !(-5...600).contains(date.timeIntervalSince($0.date)) }
             let along = match.along * Double(journey.direction)
             var crossing = samples.isEmpty ? nil : crossings[bus.id]
             if let last = samples.last,
@@ -192,13 +195,11 @@ public struct VehicleArrivalForecast: Sendable {
                 if let last = samples.last {
                     let interval = bus.observedAt.timeIntervalSince(last.date), moved = along - last.along
                     if (1...90).contains(interval), moved > 2, moved / interval <= 25 {
-                        for (index, anchor) in journey.anchors.enumerated() {
-                            let point = anchor.match.along * Double(journey.direction)
-                            guard point > last.along, point <= along else { continue }
+                        for (index, point) in journey.travelled.enumerated() where point > last.along && point <= along {
                             let time = last.date.addingTimeInterval(interval * (point - last.along) / moved)
                             if index > 0 {
                                 timingFeedback.crossed(vehicle: bus.id,
-                                    key: segmentKey(bus.routeID,bus.direction,journey,index,metadata),stopID: anchor.stop.id,at: time)
+                                    key: segmentKey(bus.routeID,bus.direction,journey,index,metadata),stopID: journey.anchors[index].stop.id,at: time)
                             }
                             if let prior = crossing, prior.index == index - 1 {
                                 let seconds = time.timeIntervalSince(prior.date)
@@ -212,9 +213,10 @@ public struct VehicleArrivalForecast: Sendable {
                         }
                     }
                 }
-                samples.append(Observation(route: bus.routeID, direction: bus.direction, along: along, date: bus.observedAt))
+                samples.append(Observation(along: along, date: bus.observedAt))
             }
-            current[bus.id] = Array(samples.suffix(40)); currentCrossings[bus.id] = crossing
+            if samples.count > 40 { samples.removeFirst(samples.count - 40) }
+            current[bus.id] = Track(route: bus.routeID, direction: bus.direction, reports: samples); currentCrossings[bus.id] = crossing
         }
         history = current; crossings = currentCrossings
         segments = segments.compactMapValues { values in
@@ -273,9 +275,7 @@ public struct VehicleArrivalForecast: Sendable {
             guard age <= 30 else { return nil }
             return VehicleArrivalPrediction(seconds: 0, uncertaintySeconds: 30, evidence: .recentMovement, nearStop: true)
         }
-        let samples = (history[bus.id] ?? []).filter {
-            $0.route == bus.routeID && $0.direction == bus.direction && (-5...180).contains(bus.observedAt.timeIntervalSince($0.date))
-        }
+        let samples = recentReports(of: bus)
         var speed: Double?, movingHistory = false, matureHistory = false, observedDistance = 0.0, speedVariation = 0.3
         if let first = samples.first, let last = samples.last {
             let interval = last.date.timeIntervalSince(first.date), moved = last.along - first.along
@@ -588,9 +588,7 @@ public struct VehicleArrivalForecast: Sendable {
         if bus.hasSpeed && bus.speed >= 5 { return true }
         let along = match.along * Double(journey.direction)
         if let first = journey.anchors.first, along > first.match.along * Double(journey.direction) + 150 { return true }
-        let samples = (history[bus.id] ?? []).filter {
-            $0.route == bus.routeID && $0.direction == bus.direction && (-5...180).contains(bus.observedAt.timeIntervalSince($0.date))
-        }
+        let samples = recentReports(of: bus)
         guard let oldest = samples.first, let newest = samples.last else { return false }
         let interval = newest.date.timeIntervalSince(oldest.date)
         return interval >= 20 && (newest.along - oldest.along) / interval >= 1
@@ -599,7 +597,7 @@ public struct VehicleArrivalForecast: Sendable {
     /// Whether another bus on the same route and direction was last seen between `from` and `to`.
     private func hasBusAhead(of bus: BusVehicle, from: Double, to: Double, at date: Date) -> Bool {
         (onRoute[bus.routeID + ":" + bus.direction] ?? []).contains { id in
-            guard id != bus.id, let last = history[id]?.last else { return false }
+            guard id != bus.id, let last = history[id]?.reports.last else { return false }
             return last.along > from + 5 && last.along < to && date.timeIntervalSince(last.date) <= 90
         }
     }
@@ -614,7 +612,7 @@ public struct VehicleArrivalForecast: Sendable {
         let terminalEnd = journey.anchors.last!.match.along * Double(journey.direction)
         var durations = 0.0, distance = 0.0, positions: [Double] = []
         for id in onRoute[ride.route.id + ":" + ride.direction] ?? [] {
-            guard let records = history[id], let latest = records.last,
+            guard let records = history[id]?.reports, let latest = records.last,
                   (-5...30).contains(date.timeIntervalSince(latest.date)) else { continue }
             let samples = records.filter { latest.date.timeIntervalSince($0.date) <= 180 }
             guard samples.count >= 3, let earliest = samples.first else { continue }

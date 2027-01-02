@@ -54,10 +54,12 @@ public struct BoardingGuide: Sendable {
 
     public static func vehicles(ride: TransitRide, metadata: TransitMetadata, snapshot: TransitSnapshot,
                                 at date: Date, approachingOnly: Bool) -> [VehicleApproach] {
-        let routeIDs = metadata.routeIDs(serving: ride)
-        return snapshot.vehicles.compactMap { bus -> VehicleApproach? in
-            guard routeIDs.contains(bus.routeID), bus.direction == ride.direction,
-                  bus.hasReliablePosition(at: date), ["0", "3"].contains(bus.status) else { return nil }
+        // One or two ids, compared with each of the city's 3,000 buses where they lie: only the line's own are taken out.
+        let routeIDs = Array(metadata.routeIDs(serving: ride)), all = snapshot.vehicles
+        let running = all.indices.filter { all[$0].direction == ride.direction && routeIDs.contains(all[$0].routeID) }
+        return running.compactMap { index -> VehicleApproach? in
+            let bus = all[index]
+            guard bus.hasReliablePosition(at: date), ["0", "3"].contains(bus.status) else { return nil }
             let progress = metadata.journey(routeID: bus.routeID, direction: bus.direction)?
                 .progress(stopID: ride.boarding.id, vehicle: bus, at: date)
             if approachingOnly, let progress, progress.distance < -20 { return nil }
