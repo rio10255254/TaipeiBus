@@ -130,7 +130,7 @@ final class MixedRouteMenuUsabilityTests: JourneyUsabilityTestBase {
         XCTAssertTrue(button("voice-chat-send").waitForExistence(timeout:5))
         XCTAssertTrue(field.isHittable, "The keyboard must not cover the line")
         capture("voice-writing")
-        button("voice-chat-send").tap()
+        XCTAssertTrue(tapMiddle("voice-chat-send", dismisses:button("voice-chat-send")), app.staticTexts["touch-log"].label)
         // No server in this check: the answer says so, and the line comes back for another question.
         waitFor("The line returns after an answer") { self.app.staticTexts["voice-chat-caption"].exists && field.exists }
         XCTAssertFalse(app.staticTexts["voice-chat-problem"].exists)
