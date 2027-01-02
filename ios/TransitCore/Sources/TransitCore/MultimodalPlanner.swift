@@ -1011,11 +1011,15 @@ public struct MultimodalPlanner: Sendable {
 
     /// The best `limit` trips, with half the places kept for trips that need no bicycle so that rentals,
     /// which shave time off almost any route, cannot crowd every other way of travelling out of the list.
-    /// The order given (best first) is preserved.
+    /// One of those is the best by metro: live, half a dozen ways may all count on the same bus passing now, and
+    /// once it has gone not one of them is left. The order given (best first) is preserved.
     public static func balanced(_ ordered: [TransitTrip], limit: Int) -> [TransitTrip] {
         guard ordered.count > limit else { return ordered }
         let plain = ordered.filter(\.bikeConnections.isEmpty)
-        var kept = Set(plain.prefix(limit / 2).map(\.id))
+        var ordinary = Array(plain.prefix(limit / 2))
+        func steady(_ trip: TransitTrip) -> Bool { trip.rides.contains { $0.route.mode.isMetro } }
+        if ordinary.count > 1, !ordinary.contains(where: steady), let metro = plain.first(where: steady) { ordinary[ordinary.count - 1] = metro }
+        var kept = Set(ordinary.map(\.id))
         for trip in ordered where kept.count < limit { kept.insert(trip.id) }
         return ordered.filter { kept.contains($0.id) }
     }

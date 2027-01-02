@@ -108,9 +108,9 @@ final class BikeRoutingTests: XCTestCase {
             bikes: 6, docks: 6, accessMeters: 100, rideMeters: 675, egressMeters: 100,
             accessSeconds: BikeRouting.walkingSeconds(100), rideSeconds: 675 / LiveSettings.Planning().bikeSpeed,
             egressSeconds: BikeRouting.walkingSeconds(100), handlingSeconds: LiveSettings.Planning().bikeHandlingSeconds)
-        func trip(_ number: Int, cycling: Bool) -> TransitTrip {
+        func trip(_ number: Int, cycling: Bool, mode: TransportMode = .bus) -> TransitTrip {
             let route = BusRoute(id: "r\(number)", parentID: "r\(number)", name: "\(number)", variantName: "",
-                                 departure: "起點", destination: "終點")
+                                 departure: "起點", destination: "終點", mode: mode)
             let stops = [0, 1].map { index in
                 BusStop(id: "s\(number)-\(index)", routeID: route.id, stationID: "st\(number)-\(index)", name: "站", direction: "0",
                         sequence: index, coordinate: Coordinate(latitude: 25.04, longitude: 121.5 + Double(index) / 100))
@@ -129,6 +129,9 @@ final class BikeRoutingTests: XCTestCase {
         XCTAssertEqual(MultimodalPlanner.balanced(Array(ordered.prefix(8)), limit: 6).map(\.id), ordered.prefix(6).map(\.id))
         // The best cycling trip keeps its place beside the plain ones.
         XCTAssertEqual(MultimodalPlanner.balanced(Array(ordered.suffix(5)), limit: 4).map(\.id), [7, 8, 9, 10].map { ordered[$0].id })
+        // The metro is not crowded out by buses that are a little better right now, but it takes one place only.
+        let metro = [12, 13].map { trip($0, cycling: false, mode: .metro) }
+        XCTAssertEqual(MultimodalPlanner.balanced(ordered + metro, limit: 6).map(\.id), [0, 1, 2, 8, 9, 12].map { (ordered + metro)[$0].id })
     }
 
     func testASavingWorthLeavingAWalkForIsNotWorthLeavingABusFor() {

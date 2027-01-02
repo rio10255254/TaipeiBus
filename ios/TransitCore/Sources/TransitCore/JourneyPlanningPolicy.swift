@@ -217,6 +217,8 @@ public enum JourneyChoiceRanking {
         }
         return result + taxis.map(\.id).filter { !result.contains($0) }
     }
+    /// How long a route may take to be listed beside one of `fastest` seconds.
+    public static func longest(beside fastest: Double) -> Double { fastest + max(900, fastest * 0.3) }
     /// Walks this close to each other are equally short to whoever walks them.
     static let sameWalk = 180.0
     /// What the same lines taken between other stops have to spare, in time or on foot, to be listed again.
@@ -263,7 +265,7 @@ public enum JourneyChoiceRanking {
         // Of the coaches only the best one is offered so, and none that takes three times as long.
         let coach = frontier.first { $0.coach && $0.expense < fastest.expense && $0.elapsed <= fastest.elapsed * 3 }?.id
         // Staying in one seat is worth a longer ride: five minutes for every change the quickest way asks for.
-        var reasonable = frontier.filter { $0.elapsed <= fastest.elapsed + max(900, fastest.elapsed * 0.3) + 300 * Double(max(0, fastest.transfers - $0.transfers)) || ($0.fare != nil && $0.expense < fastest.expense) || $0.id == coach }
+        var reasonable = frontier.filter { $0.elapsed <= longest(beside: fastest.elapsed) + 300 * Double(max(0, fastest.transfers - $0.transfers)) || ($0.fare != nil && $0.expense < fastest.expense) || $0.id == coach }
         // The same lines between other stops read as the same card twice. The best of them stands for all, but for one that
         // spares a real walk, or time.
         func repeats(_ choice: JourneyChoice, _ shown: JourneyChoice) -> Bool {

@@ -183,16 +183,24 @@ extension JourneyPlannerModel {
             let date = clock(Date())
             let observations = latestSnapshot.estimates, currentForecast = forecast
             let currentSnapshot = latestSnapshot, laterSnapshot = scheduledSnapshot
+            // Within a city a train is checked on the streets only where it could be listed: one on to the next
+            // station asked for what the metro beside it needed.
+            let confirmed = !local || deadline != nil ? nil : verifiedPool.filter { !$0.hailed }.compactMap { duration($0, at: Date())?.totalSeconds }.min()
             let ordered = await Task.detached(priority: .userInitiated) {
-                let departures = Dictionary(uniqueKeysWithValues: trips.map { trip in
+                var worthwhile = trips
+                if let confirmed {
+                    let longest = JourneyChoiceRanking.longest(beside: confirmed) + 600
+                    worthwhile.removeAll { $0.trainFamily != nil && TripRanking.assessment($0, estimates: observations, at: date, preferences: preferences).elapsedSeconds > longest }
+                }
+                let departures = Dictionary(uniqueKeysWithValues: worthwhile.map { trip in
                     let held = TripRanking.heldSeconds(trip, at: date)
                     return (trip.id, trip.rides.map { currentForecast.departures(for: $0, metadata: metadata, snapshot: held > 0 ? laterSnapshot : currentSnapshot, at: date.addingTimeInterval(held)) })
                 })
-                let initialRiding = Dictionary(uniqueKeysWithValues: trips.map { trip in
+                let initialRiding = Dictionary(uniqueKeysWithValues: worthwhile.map { trip in
                     (trip.id, currentForecast.plannedRidingEstimates(trip, metadata: metadata, estimates: observations,
                         walkingDurations: [], preferences: preferences, at: date, departures: departures[trip.id] ?? []).map(\.seconds))
                 })
-                return TripRanking.recommended(trips, estimates: observations, at: date,
+                return TripRanking.recommended(worthwhile, estimates: observations, at: date,
                     preferences: preferences, limit: budget.candidates, ridingDurations: initialRiding, diverse: false,
                     departureOptions: departures)
             }.value
