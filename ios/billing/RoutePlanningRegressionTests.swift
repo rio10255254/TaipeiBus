@@ -102,6 +102,29 @@ import XCTest
         XCTAssertEqual(p.selectedID, later.id, "Nobody had chosen the one that has gone")
         XCTAssertEqual(p.promoted?.id, later.id)
     }
+    /// 13:18 on a Saturday: each reading changed whether a bus two minutes' walk away could be caught, and with it the recommendation.
+    func testAKnownRouteHasToStayTheBetterOneBeforeItIsRecommended() throws {
+        let (soon, later, p, now) = try aBusAboutToLeave()
+        p.retainVisiblePreview()
+        func hear(_ seconds: Double, _ other: Int) {
+            let moment = now.addingTimeInterval(seconds)
+            p.fixtureClock = moment
+            p.updateSnapshot(TransitSnapshot(estimates: EstimateFeed(seconds: ["37:37-a": 200, "311:311-a": other], updatedAt: moment)))
+        }
+        hear(5, 200)
+        XCTAssertEqual(p.options.first?.id, soon.id, "Two minutes better a moment ago")
+        XCTAssertEqual(p.optionLabels[soon.id], "推薦")
+        XCTAssertTrue(p.options.contains { $0.id == later.id }, "It is listed all the same")
+        hear(20, 510); hear(40, 200)
+        XCTAssertEqual(p.options.first?.id, soon.id, "It was not in between")
+        p.fixtureClock = now.addingTimeInterval(60); p.passTime()
+        XCTAssertEqual(p.options.first?.id, soon.id, "Twenty seconds are not enough")
+        p.fixtureClock = now.addingTimeInterval(75); p.passTime()
+        XCTAssertEqual(p.options.first?.id, later.id, "Nor does it wait for the next answer once it has stayed better")
+        XCTAssertEqual(p.optionLabels[later.id], "推薦")
+        hear(80, 510); p.refreshRecommendations()
+        XCTAssertEqual(p.options.first?.id, soon.id, "Asked for, the recommendation does not wait")
+    }
     func testAChosenBusThatHasGoneMakesTheOneTurnedDownWorthAnotherLook() throws {
         let (soon, later, p, now) = try aBusAboutToLeave()
         // Passed over a moment ago for a bus that came sooner.

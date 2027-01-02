@@ -220,6 +220,39 @@ import XCTest
         model.planner.updateWalking(index: 0, coordinate: south(30), accuracy: 5, timestamp: later, now: later)
         XCTAssertFalse(model.boardingInformation(ride, at: later).source.hasPrefix("可搭班次"), "At the station the next train is the one that matters")
     }
+    /// By YouBike to the 板南線: on foot to the bicycle the card named the next train, twenty minutes before the rider was there.
+    func testOnTheWayByBicycleTheTrainNamedIsOneTheRiderCanReach() async throws {
+        let loaded = await TransitService().offlineMetroMetadata(), metadata = try XCTUnwrap(loaded), model = TransitAppModel()
+        defer { model.finishJourney() }
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-15T08:25:00Z"))
+        let board = try XCTUnwrap(metadata.metro.stations.first { $0.code == "BL17" }), leave = try XCTUnwrap(metadata.metro.stations.first { $0.code == "BL23" })
+        func south(_ meters: Double) -> Coordinate { Coordinate(latitude: board.coordinate.latitude - meters / 111_000, longitude: board.coordinate.longitude) }
+        let trips = MultimodalPlanner(metadata: metadata).plan(from: south(600), to: leave.coordinate, maximumWalk: 1_200, limit: 36, at: date)
+        let trip = try XCTUnwrap(trips.first { $0.rides.count == 1 && $0.rides[0].boarding.stationID == board.id && $0.rides[0].alighting.stationID == leave.id })
+        let bike = BikeLeg(pickup: BikeStation(id: "p", name: "借車站", coordinate: south(2_300), capacity: 20),
+            dropoff: BikeStation(id: "d", name: "還車站", coordinate: south(100), capacity: 20), bikes: 8, docks: 8, handlingSeconds: 60,
+            toPickup: [south(2_500), south(2_300)], toPickupMeters: 200, toPickupSeconds: 170, ride: [south(2_300), south(100)], rideMeters: 2_200, rideSeconds: 600,
+            fromDropoff: [south(100), board.coordinate], fromDropoffMeters: 100, fromDropoffSeconds: 80)
+        var leg = WalkingLeg(from: south(2_500), to: board.coordinate, coordinates: bike.coordinates, distance: bike.totalMeters, duration: 1_030, stationSeconds: 120)
+        leg.streetDuration = 910; leg.bike = bike; leg.road = RouteLine(coordinates: bike.coordinates)
+        let option = JourneyOption(id: trip.id, trip: trip, walks: [leg, WalkingLeg(from: leave.coordinate, to: leave.coordinate, distance: 0, duration: 0)])
+        model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
+        model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: south(2_500)), to: TravelPlace(name: "終點", address: "", coordinate: leave.coordinate))
+        model.planner.begin()
+        XCTAssertEqual(model.planner.legSymbol(at: 0), "bicycle", "Before the first position the line speaks of the whole leg")
+        model.planner.updateWalking(index: 0, coordinate: south(2_490), accuracy: 5, timestamp: date, now: date)
+        XCTAssertEqual(model.planner.legSymbol(at: 0), "figure.walk", "On foot to the bicycle")
+        let far = model.boardingInformation(trip.rides[0], at: date)
+        XCTAssertTrue(far.source.hasPrefix("可搭班次"), far.source)
+        XCTAssertGreaterThan(far.seconds ?? 0, 950)
+        let later = date.addingTimeInterval(400)
+        model.planner.updateWalking(index: 0, coordinate: south(1_200), accuracy: 5, timestamp: later, now: later)
+        XCTAssertEqual(model.planner.legSymbol(at: 0), "bicycle", "Riding")
+        XCTAssertLessThan(model.boardingInformation(trip.rides[0], at: later).seconds ?? 0, far.seconds ?? 0)
+        let docked = date.addingTimeInterval(800)
+        model.planner.updateWalking(index: 0, coordinate: south(60), accuracy: 5, timestamp: docked, now: docked)
+        XCTAssertEqual(model.planner.legSymbol(at: 0), "figure.walk", "And on foot again from the dock")
+    }
     /// At a quarter past four the first bus leaves at five past five: its ride is one of five o'clock.
     func testARideWaitedForIntoTheNextHourIsTimedForThatHour() throws {
         let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-08T04:15:00+08:00")), model = TransitAppModel()

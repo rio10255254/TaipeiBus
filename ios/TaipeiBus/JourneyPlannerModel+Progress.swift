@@ -224,6 +224,12 @@ extension JourneyPlannerModel {
         return stillWalking(at: index)
     }
 
+    /// Beside 「步行剩餘」 stands a walker, also on the way to the bicycle and away from it.
+    func legSymbol(at index: Int) -> String {
+        guard let option = selected, option.walks.indices.contains(index), option.walks[index].bike != nil else { return "figure.walk" }
+        guard walkingLegIndex == index, walkingProgress?.hasConfirmedProgress == true else { return "bicycle" }
+        return cyclingPhase(at: index) == .riding ? "bicycle" : "figure.walk"
+    }
     /// `brief` leaves the minutes out, where the trip's own remaining time already stands above.
     func walkingStatus(at index: Int, brief: Bool = false) -> String? {
         if carLeg == index {

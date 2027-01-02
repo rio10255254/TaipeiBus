@@ -292,6 +292,10 @@ final class JourneyPlannerModel: ObservableObject {
     var awaitingVerdict = false
     /// The search on the screen has recommended a route, which then keeps its place against small differences.
     var verdictGiven = false
+    /// A route that has just become the better one, and since when (`steadied`).
+    var challenger: (id: String, since: Date)?
+    /// What the last ranking compared: a route not among them is news, not one that wavers.
+    var comparedRoutes = Set<String>()
     /// A verified pool can still rank to no usable options (for example after
     /// service ends). Never leave the completed route sheet blank in that case.
     var emptyOptionsMessage: String? {
@@ -563,6 +567,7 @@ final class JourneyPlannerModel: ObservableObject {
             let date = JourneyDuration.previewDate(Date())
             rollTrains(at: date)
             let fresh = recommendations(at: date)
+            if fresh.first?.id == options.first?.id { challenger = nil }
             var orderedIDs = fresh.map(\.id)
             if selectionConfirmed, let selectedID, !orderedIDs.contains(selectedID) { orderedIDs.append(selectedID) }
             let updatedLabels = labels(for: options, recommendedOption: fresh.first, at: date)
@@ -572,12 +577,12 @@ final class JourneyPlannerModel: ObservableObject {
     /// A bus that leaves changes a trip without any news from the feeds. The card says so within seconds, so
     /// 「推薦」 and the order must not wait for the next answer.
     func passTime() {
-        guard !started, !planning, !checkingWalks, !verifiedPool.isEmpty, anySlipped(at: JourneyDuration.previewDate(Date())) else { return }
+        guard !started, !planning, !checkingWalks, !verifiedPool.isEmpty, patienceOver || anySlipped(at: JourneyDuration.previewDate(Date())) else { return }
         publishRecommendations()
     }
     func updateSettings(_ settings: LiveSettings) {
         durationCache.removeAll(keepingCapacity: true); departuresCache.removeAll(keepingCapacity: true); preferences = settings.planning
-        if !started, !verifiedPool.isEmpty { publishRecommendations() }
+        if !started, !verifiedPool.isEmpty { publishRecommendations(patiently: false) }
     }
     var bikeNetwork = BikeNetwork.empty
     var bikeAvailability: BikeAvailability?
@@ -663,7 +668,7 @@ final class JourneyPlannerModel: ObservableObject {
         walkingRequests.values.forEach { $0.task.cancel() }; walkingRequests = [:]
         unavailableStreets = [:]
         task?.cancel(); task = nil; alternativeTask?.cancel(); alternativeTask = nil; directions.forEach { $0.cancel() }; directions = []
-        generation = UUID(); planning = false; checkingWalks = false; awaitingVerdict = false; verdictGiven = false
+        generation = UUID(); planning = false; checkingWalks = false; awaitingVerdict = false; verdictGiven = false; challenger = nil; comparedRoutes = []
         better = nil; promoted = nil
     }
 

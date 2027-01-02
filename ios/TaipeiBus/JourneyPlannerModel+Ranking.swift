@@ -188,12 +188,16 @@ extension JourneyPlannerModel {
                 pickupAfter: starts.indices.contains(item.offset) ? starts[item.offset] : 0, at: date)
         }
     }
-    func recommendations(at suppliedDate: Date) -> [JourneyOption] {
-        let date = clock(JourneyDuration.previewDate(suppliedDate))
+    /// The checked routes a rider can take now.
+    private func usableRoutes(at date: Date) -> [JourneyOption] {
         let usable = verifiedPool.filter { $0.verified && $0.walkIssue == nil && unavailableBoarding($0) == nil }
         // Nobody is sent out at midnight to wait at a stop until morning, when a trip of the morning gets there too.
         let stranded = Set(TripRanking.stranding(usable.compactMap { option in duration(option, at: date).map { (option.id, $0) } }))
-        let valid = usable.filter { !stranded.contains($0.id) }
+        return usable.filter { !stranded.contains($0.id) }
+    }
+    func recommendations(at suppliedDate: Date) -> [JourneyOption] {
+        let date = clock(JourneyDuration.previewDate(suppliedDate))
+        let valid = usableRoutes(at: date)
         let hasTransit = valid.contains { !$0.rides.isEmpty }
         var metrics: [JourneyChoice] = []
         for option in valid {
@@ -276,7 +280,30 @@ extension JourneyPlannerModel {
     func shownLabel(_ option: JourneyOption) -> String? {
         optionLabels[option.id].map { $0 == "推薦" && checkingWalks ? "比較中" : $0 }
     }
-    func publishRecommendations() {
+    /// Seconds a route has to stay the better one before it is recommended instead.
+    static let patience = 30.0
+    /// Whether a bus three minutes away can still be caught changes with every reading, and the trip with it, by minutes.
+    /// Such a route took the recommendation for a moment and then kept it. A clear gain and a route found only now do not
+    /// wait, nor does anything once the recommended one cannot be taken: its last bus gone, its bicycles out.
+    private func steadied(_ ranked: [JourneyOption], at date: Date) -> [JourneyOption] {
+        guard verdictGiven, let best = ranked.first, let shown = options.first, shown.id != best.id, comparedRoutes.contains(best.id),
+              let leader = usableRoutes(at: clock(date)).first(where: { $0.id == shown.id }), constraints.allows(leader),
+              supplyRisk(leader, at: date).isFinite, let now = duration(leader, at: date), let next = duration(best, at: date),
+              !JourneyRevisionPolicy.shouldOffer(current: now.totalSeconds, alternative: next.totalSeconds, currentUsable: true) else { challenger = nil; return ranked }
+        if challenger?.id != best.id { challenger = (best.id, steadyClock) }
+        if patienceOver { challenger = nil; return ranked }
+        return [leader] + ranked.filter { $0.id != leader.id }
+    }
+    private var steadyClock: Date {
+#if DEBUG
+        if let fixtureClock { return fixtureClock }
+#endif
+        return Date()
+    }
+    /// Whether the better route has stayed so for long enough.
+    var patienceOver: Bool { challenger.map { steadyClock.timeIntervalSince($0.since) >= Self.patience } ?? false }
+    /// `patiently` is for news from the feeds; what the rider asks for is answered at once.
+    func publishRecommendations(patiently: Bool = true) {
         // The screen stalled up to a second while planning; work on the main thread that takes long is
         // recorded with how long, so the next diagnostics show which step it was.
         let began = ProcessInfo.processInfo.systemUptime
@@ -284,13 +311,15 @@ extension JourneyPlannerModel {
         alignToDeadline()
         let date = JourneyDuration.previewDate(Date())
         if !started { rollTrains(at: date) }
-        let ranked = recommendations(at: date)
+        let fresh = recommendations(at: date), ranked = patiently ? steadied(fresh, at: date) : fresh
+        comparedRoutes = Set(verifiedPool.map(\.id))
         // The first usable card is kept steady under the reader's finger, but not at any cost:
         // an 88-minute bus must not stay on top of a 39-minute route found seconds later.
         // Once everything has been compared, the recommendation takes the card however small its lead,
         // unless the rider has picked a route. Never while navigating: the active route is their commitment.
         let settled = awaitingVerdict && !checkingWalks && !planning
-        if settled { awaitingVerdict = false; verdictGiven = true }
+        if settled { awaitingVerdict = false }
+        if !planning, !checkingWalks { verdictGiven = true }
         let retained = !started && selectionConfirmed && !selectionChosen ? selected : nil
         if let current = retained, let best = ranked.first, best.id != current.id {
             if settled { selectionConfirmed = false }
@@ -334,7 +363,7 @@ extension JourneyPlannerModel {
     func refreshRecommendations() {
         guard !started else { return }
         if !checkingWalks, !verifiedPool.isEmpty {
-            selectionConfirmed = false; selectionChosen = false; ranksNext = true; publishRecommendations()
+            selectionConfirmed = false; selectionChosen = false; ranksNext = true; publishRecommendations(patiently: false)
             // Asking for the recommendation is choosing it: later updates do not swap it again.
             if let selected { select(selected) }
         } else if let metadata = lastMetadata { plan(metadata: metadata) }

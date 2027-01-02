@@ -18,7 +18,7 @@ private struct JourneyWaitingStage: View {
                 else if index > 0 { DockLine(symbol: leg.internalTransfer ? "arrow.triangle.swap" : "figure.walk", text: leg.shortTimeLabel, spoken: leg.timeLabel) }
                 else if planner.checkingWalks { ProgressView().controlSize(.small) }
                 else if let duration = leg.duration, duration >= 30 {
-                    DockLine(symbol: leg.bike == nil ? "figure.walk" : "bicycle", text: planner.walkingStatus(at: index) ?? leg.timeLabel).accessibilityIdentifier("walking-live-status")
+                    DockLine(symbol: planner.legSymbol(at: index), text: planner.walkingStatus(at: index) ?? leg.timeLabel).accessibilityIdentifier("walking-live-status")
                 }
                 JourneyBoardingView(model: model, ride: ride)
                 if ride.route.mode == .bus {
@@ -211,7 +211,7 @@ private struct JourneyWaitingActions: View {
                 if planner.selected?.walks.indices.contains(index) == true, planner.selected?.walks[index].internalTransfer != true, planner.leftCar != index {
                 let cycling = planner.selected?.walks[index].bike != nil
                 Button { model.showWalkOnMap(index) } label: {
-                    Label(cycling ? live.text("騎到站牌") : planner.activeRide?.route.mode == .bus ? live.text("走到站牌") : live.text("走到車站"),
+                    Label(planner.activeRide?.route.mode == .bus ? live.text(cycling ? "騎到站牌" : "走到站牌") : live.text(cycling ? "騎到車站" : "走到車站"),
                           systemImage: cycling ? "bicycle" : "figure.walk")
                         .liveFont(.body, weight: .semibold).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 50)
                 }.buttonStyle(MapActionStyle(prominent: stillWalking)).tripStageMatch("dock-secondary")
@@ -453,7 +453,7 @@ struct JourneyGuideCard: View {
                         }
                         if option.walks.indices.contains(index) {
                             // The minutes left are the trip's own, in the line above.
-                            DockLine(symbol: cycling ? "bicycle" : "figure.walk", text: planner.walkingStatus(at: index, brief: true) ?? option.walks[index].timeLabel).accessibilityIdentifier("walking-live-status")
+                            DockLine(symbol: planner.legSymbol(at: index), text: planner.walkingStatus(at: index, brief: true) ?? option.walks[index].timeLabel).accessibilityIdentifier("walking-live-status")
                         }
                         if cycling, let bike = option.walks[index].bike {
                             JourneyBikeStations(model: model, bike: bike, index: index)

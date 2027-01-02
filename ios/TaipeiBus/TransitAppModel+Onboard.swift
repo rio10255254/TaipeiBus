@@ -470,10 +470,11 @@ extension TransitAppModel {
     /// they are at the station, where no position says how far the platform is.
     private func reachableTrain(_ ride: TransitRide, next: Double?, at date: Date) -> (label: String, source: String, seconds: Double?)? {
         guard ride.train == nil, planner.started, case .walk(let index) = planner.currentStep, planner.stillWalking(at: index),
-              let option = planner.selected, option.rides.indices.contains(index), option.rides[index].id == ride.id, option.walks[index].bike == nil,
+              let option = planner.selected, option.rides.indices.contains(index), option.rides[index].id == ride.id,
               let progress = planner.walkingProgress, let seen = progress.confirmedAt, date.timeIntervalSince(seen) < 90,
               let wait = journeyDuration(option, at: date)?.waits.first, wait.evidence != .unknown, !wait.untilOpening else { return nil }
-        let ready = progress.remainingSeconds + option.walks[index].stationAllowance
+        let leg = option.walks[index]
+        let ready = (leg.bike.map { $0.remaining(meters: progress.remainingDistance).total } ?? progress.remainingSeconds) + leg.stationAllowance
         guard (next ?? 0) < ready else { return nil }
         let source = wait.evidence == .timetable ? AppText.text("依時刻表") : AppText.text("班距推估")
         return (wait.arrivalLabel(readyAt: ready, at: date), AppText.text("可搭班次 · %@", source), ready + wait.seconds)
