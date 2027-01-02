@@ -296,6 +296,11 @@ final class JourneyPlannerModel: ObservableObject {
     var challenger: (id: String, since: Date)?
     /// What the last ranking compared: a route not among them is news, not one that wavers.
     var comparedRoutes = Set<String>()
+    /// The routes whose first bus is about to leave, and what missing it would cost.
+    var hastes: [String: TripRanking.Haste] = [:]
+    /// The listed routes that say so.
+    var listedRushes = Set<String>()
+    func rushes(among options: [JourneyOption]) -> Set<String> { Set(options.map(\.id).filter { hastes[$0]?.presses == true }) }
     /// A verified pool can still rank to no usable options (for example after
     /// service ends). Never leave the completed route sheet blank in that case.
     var emptyOptionsMessage: String? {
@@ -572,7 +577,7 @@ final class JourneyPlannerModel: ObservableObject {
             var orderedIDs = fresh.map(\.id)
             if selectionConfirmed, let selectedID, !orderedIDs.contains(selectedID) { orderedIDs.append(selectedID) }
             let updatedLabels = labels(for: options, recommendedOption: fresh.first, at: date)
-            if orderedIDs != options.map(\.id) || updatedLabels != optionLabels || anySlipped(at: date) { publishRecommendations() }
+            if orderedIDs != options.map(\.id) || updatedLabels != optionLabels || rushes(among: options) != listedRushes || anySlipped(at: date) { publishRecommendations() }
         }
     }
     /// A bus that leaves changes a trip without any news from the feeds. The card says so within seconds, so

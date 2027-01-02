@@ -72,7 +72,7 @@ public struct JourneyChoice: Sendable {
     public let rentals: Int
     public let unknownWaits: Int
     public let supplyRisk: Double
-    public let score: Double
+    public private(set) var score: Double
     public let transitLed: Bool
     /// Train fares in NT$, when every train of the trip has one; shown when two trips differ in it.
     public let fare: Int?
@@ -89,6 +89,10 @@ public struct JourneyChoice: Sendable {
     public let ending: String?
     /// The lines on its card (`TransitTrip.linesID`), and where it cycles.
     public let lines: String?
+    /// Its first bus is about to leave: counted in `score`, never in a time that is shown.
+    public private(set) var hurry: TripRanking.Haste?
+    public var haste: Double { hurry?.seconds ?? 0 }
+    var rushed: Bool { hurry?.presses == true }
     /// The time its card prints: everything, or the travel alone while a wait on it is unknown.
     let shown: Double
     /// Needs a car or taxi for a part of the way.
@@ -101,7 +105,7 @@ public struct JourneyChoice: Sendable {
                 transfers: Int, rentals: Int, unknownWaits: Int, supplyRisk: Double = 0,
                 preferences: LiveSettings.Planning = .init(), transitLed: Bool = true,
                 fare: Int? = nil, expense: Double = 0, coach: Bool = false, trunk: String? = nil, corridor: String? = nil, ending: String? = nil, lines: String? = nil,
-                drives: Bool = false, hailed: Bool = false, idle: Double = 0) {
+                drives: Bool = false, hailed: Bool = false, idle: Double = 0, haste: TripRanking.Haste? = nil) {
         self.lines = lines; self.corridor = corridor; self.ending = ending
         self.coach = coach; self.trunk = trunk; self.drives = drives; self.hailed = hailed; self.idle = max(0, idle); self.fare = fare; self.expense = max(0, expense)
         self.id = id; self.group = group; self.elapsed = elapsed; self.walking = walking
@@ -109,7 +113,17 @@ public struct JourneyChoice: Sendable {
         shown = unknownWaits > 0 && elapsed.isFinite ? max(0, elapsed - waiting - self.idle) : elapsed
         self.transitLed = transitLed
         score = JourneyPreferenceCost.score(elapsed: elapsed, walking: walking, waiting: waiting,
-            transfers: transfers, rentals: rentals, unknownWaits: unknownWaits, supplyRisk: supplyRisk, preferences: preferences) + max(0, expense)
+            transfers: transfers, rentals: rentals, unknownWaits: unknownWaits, supplyRisk: supplyRisk, preferences: preferences) + max(0, expense) + (haste?.seconds ?? 0)
+        hurry = haste
+    }
+    /// Another bus from the same stop to the same stop takes the rider as well: only the wait for that one is lost then.
+    func weighed(beside others: [JourneyChoice]) -> JourneyChoice {
+        guard let hurry else { return self }
+        let next = others.filter { $0.id != id && $0.corridor != nil && $0.corridor == corridor && $0.rentals <= rentals && $0.unknownWaits <= unknownWaits &&
+            ($0.hurry?.chance ?? 0) < hurry.chance }.map { max(0, $0.elapsed - elapsed) }.min()
+        var value = self
+        value.hurry = .init(chance: hurry.chance, cost: min(hurry.cost, next ?? .infinity)); value.score += value.haste - haste
+        return value
     }
 }
 
@@ -125,6 +139,7 @@ public enum JourneyChoiceRanking {
     private static func alike(_ choice: JourneyChoice, _ other: JourneyChoice) -> Bool { (choice.unknownWaits == 0) == (other.unknownWaits == 0) }
     public static func reason(for choice: JourneyChoice, comparedTo other: JourneyChoice) -> String? {
         let extra = alike(choice, other) ? choice.shown - other.shown : 0
+        if other.rushed, !choice.rushed, extra > -120 { return AppText.text("不用趕車") }
         if choice.transfers < other.transfers {
             if extra > 90, extra <= 300 {
                 if AppLanguage.current == .english, other.transfers-choice.transfers == 1 {
@@ -167,6 +182,7 @@ public enum JourneyChoiceRanking {
             gains.append(choice.transfers == 0 ? AppText.text("不用轉乘") : AppText.text("少轉乘 %@ 次", recommended.transfers - choice.transfers))
         }
         if choice.rentals == 0, recommended.rentals > 0 { gains.append(AppText.text("不用借還車")) }
+        if recommended.rushed, !choice.rushed { gains.append(AppText.text("不用趕車")) }
         // Time leads; walking is named first only when it differs at least twice as much.
         func timeFirst(_ minutes: Int, _ walk: Int) -> Bool { minutes >= 2 && walk < minutes * 2 }
         let timeGains = [(faster, span("快", faster)), (lessWalk, AppText.text("少走 %@ 分", lessWalk))].filter { $0.0 >= 2 }
@@ -179,6 +195,7 @@ public enum JourneyChoiceRanking {
         let timeCosts = [(-faster, span("慢", -faster)), (-lessWalk, AppText.text("多走 %@ 分", -lessWalk))].filter { $0.0 >= 2 }
         costs += timeFirst(-faster, -lessWalk) ? timeCosts.map(\.1) : timeCosts.reversed().map(\.1)
         if choice.hailed, !recommended.hailed, choice.group != "taxi" { costs.insert(AppText.text("要搭計程車"), at: 0) }
+        if choice.rushed, !recommended.rushed { costs.insert(AppText.text("這班車要趕"), at: 0) }
         // A wait with no timetable or live estimate is why an otherwise equal route is not first.
         if choice.unknownWaits > recommended.unknownWaits { costs.append(AppText.text("等車時間不確定")) }
         if saved <= -50 { costs.insert(AppText.text("貴 %@ 元", -saved), at: 0) }
@@ -197,6 +214,7 @@ public enum JourneyChoiceRanking {
     public static func headline(for choice: JourneyChoice, versus other: JourneyChoice) -> String? {
         let saved = shownDifference(other, choice)
         if saved >= 2 { return span("快", saved) }
+        if other.rushed, !choice.rushed { return AppText.text("不用趕車") }
         if choice.transfers < other.transfers {
             return choice.transfers == 0 ? AppText.text("不用轉乘") : AppText.text("少轉乘 %@ 次", other.transfers - choice.transfers)
         }
@@ -214,7 +232,8 @@ public enum JourneyChoiceRanking {
     /// among the others they would push out what most riders look for.
     /// `listed` are the routes on the screen, the recommended one first: with every answer from the buses a few seconds
     /// change, and two ways as quick as each other are not to take turns at being recommended.
-    public static func recommended(_ choices: [JourneyChoice], listed: [String] = []) -> [String] {
+    public static func recommended(_ unweighed: [JourneyChoice], listed: [String] = []) -> [String] {
+        let choices = weighed(unweighed)
         let taxis = choices.filter { $0.hailed && $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }
             .sorted { ($0.score, $0.elapsed, $0.id) < ($1.score, $1.elapsed, $1.id) }
         var result = transit(choices.filter { !$0.hailed }, listed: listed)
@@ -228,6 +247,7 @@ public enum JourneyChoiceRanking {
         }
         return result + taxis.map(\.id).filter { !result.contains($0) }
     }
+    public static func weighed(_ choices: [JourneyChoice]) -> [JourneyChoice] { choices.map { $0.weighed(beside: choices) } }
     /// How long a route may take to be listed beside one of `fastest` seconds.
     public static func longest(beside fastest: Double) -> Double { fastest + max(900, fastest * 0.3) }
     /// What another route has to spare before it takes the place of one already shown.
@@ -246,7 +266,7 @@ public enum JourneyChoiceRanking {
         let ordered = choices.filter { a in
             a.ending == nil || !choices.contains { b in
                 let same = b.ending == a.ending
-                return b.transfers < a.transfers && b.transitLed && !b.drives && b.rentals <= a.rentals && b.unknownWaits <= a.unknownWaits && b.expense <= a.expense &&
+                return b.transfers < a.transfers && b.transitLed && !b.drives && b.rentals <= a.rentals && b.unknownWaits <= a.unknownWaits && b.expense <= a.expense && b.haste <= a.haste + 60 &&
                     b.elapsed <= a.elapsed + (same ? 60 : 0) && b.walking <= a.walking + (same ? 360 : 240)
             }
         }.filter { $0.score.isFinite && $0.elapsed.isFinite && $0.elapsed >= 0 }.sorted {
@@ -273,7 +293,7 @@ public enum JourneyChoiceRanking {
                 let spare = plain.id == leader?.id ? steady : (leader?.rentals ?? 0) > 0 ? -steady : 0
                 guard let good, plain.transfers <= good.transfers, plain.score <= good.score + asGood + spare else { return false }
                 return plain.walking <= best.walking + rentalWalkAllowance &&
-                    plain.elapsed + unknownWaitAllowance * Double(max(0, plain.unknownWaits - best.unknownWaits)) - best.elapsed
+                    plain.elapsed + plain.haste + unknownWaitAllowance * Double(max(0, plain.unknownWaits - best.unknownWaits)) - best.elapsed - best.haste
                         < max(rentalSaving, plain.elapsed * 0.1) + spare
             }
             if let plain = plains.first(where: { $0.id == leader?.id && stands($0) }) ?? plains.first(where: stands) { best = plain }
@@ -282,7 +302,7 @@ public enum JourneyChoiceRanking {
             !ordered.contains { b in
                 b.id != a.id && b.elapsed <= a.elapsed && b.walking <= a.walking && b.transfers <= a.transfers &&
                 b.rentals <= a.rentals && b.unknownWaits <= a.unknownWaits && b.supplyRisk <= a.supplyRisk && b.expense <= a.expense &&
-                (!b.drives || a.drives) &&
+                (!b.drives || a.drives) && b.haste <= a.haste + 60 &&
                 (b.elapsed < a.elapsed - max(30, held(a)) || b.walking < a.walking - 30 || b.transfers < a.transfers ||
                  b.rentals < a.rentals || b.unknownWaits < a.unknownWaits || b.supplyRisk < a.supplyRisk - 30)
             }

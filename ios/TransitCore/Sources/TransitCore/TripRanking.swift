@@ -257,6 +257,39 @@ public enum TripRanking {
         }
         return assessed(date, .init(), [])
     }
+    /// How near a trip's first bus is to leaving without the rider, and what that would cost.
+    public struct Haste: Sendable, Equatable {
+        /// The time someone takes from seeing a route until they are on their way: read it, get up, out of the door.
+        public static let settingOut = 120.0
+        /// How much of that time the bus no longer leaves them, from none to all of it.
+        public let chance: Double
+        /// How much later the trip arrives on the bus after it.
+        public let cost: Double
+        public init(chance: Double, cost: Double) { self.chance = min(1, max(0, chance)); self.cost = max(0, cost) }
+        public var seconds: Double { chance * cost }
+        /// Worth telling the rider: a metro that comes every few minutes is not.
+        public var presses: Bool { seconds >= 120 && cost >= 600 }
+    }
+    /// A bus one second too early and a trip is twenty minutes longer: the best way changed three times in a minute, each
+    /// time to a bus that was about to go. Counted in as it draws near, the trip gives way before its bus leaves and not
+    /// when it has left. Nil where there is time enough, where nobody
+    /// knows when the bus comes, at the stop itself, and for a booked train.
+    public static func haste(_ trip: TransitTrip, assessed value: TripAssessment, estimates: EstimateFeed, at date: Date,
+                             preferences: LiveSettings.Planning = .init(), walkingDurations: [Double?]? = nil, ridingDurations: [Double]? = nil,
+                             ridingSpreads: [Double]? = nil, departures: [[BoardingDeparture]] = []) -> Haste? {
+        var walking: [Double?] = walkingDurations ?? trip.planningWalkSeconds
+        guard value.heldSeconds == 0, !value.unavailable, let ride = trip.rides.first, ride.train == nil,
+              let first = value.waits.first, [.official, .gps, .timetable].contains(first.evidence), !first.untilOpening, let planned = trip.planningWalkSeconds.first, !walking.isEmpty else { return nil }
+        // A bus known by its position alone is not counted on to the second.
+        let early = first.evidence == .gps ? max(0, first.seconds - first.lowerSeconds) : 0
+        let walk = walking[0] ?? planned, slack = first.seconds - early - ConnectionTiming.buffer(first: true, walking: walk)
+        guard walk >= 30, slack < Haste.settingOut else { return nil }
+        walking[0] = walk + max(0, slack) + 1
+        let next = assessedNow(trip, estimates: estimates, at: date, preferences: preferences, walkingDurations: walking, ridingDurations: ridingDurations,
+                               ridingSpreads: ridingSpreads, cyclingSeconds: nil, rentalCount: nil, supplyRisk: nil, departures: departures)
+        let cost = next.unavailable ? longWait : min(longWait, next.elapsedSeconds - value.elapsedSeconds)
+        return cost > 0 ? Haste(chance: 1 - slack / Haste.settingOut, cost: cost) : nil
+    }
     /// A city trip that would wait hours at a transfer: set out later, if that arrives as early. The first bus of five o'clock
     /// at a metro that opens at six is such a trip too; `value` itself may set out later than `date` already.
     private static func settingOutLater(_ value: TripAssessment, over limit: Double = longWait, from date: Date, _ assessed: (Date) -> TripAssessment) -> TripAssessment {

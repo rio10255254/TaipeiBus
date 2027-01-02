@@ -279,6 +279,27 @@ final class IntegratedPlanningTests: XCTestCase {
         XCTAssertEqual(JourneyChoiceRanking.headline(for:guess,versus:late),"可能較快")
         XCTAssertNil(JourneyChoiceRanking.headline(for:late,versus:late))
     }
+    /// 14:19, Ren'ai Road to Neihu: three recommendations in a minute, each a bus that left before anyone was out of the door.
+    func testARouteWhoseBusIsAboutToLeaveGivesWayBeforeItHasGone() throws {
+        func choice(_ id: String, _ elapsed: Double, slack: Double? = nil, next: Double = 1_200, corridor: String? = nil) -> JourneyChoice {
+            JourneyChoice(id: id, group: id, elapsed: elapsed, walking: 300, waiting: 200, transfers: 1, rentals: 0, unknownWaits: 0, corridor: corridor,
+                          haste: slack.map { .init(chance: 1 - $0 / TripRanking.Haste.settingOut, cost: next) })
+        }
+        let metro = choice("metro", 2_820)
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("270", 2_580), metro]).first, "270")
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("270", 2_580, slack: 110), metro]).first, "270", "Nearly two minutes to get going are enough")
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("270", 2_580, slack: 30), metro]), ["metro", "270"], "Listed still, for whoever runs")
+        // Counted in by degrees, it weighs at the last second what the trip after it does a second later.
+        let last = try XCTUnwrap(JourneyChoiceRanking.weighed([choice("270", 2_580, slack: 0)]).first)
+        XCTAssertEqual(last.elapsed + last.haste, 3_780, accuracy: 0.1)
+        XCTAssertNil(JourneyChoiceRanking.tradeoff(for: choice("red", 2_820, slack: 0, next: 360), versus: metro), "The train after it will do")
+        // A bus five minutes behind it on the same road takes the rider as well.
+        XCTAssertEqual(JourneyChoiceRanking.recommended([choice("270", 2_580, slack: 30, corridor: "a>b"), choice("204", 2_700, corridor: "a>b"), metro]).first, "270")
+        let weighed = JourneyChoiceRanking.weighed([choice("270", 2_580, slack: 30), metro])
+        XCTAssertEqual(JourneyChoiceRanking.tradeoff(for: weighed[0], versus: weighed[1]), "快 4 分，這班車要趕")
+        XCTAssertEqual(JourneyChoiceRanking.headline(for: weighed[1], versus: weighed[0]), "不用趕車")
+        XCTAssertEqual(JourneyChoiceRanking.reason(for: weighed[1], comparedTo: weighed[0]), "不用趕車")
+    }
     func testAlternativesSayWhatTheyGainAndWhatTheyCost() {
         let metro = JourneyChoice(id:"metro",group:"BL",elapsed:1440,walking:1020,waiting:180,transfers:0,rentals:0,unknownWaits:0)
         let feeder = JourneyChoice(id:"bus+bike",group:"bus-bike",elapsed:1320,walking:120,waiting:300,transfers:0,rentals:1,unknownWaits:0)

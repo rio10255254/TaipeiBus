@@ -258,7 +258,7 @@ struct JourneyPlanningView: View {
         .alert(AppText.text("推薦順序"), isPresented: $showingRankingInfo) {
             Button(AppText.text("知道了"), role: .cancel) {}
         } message: {
-            Text(AppText.text("推薦路線兼顧總時間、少走路與少轉乘；更快的路線會另外列出。抵達時間已包含走路、候車與搭車。"))
+            Text(AppText.text("推薦路線兼顧總時間、少走路與少轉乘；快要開走、可能趕不上的車會往後排。抵達時間已包含走路、候車與搭車。"))
         }
         .sheet(isPresented:$showingPro) { ProPurchaseView(purchases:model.purchases) }
         .sheet(isPresented:$showingSaveJourney) { SaveJourneyView(model:model) }

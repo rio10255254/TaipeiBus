@@ -38,6 +38,8 @@ public struct JourneyDuration: Equatable, Sendable {
     public var cyclingHandlingSeconds: Double = 0
     /// Already included in walkingSeconds; never added to the journey a second time.
     public var stationSeconds: Double = 0
+    /// Weighed when routes are compared, and no part of any time here.
+    public var haste: TripRanking.Haste? = nil
     /// Part of `walkingSeconds` that is driven in a car or taxi, with the wait for the taxi beside it.
     public var drivingSeconds: Double = 0
     public var hailingSeconds: Double = 0

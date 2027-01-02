@@ -26,6 +26,21 @@ final class ArrivalPlanningTests: XCTestCase {
         XCTAssertGreaterThan(result.departure, now)
         XCTAssertLessThanOrEqual(result.earliestArrival, result.latestArrival)
     }
+    /// 08:00 and then 08:30, two minutes' walk away: how near the first one is to leaving without the rider.
+    func testABusIsWeighedByHowLittleTimeIsLeftToSetOut() throws {
+        let trip = trip(timetable: true), eight = deadline.addingTimeInterval(-3_600)
+        func haste(_ before: Double, walk: Double = 120) -> TripRanking.Haste? {
+            let date = eight.addingTimeInterval(-before)
+            let value = TripRanking.assessment(trip, estimates: .init(), at: date, walkingDurations: [walk, 180])
+            return TripRanking.haste(trip, assessed: value, estimates: .init(), at: date, walkingDurations: [walk, 180])
+        }
+        XCTAssertNil(haste(300), "Two minutes to get going, two to walk and one at the stop")
+        XCTAssertEqual(try XCTUnwrap(haste(240)).chance, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(haste(240)).cost, 1_800, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(haste(180)).chance, 1, accuracy: 0.001)
+        XCTAssertNil(haste(179), "That one has gone: the trip is on the next, with time enough")
+        XCTAssertNil(haste(60, walk: 0), "At the stop already")
+    }
     func testMissingServiceDataCannotInventFutureDeparture() {
         XCTAssertNil(ArrivalPlanning.assess(trip(published: false), metadata: .init(), arriveBy: deadline, walking: [120, 180], now: now))
     }
