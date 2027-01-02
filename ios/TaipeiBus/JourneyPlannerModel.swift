@@ -290,6 +290,8 @@ final class JourneyPlannerModel: ObservableObject {
     @Published var checkingWalks = false { didSet { if checkingWalks { awaitingVerdict = true } } }
     /// A comparison is under way whose result has not been put on the large card yet.
     var awaitingVerdict = false
+    /// The search on the screen has recommended a route, which then keeps its place against small differences.
+    var verdictGiven = false
     /// A verified pool can still rank to no usable options (for example after
     /// service ends). Never leave the completed route sheet blank in that case.
     var emptyOptionsMessage: String? {
@@ -661,7 +663,7 @@ final class JourneyPlannerModel: ObservableObject {
         walkingRequests.values.forEach { $0.task.cancel() }; walkingRequests = [:]
         unavailableStreets = [:]
         task?.cancel(); task = nil; alternativeTask?.cancel(); alternativeTask = nil; directions.forEach { $0.cancel() }; directions = []
-        generation = UUID(); planning = false; checkingWalks = false; awaitingVerdict = false
+        generation = UUID(); planning = false; checkingWalks = false; awaitingVerdict = false; verdictGiven = false
         better = nil; promoted = nil
     }
 

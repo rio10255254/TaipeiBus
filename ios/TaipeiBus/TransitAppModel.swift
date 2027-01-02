@@ -835,6 +835,7 @@ final class TransitAppModel: ObservableObject {
     /// The main banner and Live Activity describe the departure the rider can
     /// actually reach, rather than a bus leaving before the access walk finishes.
     func boardingInformation(_ ride: TransitRide, at date: Date) -> (label: String, source: String, seconds: Double?) {
+        guard ride.route.mode == .bus else { return trainInformation(ride, at: date) }
         let official = snapshot.estimates.value(routeID: ride.route.parentID, stopID: ride.boarding.id, at: date)
         if let official, [-2,-3,-4].contains(official) { return (EstimateFeed.label(official), AppText.text("官方到站"), nil) }
         var ready = 0.0

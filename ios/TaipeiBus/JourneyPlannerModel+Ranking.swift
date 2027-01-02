@@ -209,8 +209,9 @@ extension JourneyPlannerModel {
                 lines: option.trip?.linesID.map { $0 + "|bikes:" + legs }, drives: option.walks.contains(where: \.drives), hailed: option.hailed, idle: timing.idleSeconds))
         }
         let byID = Dictionary(uniqueKeysWithValues: valid.map { ($0.id, $0) })
-        // The verdict of a search is strict; after it, what is shown stays until another way is really quicker.
-        let listed = planning || checkingWalks || awaitingVerdict ? [] : options.map(\.id)
+        // The verdict of a search is strict; after it, what is shown stays until another way is really quicker. Looking
+        // for bicycles again every minute is no new search.
+        let listed = verdictGiven ? options.map(\.id) : []
         var ranked = JourneyChoiceRanking.recommended(metrics, listed: listed).compactMap { byID[$0] }
         if !constraints.isEmpty {
             let kept = ranked.filter(constraints.allows)
@@ -289,7 +290,7 @@ extension JourneyPlannerModel {
         // Once everything has been compared, the recommendation takes the card however small its lead,
         // unless the rider has picked a route. Never while navigating: the active route is their commitment.
         let settled = awaitingVerdict && !checkingWalks && !planning
-        if settled { awaitingVerdict = false }
+        if settled { awaitingVerdict = false; verdictGiven = true }
         let retained = !started && selectionConfirmed && !selectionChosen ? selected : nil
         if let current = retained, let best = ranked.first, best.id != current.id {
             if settled { selectionConfirmed = false }

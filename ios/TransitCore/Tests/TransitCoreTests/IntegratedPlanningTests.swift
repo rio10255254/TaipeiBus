@@ -35,6 +35,23 @@ final class IntegratedPlanningTests: XCTestCase {
         XCTAssertEqual(JourneyChoiceRanking.recommended([plain, quick], listed: ["plain", "bike"]).first, "plain")
         XCTAssertEqual(JourneyChoiceRanking.recommended([plain, choice("bike", 2_220, rentals: 1, corridor: nil)], listed: ["bike", "plain"]).first, "bike")
     }
+    /// 12:44 on a Saturday, 國父紀念館 to 內湖站: the metro with one change and two buses were about as good, and each time
+    /// the other of them came first, the bicycle to the metro was recommended or was not: four times in three minutes.
+    func testABicycleIsNotRecommendedAndDroppedWithEveryTurnOfTwoWaysAboutAsGood() {
+        func lead(_ times: (bike: Double, buses: Double, metro: Double), _ listed: [String]) -> [String] {
+            JourneyChoiceRanking.recommended([
+                JourneyChoice(id: "bike", group: "bike", elapsed: times.bike, walking: 600, waiting: 210, transfers: 0, rentals: 1, unknownWaits: 0),
+                JourneyChoice(id: "buses", group: "buses", elapsed: times.buses, walking: 488, waiting: 560, transfers: 1, rentals: 0, unknownWaits: 0),
+                JourneyChoice(id: "metro", group: "metro", elapsed: times.metro, walking: 1_029, waiting: times.metro - 2_261, transfers: 1, rentals: 0, unknownWaits: 0)], listed: listed)
+        }
+        let recorded: [(bike: Double, buses: Double, metro: Double)] = [(2_515, 2_880, 2_693), (2_515, 2_865, 2_678), (2_422, 2_880, 2_663), (2_422, 2_865, 2_648),
+            (2_422, 2_880, 2_633), (2_422, 2_790, 2_603), (2_422, 2_758, 2_571), (2_422, 2_775, 2_558), (2_422, 2_790, 2_543)]
+        var shown: [String] = [], leads: [String] = []
+        for times in recorded { shown = lead(times, shown); leads.append(shown[0]) }
+        XCTAssertEqual(Set(leads), ["metro"], "\(leads)")
+        XCTAssertEqual(Set(recorded.map { lead($0, [])[0] }), ["metro"], "Each search on its own says the same")
+        XCTAssertEqual(lead((2_422, 3_675, 2_860), shown)[0], "bike", "The train is gone: seven minutes are worth a bicycle")
+    }
     /// From 30 December to 1 January a bicycle to the same station was taken for the same way there, and left out of the list.
     func testABicycleToTheSameStationIsAChoiceOfItsOwn() {
         func choice(_ id: String, _ elapsed: Double, walk: Double, rentals: Int) -> JourneyChoice {

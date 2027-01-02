@@ -632,7 +632,7 @@ private struct WaitingBannerContent: View {
                 // spacer after it, made a narrow column on small screens that cut long stop names short.
                 .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
                 VStack(alignment: large ? .leading : .trailing, spacing: 2) {
-                    let wait = ride.route.mode == .bus ? boarding.label : model.metroWaitLabel(ride, at: date)
+                    let wait = boarding.label
                     // Minutes are read at a glance; a status ("Outside operating hours") is a sentence and wraps.
                     let counts = wait.contains(where: \.isNumber)
                     Text(wait).liveFont(counts ? .title : .subheadline, weight: .bold, design: .rounded)
@@ -640,8 +640,7 @@ private struct WaitingBannerContent: View {
                         .lineLimit(counts ? 1 : 2).minimumScaleFactor(counts ? 0.55 : 0.85).fixedSize(horizontal: false, vertical: !counts)
                         .liveNumericText(wait, countsDown: true)
                         .accessibilityIdentifier("boarding-official-arrival")
-                    let source = ride.route.mode != .bus ? model.metroWaitSource(ride, at: date, brief: true) : boarding.source
-                    if !source.isEmpty { Text(source)
+                    if !boarding.source.isEmpty { Text(boarding.source)
                         .liveFont(.caption, weight: .semibold).lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle((guide.estimateSeconds ?? -1) >= 0 ? Color(liveHex: "#6EE7A0") : Color.white.opacity(0.72)) }
                 }.frame(width: large ? nil : live.language == .english ? 112 : 98, alignment: large ? .leading : .trailing).tripStageMatch("banner-figure")

@@ -428,6 +428,7 @@
   "步行路線暫時無法更新": "Walking route update unavailable",
   "正在確認步行位置": "Confirming walking position",
   "步行剩餘 %@ · %@ 分": "Walk remaining: %@ · %@ min",
+  "還有 %@ · %@ 分到月台": "%@ left · %@ min to platform",
   "沿橘色路線步行": "Follow the orange walking route",
   "正在取得目前位置": "Getting your location",
   "暫時找不到步行路線": "Walking route unavailable",

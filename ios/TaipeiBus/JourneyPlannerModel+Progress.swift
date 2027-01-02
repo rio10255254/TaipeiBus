@@ -256,6 +256,11 @@ extension JourneyPlannerModel {
             return AppText.text("還有 %@ · 地圖上沒有路", distanceLabel(progress.remainingDistance))
         }
         if brief { return AppText.text("還有 %@", distanceLabel(WalkingTurn.shownMeters(progress.remainingDistance))) }
+        // The steps count the way down to the platform; so does this, and says so.
+        if let option = selected, option.rides.indices.contains(index), ![.bus, .ferry].contains(option.rides[index].route.mode),
+           index == 0 || option.rides[index - 1].route.mode == .bus, case let inside = option.walks[index].stationAllowance, inside >= 30 {
+            return AppText.text("還有 %@ · %@ 分到月台", distanceLabel(progress.remainingDistance), max(1, Int(ceil((progress.remainingSeconds + inside) / 60))))
+        }
         return AppText.text("步行剩餘 %@ · %@ 分", distanceLabel(progress.remainingDistance), max(1, Int(ceil(progress.remainingSeconds / 60))))
     }
 

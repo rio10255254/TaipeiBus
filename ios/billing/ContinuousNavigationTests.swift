@@ -193,6 +193,33 @@ import XCTest
         XCTAssertEqual(model.planner.walkingProgress?.remainingSeconds ?? -1,remaining,accuracy:0.01)
         XCTAssertEqual(model.planner.currentStep,.walk(0)); model.finishJourney()
     }
+    /// 12:47 on a Saturday: 「即將進站」 stood above a walk of ten minutes to 國父紀念館. Like the bus, the train named is one the rider can reach.
+    func testOnTheWayToTheStationTheTrainNamedIsOneTheRiderCanReach() async throws {
+        let loaded = await TransitService().offlineMetroMetadata(), metadata = try XCTUnwrap(loaded), model = TransitAppModel()
+        defer { model.finishJourney() }
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-15T08:25:00Z"))
+        let board = try XCTUnwrap(metadata.metro.stations.first { $0.code == "BL17" }), leave = try XCTUnwrap(metadata.metro.stations.first { $0.code == "BL23" })
+        func south(_ meters: Double) -> Coordinate { Coordinate(latitude: board.coordinate.latitude - meters / 111_000, longitude: board.coordinate.longitude) }
+        let trips = MultimodalPlanner(metadata: metadata).plan(from: south(600), to: leave.coordinate, maximumWalk: 1_200, limit: 36, at: date)
+        let trip = try XCTUnwrap(trips.first { $0.rides.count == 1 && $0.rides[0].boarding.stationID == board.id && $0.rides[0].alighting.stationID == leave.id })
+        let ride = trip.rides[0]
+        var walk = WalkingLeg(from: south(600), to: board.coordinate, coordinates: [south(600), board.coordinate], distance: 600, duration: 600, stationSeconds: 120)
+        walk.streetDuration = 480
+        let option = JourneyOption(id: trip.id, trip: trip, walks: [walk, WalkingLeg(from: leave.coordinate, to: leave.coordinate, distance: 0, duration: 0)])
+        model.auditNavigation(metadata: metadata, snapshot: TransitSnapshot(), at: date)
+        model.planner.auditLoadChoices([option], from: TravelPlace(name: "起點", address: "", coordinate: south(600)), to: TravelPlace(name: "終點", address: "", coordinate: leave.coordinate))
+        model.planner.begin()
+        model.planner.updateWalking(index: 0, coordinate: south(590), accuracy: 5, timestamp: date, now: date)
+        XCTAssertTrue(model.planner.stillWalking(at: 0))
+        let far = model.boardingInformation(ride, at: date), timing = try XCTUnwrap(model.journeyDuration(option, at: date))
+        XCTAssertEqual(try XCTUnwrap(far.seconds), timing.walkingSeconds + (timing.waits.first?.seconds ?? 0), accuracy: 1, "The card and the trip's own clock mean the same train")
+        XCTAssertGreaterThan(far.seconds ?? 0, 550)
+        XCTAssertTrue(far.source.hasPrefix("可搭班次"), far.source)
+        XCTAssertEqual(model.planner.walkingStatus(at: 0)?.hasSuffix("10 分到月台"), true, model.planner.walkingStatus(at: 0) ?? "none")
+        let later = date.addingTimeInterval(450)
+        model.planner.updateWalking(index: 0, coordinate: south(30), accuracy: 5, timestamp: later, now: later)
+        XCTAssertFalse(model.boardingInformation(ride, at: later).source.hasPrefix("可搭班次"), "At the station the next train is the one that matters")
+    }
     /// At a quarter past four the first bus leaves at five past five: its ride is one of five o'clock.
     func testARideWaitedForIntoTheNextHourIsTimedForThatHour() throws {
         let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-08T04:15:00+08:00")), model = TransitAppModel()

@@ -223,6 +223,8 @@ public enum JourneyChoiceRanking {
     public static func longest(beside fastest: Double) -> Double { fastest + max(900, fastest * 0.3) }
     /// What another route has to spare before it takes the place of one already shown.
     static let steady = 90.0
+    /// Routes this close to each other in score are about as good.
+    static let asGood = 180.0
     /// Walks this close to each other are equally short to whoever walks them.
     static let sameWalk = 180.0
     /// What the same lines taken between other stops have to spare, in time or on foot, to be listed again.
@@ -245,17 +247,27 @@ public enum JourneyChoiceRanking {
             return $0.id < $1.id
         }
         guard var best = ordered.first(where: \.transitLed) ?? ordered.first else { return [] }
+        // The recommended route keeps its place until another one is really better, not only sorted before it.
+        let leader = ordered.first { $0.id == listed.first && $0.transitLed }
+        if let leader, leader.score < best.score + steady, best.rentals == 0 || leader.rentals > 0 { best = leader }
         // Renting a bike has to earn the top place with time, not only by replacing a walk at the
         // same pace: the best route without a rental is recommended unless the rental saves at least
         // five minutes (or a tenth of the trip), or that route would mean a much longer walk. A wait
         // nobody can predict counts as three minutes longer, so a direct bus without a timetable is
         // weighed fairly instead of falling back to a slower route with a transfer. The cycling route
         // stays in the list, labelled with what it gains and costs.
-        if best.rentals > 0, let plain = ordered.first(where: { $0.rentals == 0 && $0.transitLed }),
-           plain.elapsed + unknownWaitAllowance * Double(max(0, plain.unknownWaits - best.unknownWaits)) - best.elapsed
-               < max(rentalSaving, plain.elapsed * 0.1) + (listed.first == plain.id ? steady : listed.first == best.id ? -steady : 0),
-           plain.walking <= best.walking + rentalWalkAllowance {
-            best = plain
+        // Of several about as good without a rental, and with no more changes, each counts: measured against the best of
+        // them alone, the bicycle came and went with every second that put another one first.
+        if best.rentals > 0 {
+            let plains = ordered.filter { $0.rentals == 0 && $0.transitLed }, good = plains.min { $0.score < $1.score }
+            func stands(_ plain: JourneyChoice) -> Bool {
+                let spare = plain.id == leader?.id ? steady : (leader?.rentals ?? 0) > 0 ? -steady : 0
+                guard let good, plain.transfers <= good.transfers, plain.score <= good.score + asGood + spare else { return false }
+                return plain.walking <= best.walking + rentalWalkAllowance &&
+                    plain.elapsed + unknownWaitAllowance * Double(max(0, plain.unknownWaits - best.unknownWaits)) - best.elapsed
+                        < max(rentalSaving, plain.elapsed * 0.1) + spare
+            }
+            if let plain = plains.first(where: { $0.id == leader?.id && stands($0) }) ?? plains.first(where: stands) { best = plain }
         }
         let frontier = ordered.filter { a in
             !ordered.contains { b in
