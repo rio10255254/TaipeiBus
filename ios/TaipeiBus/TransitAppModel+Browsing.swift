@@ -217,12 +217,14 @@ extension TransitAppModel {
             officialSeconds: official, allowTypicalWhenStopped: onboard)
     }
 
-    /// Under the banner, whose minutes are the official ones, the bus they are about says the same: 「7 分」 stood over
-    /// 「約 9 分」 for one and the same bus.
-    func approachLabel(_ vehicle: BusVehicle, to ride: TransitRide, at date: Date) -> String {
-        let display = arrivalDisplay(vehicle, stopID: ride.boarding.id, at: date)
-        guard display.isOfficialNext, let official = snapshot.estimates.value(routeID: ride.route.parentID, stopID: ride.boarding.id, at: date), official >= 0 else { return display.label }
+    /// Under the official minutes of a stop, the bus they are about says the same: 「7 分」 stood over 「約 9 分」 for one
+    /// and the same bus.
+    func approachLabel(_ display: VehicleArrivalDisplay, routeID: String, stopID: String, at date: Date) -> String {
+        guard display.isOfficialNext, let official = snapshot.estimates.value(routeID: routeID, stopID: stopID, at: date), official >= 0 else { return display.label }
         return BoardingWait.officialLabel(Double(official), at: date)
+    }
+    func approachLabel(_ vehicle: BusVehicle, to ride: TransitRide, at date: Date) -> String {
+        approachLabel(arrivalDisplay(vehicle, stopID: ride.boarding.id, at: date), routeID: ride.route.parentID, stopID: ride.boarding.id, at: date)
     }
     func plannedRideTime(_ ride: TransitRide, at date: Date) -> RidingTimeEstimate {
         if !planner.started, let option = planner.selected, let index = option.rides.firstIndex(where: { $0.id == ride.id }) {

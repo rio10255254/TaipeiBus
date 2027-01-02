@@ -191,7 +191,7 @@ private struct MapContextLabelContent: View, Equatable {
                                         Text(approach.vehicle.plate).monospaced().fontWeight(.semibold)
                                         Spacer(minLength: 4)
                                         let estimate = model.arrivalDisplay(approach.vehicle, stopID: row.stop.id, at: timeline.date)
-                                        Text(estimate.prediction != nil ? estimate.label : AppText.text("時間待確認")).monospacedDigit()
+                                        Text(estimate.prediction != nil ? model.approachLabel(estimate, routeID: route.parentID, stopID: row.stop.id, at: timeline.date) : AppText.text("時間待確認")).monospacedDigit()
                                         Image(systemName: "scope").foregroundStyle(MapChrome.secondaryText)
                                     }.font(.caption).frame(minHeight: 30).padding(.horizontal, 10).mapLabelSurface()
                                 }.buttonStyle(PhonePressStyle()).accessibilityIdentifier("map-station-bus-" + approach.vehicle.plate)

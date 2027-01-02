@@ -727,7 +727,7 @@ private struct RouteDetails: View {
                 Image(systemName: nearest ? "bus.fill" : "bus").foregroundStyle(nearest ? Color.primary : MapChrome.secondaryText)
                 Text(approach.vehicle.plate).liveFont(.body, weight: .medium).monospaced()
                 Spacer(minLength: 4)
-                let arrival = display.prediction != nil ? display.label : AppText.text("時間待確認")
+                let arrival = display.prediction != nil ? model.approachLabel(display, routeID: route.parentID, stopID: stop.id, at: date) : AppText.text("時間待確認")
                 Text(arrival).liveFont(.subheadline, weight: .medium).monospacedDigit().liveNumericText(arrival, countsDown: true)
                 Image(systemName: "scope").foregroundStyle(MapChrome.secondaryText).accessibilityLabel(AppText.text("追蹤"))
             }.frame(minHeight: 48).contentShape(Rectangle())
