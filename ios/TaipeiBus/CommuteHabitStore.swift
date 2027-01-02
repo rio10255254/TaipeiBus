@@ -115,7 +115,7 @@ struct CommuteHabitSuggestions: View {
     let choose: (SavedJourney) -> Void
     var body: some View {
         if habits.enabled {
-            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            TimelineView(.together(60)) { timeline in
                 let ids = habits.history.suggestions(available: Set(library.journeys.map(\.id)), at: timeline.date)
                 if !ids.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {

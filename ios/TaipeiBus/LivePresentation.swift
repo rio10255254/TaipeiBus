@@ -1041,3 +1041,9 @@ struct RideTrack: View {
         .frame(height: 42).smoothChanges(remaining).accessibilityHidden(true)
     }
 }
+
+extension TimelineSchedule where Self == PeriodicTimelineSchedule {
+    /// The minutes on a screen step on together. Each counted from the moment it appeared, they did so up to a quarter of a
+    /// minute apart, and one page gave two times of arrival in between.
+    static func together(_ seconds: TimeInterval) -> PeriodicTimelineSchedule { .init(from: Date(timeIntervalSince1970: 0), by: seconds) }
+}

@@ -136,7 +136,7 @@ private struct MapContextLabelContent: View, Equatable {
 
     @ViewBuilder var body: some View {
         if let station = model.mapLabelStation {
-            TimelineView(.periodic(from: .now, by: 15)) { timeline in
+            TimelineView(.together(15)) { timeline in
                 let all = StationArrival.rows(station: station, metadata: model.metadata, snapshot: model.snapshot, now: timeline.date)
                 let arrivals = model.routeBoardingStop.map { stop in all.filter { $0.stop.id == stop.id } } ?? all
                 let first = arrivals.first

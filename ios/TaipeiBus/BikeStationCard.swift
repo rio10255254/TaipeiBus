@@ -38,7 +38,7 @@ struct BikeStationCard: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+        TimelineView(.together(30)) { timeline in
             let now = timeline.date
             let dock = self.dock
             let bikes = BikeSupply.level(dock, at: now)
@@ -180,7 +180,7 @@ struct BikeStationStop: View {
     let index: Int
     var compact = false
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
             let dock = model.bikeDock(station.id)
             let count = dock?.availableCount(returning: returning, at: timeline.date)
             // The counts carry the only colour: enough, few or none.

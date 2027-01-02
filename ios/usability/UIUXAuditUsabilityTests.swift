@@ -288,7 +288,7 @@ final class UIUXAuditUsabilityTests: JourneyUsabilityTestBase {
         }
         if tap(button("journey-more"), "more for this trip", timeout: 8) {
             settle(1.2); capture("audit-02p-trip-menu")
-            tap(button("結束行程"), "end the trip", timeout: 5)
+            tap(button("結束行程"), "end the trip", timeout: 5, inMenu: true)
             settle(2.5); capture("audit-02q-after-ending")
         }
     }

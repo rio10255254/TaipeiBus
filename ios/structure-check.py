@@ -43,6 +43,12 @@ for path in sources:
         if "footer: {" in line and "sectionNote()" not in "\n".join(lines[number - 1:number + 6]):
             problems.append(f"{path.name}:{number} has a note under a list without sectionNote()")
 
+# Times that change by the quarter of a minute change together, or one page tells two of them for a while.
+for path in sources:
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if re.search(r"\.periodic\(from:.*by: (?!1\))", line):
+            problems.append(f"{path.name}:{number} redraws its time on a beat of its own; use .together(seconds)")
+
 if problems:
     raise SystemExit("Structure check failed:\n" + "\n".join(problems))
-print(f"Structure check passed: {len(sources)} files are in the project, screens set only what is theirs, and notes under lists look alike.")
+print(f"Structure check passed: {len(sources)} files are in the project, screens set only what is theirs, notes under lists look alike, and times change together.")

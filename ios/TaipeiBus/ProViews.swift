@@ -348,7 +348,7 @@ struct LiveTrainsChip: View {
     @Environment(\.liveSettings) private var live
     @ObservedObject var model: TransitAppModel
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
             let minutesLeft = model.liveTrainsUntil.map { Int(ceil(max(0, $0.timeIntervalSince(timeline.date)) / 60)) } ?? 0
             let active = minutesLeft > 0
             let trials = model.freeTrialsLeft

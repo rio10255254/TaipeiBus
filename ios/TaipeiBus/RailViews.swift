@@ -181,7 +181,7 @@ struct RailStationBoard: View {
     @State private var attempt = 0
     @State private var shown = 8
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+        TimelineView(.together(30)) { timeline in
             let late = { (row: RailDeparture) in model.delay(number: row.train.shownNumber, operatorID: row.train.operatorID, departure: row.departure, at: timeline.date) }
             // One that is late has not gone when its time has.
             let rows = (departures ?? []).filter { $0.departure.addingTimeInterval(Double(late($0) ?? 0) * 60) > timeline.date.addingTimeInterval(-30) }

@@ -23,7 +23,7 @@ struct JourneyItineraryView: View {
                     Text(AppText.text("往 %@", planner.destination?.localizedName ?? AppText.text("目的地")))
                         .liveFont(.subheadline, weight: .medium).foregroundStyle(MapChrome.secondaryText).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("journey-destination-title")
-                    TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 15)) { timeline in
+                    TimelineView(.together(15)) { timeline in
                         if let duration = model.journeyDuration(option, at: timeline.date) {
                             HStack(alignment: .top, spacing: 8) {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -43,7 +43,7 @@ struct JourneyItineraryView: View {
                         }
                     }
                 }.padding(.bottom, 18)
-                TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                TimelineView(.together(15)) { timeline in
                     // Under way the live rows say it better, so a trip in progress shows no clocks.
                     let duration = planner.started ? nil : model.journeyDuration(option, at: timeline.date)
                     VStack(alignment: .leading, spacing: 0) {
@@ -354,7 +354,7 @@ private struct JourneyRideStep: View {
     }
     var body: some View {
         let rail = TripRail.ride(ridden ? tint.opacity(0.45) : tint)
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
         let clock = times(at: timeline.date), exact = ride.train != nil
         VStack(alignment: .leading, spacing: 0) {
             TripStop(name: ride.boarding.localizedName, chinese: ride.boarding.name, clock: clock.map { exact ? $0.board : AppText.text("約 %@", $0.board) },
@@ -388,7 +388,7 @@ private struct JourneyRideStep: View {
                     TrainChoices(planner: planner, option: option, ride: ride)
                     TrainFacts(run: run, delay: model.planner.scheduledDeparture == nil ? model.delay(of: run) : nil)
                 } else {
-                    TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                    TimelineView(.together(15)) { timeline in
                         VStack(alignment: .leading, spacing: 5) {
                             let duration = planner.started ? model.journeyDuration(option, at: timeline.date) : planner.duration(option, at: timeline.date), wait = waitOnArrival(duration)
                             // 「末班已過」 is about tonight, not about a trip that sets out in the morning.

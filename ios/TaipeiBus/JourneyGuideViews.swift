@@ -22,7 +22,7 @@ private struct JourneyWaitingStage: View {
                 }
                 JourneyBoardingView(model: model, ride: ride)
                 if ride.route.mode == .bus {
-                    TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                    TimelineView(.together(15)) { timeline in
                         CompanionBusRow(model: model, planner: planner, ride: ride,
                             reach: planner.walksNext(at: index, date: timeline.date) ? leg.duration ?? 0 : 0, date: timeline.date)
                     }
@@ -129,7 +129,7 @@ private struct JourneyDockHeader: View {
                 Text(planner.destination?.localizedName ?? AppText.text("目的地")).liveFont(.headline, weight: .bold).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 // Once there, nothing remains to count down under the banner's 「已抵達」.
                 if let option = planner.selected, !planner.arrived {
-                    TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                    TimelineView(.together(15)) { timeline in
                         if let duration = model.journeyDuration(option, at: timeline.date) {
                             summary(duration)
                         }
@@ -262,7 +262,7 @@ struct JourneyArrivalView: View {
         }
     }
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
             let eta = model.snapshot.estimates.value(routeID: ride.route.parentID, stopID: ride.boarding.id, at: timeline.date)
             VStack(alignment: .leading, spacing: 4) {
                 // Live arrivals say nothing about a trip planned for later.

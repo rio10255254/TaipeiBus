@@ -369,7 +369,7 @@ private struct StationDetails: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
             let rows = distinctDirections(StationArrival.rows(station: station, metadata: model.metadata, snapshot: model.snapshot, now: timeline.date))
             // Beside live arrivals, the rest are still the timetable's and say 「約」.
             let planned = rows.contains { $0.scheduled != nil }, timetabled = planned && rows.allSatisfy { $0.scheduled != nil }
@@ -545,7 +545,7 @@ private struct RouteDetails: View {
                 Text(route.towardLabel(direction: model.direction)).liveFont(.subheadline).foregroundStyle(.secondary)
             }
             boardingStopSelector
-            TimelineView(.periodic(from: .now, by: 15)) { timeline in
+            TimelineView(.together(15)) { timeline in
                 if route.mode != .bus {
                     if let stop = model.routeBoardingStop {
                         let stops = model.metadata.orderedStops(routeID: route.id, direction: model.direction)
@@ -599,7 +599,7 @@ private struct RouteDetails: View {
                 }
                 }
             }
-            TimelineView(.periodic(from: .now, by: 15)) { timeline in
+            TimelineView(.together(15)) { timeline in
                 let shared = sharedStatus(at: timeline.date)
                 VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
@@ -862,7 +862,7 @@ struct VehicleRow: View {
                     Text(vehicle.destination == "方向未提供" ? vehicle.localizedRouteName : AppText.text("%@ · 往 %@", vehicle.localizedRouteName, vehicle.localizedDestination)).liveFont(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 6)
-                TimelineView(.periodic(from: .now, by: 15)) { timeline in
+                TimelineView(.together(15)) { timeline in
                     let reliable = vehicle.hasReliablePosition(at: timeline.date)
                     Group {
                         Text(reliable ? vehicle.speedLabel : vehicle.trackingIssue == .missing ? AppText.text("訊號暫缺") : vehicle.trackingIssue == .rejected ? AppText.text("確認中") : AppText.text("延遲"))

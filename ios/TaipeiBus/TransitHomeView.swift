@@ -886,7 +886,7 @@ private struct NearbyStationChips: View {
     let stations: [Station]
     let position: Coordinate
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
             let largeText = dynamicTypeSize.isAccessibilitySize
             let shown = largeText ? Array(stations.prefix(1)) : stations
             let arrivals = shown.map { model.nextArrival(at: $0, date: timeline.date) }

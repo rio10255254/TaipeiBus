@@ -233,7 +233,7 @@ struct JourneyOptionsView: View {
         return calendar.date(bySettingHour: 6, minute: 0, second: 0, of: day)
     }
     var body: some View {
-        TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 15)) { timeline in
+        TimelineView(.together(15)) { timeline in
             content(at: timeline.date)
         }
         .onChange(of: planner.planning, initial: true) { _, planning in if planning { searchStarted = Date() } }
